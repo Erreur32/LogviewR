@@ -5,6 +5,17 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.2] - 2026-12-07
+
+### For users
+
+- Security: `i18next` is updated to 26.7.2, which fixes GHSA-6jcc-5g8w-32mx (Dependabot alert #89, medium): `deepExtend` could recurse into inherited built-ins and corrupt shared built-in objects (denial of service). No functional change. Pull the new image and recreate the container to get the fix.
+
+### For developers
+
+- `i18next` 25 → 26 (major). None of its breaking changes apply here: no `initImmediate`, no legacy `interpolation.format`, no `simplifyPluralSuffix`. `react-i18next` 16.5.4 stays (peer `i18next >= 25.6.2`). Plurals (`_one`/`_other`), interpolation and language switching checked against both locales.
+- `npm audit --omit=dev` and `npm run security:cve`: 0 vulnerabilities.
+
 ## [0.17.1] - 2026-12-07
 
 > **Fail2ban plugin users:** LogviewR now offers the migration itself. Admins who still run the Fail2ban plugin get a "Migrate the Fail2ban plugin to BanviewR" window when they open LogviewR, also reachable from the **Migrate** button of the Fail2ban card in **Settings → Plugins**. Guide: [Docs/BANVIEWR.md](Docs/BANVIEWR.md) ([français](Docs/BANVIEWR.fr.md)).
