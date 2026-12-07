@@ -17,7 +17,8 @@
       "notifications": "Notifications",
       "debug": "Debug",
       "info": "Info",
-      "mcp": "MCP"
+      "mcp": "MCP",
+      "banviewr": "BanviewR"
     },
     "general": {
       "myProfile": "My Profile",
@@ -1358,7 +1359,8 @@
     "loadTimeOk": "OK, moderate load",
     "loadTimeSlow": "Slow, check server load",
     "viewPluginLogs": "View {{name}} logs",
-    "fail2banTitle": "Fail2ban, ban management"
+    "fail2banTitle": "Fail2ban, ban management",
+    "banviewrTitle": "BanviewR, read-only fail2ban"
   },
   "login": {
     "title": "Login",
@@ -3566,6 +3568,192 @@
       "banCount": "{{count}} ban(s)",
       "bansPerHour": "Bans/hour",
       "attemptsPerHour": "Attempts/hour"
+    }
+  },
+  "banviewr": {
+    "title": "BanviewR (fail2ban)",
+    "readOnlyBadge": "Read-only",
+    "back": "Back",
+    "loading": "Loading...",
+    "empty": "Nothing to show.",
+    "error": "BanviewR: {{error}}",
+    "retry": "Retry",
+    "refresh": "Refresh",
+    "filter": "Filter (IP, jail, country, operator)",
+    "host": "Host",
+    "close": "Close",
+    "permanent": "permanent",
+    "safeRange": "Known range (CDN, public DNS or crawler): banning it is rarely intended",
+    "unreachable": "Unreachable hosts, figures are partial: {{hosts}}",
+    "unreachableShort": "BanviewR unreachable",
+    "openBanviewr": "Open in BanviewR",
+    "configLink": "Configuration (BanviewR)",
+    "notConfiguredTitle": "BanviewR is not configured",
+    "notConfiguredDesc": "This page reads fail2ban bans, history and stats from BanviewR, read-only. An administrator must set the BanviewR address and a read-only token.",
+    "goToSettings": "Open BanviewR settings",
+    "tabs": {
+      "overview": "Overview",
+      "bans": "Active bans",
+      "history": "History",
+      "threats": "Threats",
+      "firewall": "Firewall",
+      "blocklists": "Blocklists",
+      "log": "fail2ban.log"
+    },
+    "col": {
+      "ip": "IP",
+      "jail": "Jail",
+      "jails": "Jails",
+      "bannedAt": "Banned at",
+      "bantime": "Duration",
+      "failures": "Failures",
+      "origin": "Origin",
+      "bans": "Bans",
+      "firstBan": "First ban",
+      "lastBan": "Last ban",
+      "state": "State",
+      "banned": "Banned",
+      "totalBanned": "Total banned",
+      "failing": "Failing",
+      "totalFailed": "Total failures",
+      "name": "Name",
+      "source": "Source",
+      "entries": "Entries",
+      "owner": "Owner",
+      "set": "Set",
+      "loadedAt": "Loaded at"
+    },
+    "overview": {
+      "window": "Window:",
+      "days_one": "24 h",
+      "days_other": "{{count}} days",
+      "totalBans": "Bans",
+      "uniqueIps": "Unique IPs",
+      "activeBans": "Active bans",
+      "failing": "Failing IPs",
+      "hosts": "Reachable hosts",
+      "topJails": "Busiest jails",
+      "countries": "Countries",
+      "orgs": "Operators",
+      "topIps": "Most banned IPs",
+      "jails": "Jails"
+    },
+    "jail": {
+      "running": "running",
+      "stopped": "stopped"
+    },
+    "bans": {
+      "activeTitle_one": "{{count}} active ban",
+      "activeTitle_other": "{{count}} active bans",
+      "historyTitle": "Ban history",
+      "last_one": "Last ban",
+      "last_other": "Last {{count}}"
+    },
+    "threats": {
+      "title": "Threats",
+      "desc": "Addresses banned several times or in several jails over the window.",
+      "hours_one": "Last hour",
+      "hours_other": "Last {{count}} hours"
+    },
+    "firewall": {
+      "auditTitle": "Firewall audit",
+      "noIssue": "No gap between fail2ban and the firewall.",
+      "fixHint": "Fix suggested by BanviewR (to apply in BanviewR or on the machine):",
+      "mechanism": "Ban mechanism",
+      "setsTitle": "Sets (ipset, nftables)",
+      "hooked": "in use",
+      "allows": "allow list",
+      "notHooked": "not in use",
+      "kind": {
+        "target-missing": "Chain or set missing",
+        "not-hooked": "Chain or set not hooked",
+        "ip-missing": "Banned IP missing from the firewall",
+        "ip-orphan": "Orphan IP in the firewall",
+        "orphan-set": "Unused set",
+        "dangling-rule": "Rule to a missing set"
+      }
+    },
+    "blocklists": {
+      "title": "Blocklists",
+      "on": "on",
+      "off": "off",
+      "error": "error"
+    },
+    "log": {
+      "eventsOnly": "Events only",
+      "search": "Search (Enter)",
+      "unreadable": "BanviewR cannot read fail2ban.log on this host."
+    },
+    "ip": {
+      "openInBanviewr": "Open in BanviewR",
+      "actionsInBanviewr": "Banning, unbanning or listing an address is done in BanviewR.",
+      "active_one": "Active ban",
+      "active_other": "Active bans ({{count}})",
+      "notBanned": "Not banned right now.",
+      "blocklists": "Listed in blocklists",
+      "history_one": "History (1 ban)",
+      "history_other": "History ({{count}} bans)",
+      "inLogs": "In LogviewR logs",
+      "inLogsDesc": "Searches this IP in the web logs (NPM, Apache, Nginx): targeted domains and requests.",
+      "searchLogs": "Search the logs",
+      "noLogMatch": "No line found for this IP.",
+      "matches_one": "1 line found",
+      "matches_other": "{{count}} lines found"
+    },
+    "settings": {
+      "title": "BanviewR (fail2ban, read-only)",
+      "intro": "LogviewR reads fail2ban from BanviewR: stats, bans, history, threats, firewall, blocklists and fail2ban.log of every host. Nothing is changed from LogviewR, and the fail2ban configuration is not shown here.",
+      "enabled": "Enable the integration",
+      "enabledDesc": "Shows the BanviewR page and uses its bans for the log viewer badges.",
+      "url": "BanviewR address",
+      "urlDesc": "The UI address, without /api.",
+      "token": "API token",
+      "tokenDesc": "A token with the \"read\" scope, valid for every host.",
+      "tokenSet": "Token saved ({{hint}}). Leave empty to keep it.",
+      "tokenPlaceholder": "Paste the token",
+      "fromEnv": "Set by an environment variable.",
+      "clearToken": "Clear",
+      "save": "Save",
+      "saved": "BanviewR settings saved",
+      "saveFailed": "Saving failed",
+      "test": "Test the connection",
+      "testOk": "Connection works",
+      "testFailed": "Cannot connect",
+      "version": "BanviewR v{{version}}",
+      "hosts_one": "{{count}} visible host",
+      "hosts_other": "{{count}} visible hosts",
+      "readOnlyMode": "BanviewR runs in read-only mode.",
+      "howTitle": "Setup",
+      "howNote": "The token stays on the LogviewR server: the browser never sees it.",
+      "hint": {
+        "UNREACHABLE": "LogviewR cannot reach this address. Check the address and port (3025 by default) and that BanviewR is running. On the same machine, try http://127.0.0.1:3025.",
+        "TIMEOUT": "BanviewR does not answer in time. Check that it runs and that no firewall blocks the port.",
+        "INVALID_RESPONSE": "This address answers, but it is not BanviewR. Use the BanviewR UI address, without /api.",
+        "UNAUTHORIZED": "BanviewR refuses the token: it is wrong, expired or deleted. Create a new one and paste it again.",
+        "FORBIDDEN": "The token lacks rights. Create a token with the \"read\" scope and no host restriction.",
+        "NO_TOKEN": "BanviewR answers. Paste an API token next (step 3 of the guide).",
+        "VALIDATION": "The address is not valid: it must start with http:// or https://.",
+        "RATE_LIMITED": "BanviewR is limiting requests. Wait a minute and try again.",
+        "OTHER": "Cannot connect. The technical detail is below."
+      }
+    },
+    "notice": {
+      "title": "Fail2ban moves to BanviewR.",
+      "body": "This module will be removed in a later LogviewR version. BanviewR replaces it (several machines, more complete) and LogviewR keeps showing bans and stats, read-only. Setting it up takes a few minutes.",
+      "guide": "Read the guide",
+      "configure": "Set up BanviewR"
+    },
+    "guide": {
+      "intro": "BanviewR is a separate app that manages fail2ban. LogviewR connects to it read-only. Four steps:",
+      "step1": "Install BanviewR on the machine running fail2ban (Docker):",
+      "installDocs": "Detailed BanviewR installation",
+      "step2": "Open BanviewR (http://127.0.0.1:3025 on that machine) and create the administrator account.",
+      "step3": "In BanviewR: Administration > API tokens > New token, \"read\" scope, no host restriction. Copy the token.",
+      "step4": "In LogviewR: Administration > BanviewR, paste the address and the token, tick \"Enable\", Save, then Test the connection. Which address?",
+      "addrSame": "BanviewR on the same machine as LogviewR (default install, \"host\" network):",
+      "addrOther": "BanviewR on another machine: the address of its reverse proxy (https://banviewr.mydomain.lan, for example).",
+      "copy": "Copy",
+      "full": "Full guide (migration, Home Assistant, FAQ)"
     }
   }
 }

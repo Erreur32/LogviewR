@@ -360,6 +360,8 @@ export const Header: React.FC<HeaderProps> = ({
       document.title = t('header.pageTitles.logs');
     } else if (pageType === 'fail2ban') {
       document.title = 'Fail2ban - LogviewR';
+    } else if (pageType === 'banviewr') {
+      document.title = 'BanviewR - LogviewR';
     } else {
       document.title = 'LogviewR';
     }

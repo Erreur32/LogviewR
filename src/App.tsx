@@ -22,6 +22,7 @@ import { UserLoginModal, UserRegistrationModal } from './components/modals';
 function pageToPath(page: PageType, pluginId?: string): string {
     switch (page) {
         case 'fail2ban':       return '/fail2ban';
+        case 'banviewr':       return '/banviewr';
         case 'log-viewer':     return pluginId ? `/log/${pluginId}` : '/log';
         case 'settings':       return '/settings';
         case 'log-analytics': return '/log-analytics';
@@ -37,6 +38,7 @@ function pageToPath(page: PageType, pluginId?: string): string {
 /** Derive PageType from URL pathname. Order matters — specific prefixes must come before generic ones. */
 function pathToPage(pathname: string): PageType {
     if (pathname.startsWith('/fail2ban'))      return 'fail2ban';
+    if (pathname.startsWith('/banviewr'))      return 'banviewr';
     if (pathname.startsWith('/log-analytics')) return 'log-analytics';
     if (pathname.startsWith('/log-test'))      return 'log-viewer-test';
     if (pathname.startsWith('/log'))           return 'log-viewer';
@@ -58,6 +60,7 @@ const LogsPage = lazy(() => import('./pages/LogsPage').then(m => ({ default: m.L
 const LogViewerTestPage = lazy(() => import('./pages/LogViewerTestPage').then(m => ({ default: m.LogViewerTestPage })));
 const LogViewerPage = lazy(() => import('./pages/LogViewerPage').then(m => ({ default: m.LogViewerPage })));
 const Fail2banPage = lazy(() => import('./pages/Fail2banPage').then(m => ({ default: m.Fail2banPage })));
+const BanviewrPage = lazy(() => import('./pages/BanviewrPage').then(m => ({ default: m.BanviewrPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then(m => ({ default: m.ProfilePage })));
 import { fetchEnvironmentInfo } from './constants/version';
 import { startTabTimer, dispatchTabLoaded } from './utils/tabTimer';
@@ -623,12 +626,12 @@ const App: React.FC = () => {
     );
   }
 
-  // Render Fail2ban page — full-screen flex column so sidebar fills remaining height
-  if (currentPage === 'fail2ban') {
+  // Render Fail2ban / BanviewR pages — full-screen flex column so sidebar fills remaining height
+  if (currentPage === 'fail2ban' || currentPage === 'banviewr') {
     return wrapWithBackground(
       <div className="flex flex-col h-full">
         <Header
-          pageType="fail2ban"
+          pageType={currentPage}
           user={user || undefined}
           onHomeClick={handleHomeClick}
           onSettingsClick={handleSettingsClick}
@@ -647,7 +650,9 @@ const App: React.FC = () => {
         />
         <div className="flex-1 overflow-hidden">
           <Suspense fallback={<PageLoader />}>
-            <Fail2banPage onBack={() => navigate('/')} />
+            {currentPage === 'banviewr'
+              ? <BanviewrPage onBack={() => navigate('/')} />
+              : <Fail2banPage onBack={() => navigate('/')} />}
           </Suspense>
         </div>
         <Footer

@@ -67,6 +67,7 @@ import { APP_VERSION, getVersionString } from '../constants/version';
 import { SecuritySection } from '../components/SecuritySection';
 import { ThemeSection } from '../components/ThemeSection';
 import { McpSection } from '../components/McpSection';
+import { BanviewrSection } from '../components/BanviewrSection';
 import { Section, SettingRow } from '../components/SettingsSection';
 import { getPluginIcon } from '../utils/pluginIcons';
 import { useUpdateStore } from '../stores/updateStore';
@@ -89,9 +90,9 @@ export interface SettingsPageProps {
   onLogout?: () => void;
 }
 
-type AdminTab = 'general' | 'plugins' | 'security' | 'exporter' | 'theme' | 'info' | 'database' | 'analysis' | 'notifications' | 'mcp';
+type AdminTab = 'general' | 'plugins' | 'security' | 'exporter' | 'theme' | 'info' | 'database' | 'analysis' | 'notifications' | 'mcp' | 'banviewr';
 
-const ADMIN_TAB_IDS: AdminTab[] = ['general', 'plugins', 'analysis', 'notifications', 'theme', 'security', 'exporter', 'database', 'info', 'mcp'];
+const ADMIN_TAB_IDS: AdminTab[] = ['general', 'plugins', 'analysis', 'notifications', 'theme', 'security', 'exporter', 'database', 'info', 'mcp', 'banviewr'];
 
 function toAdminTab(value: string | null | undefined): AdminTab {
   if (!value) return 'general';
@@ -3930,7 +3931,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     { id: 'exporter', label: t('admin.tabs.exporter'), icon: Share2, color: 'amber' },
     { id: 'database', label: t('admin.tabs.database'), icon: Database, color: 'purple' },
     { id: 'info', label: t('admin.tabs.info'), icon: Info, color: 'teal' },
-    { id: 'mcp', label: t('admin.tabs.mcp'), icon: Bot, color: 'violet' }
+    { id: 'mcp', label: t('admin.tabs.mcp'), icon: Bot, color: 'violet' },
+    { id: 'banviewr', label: t('admin.tabs.banviewr'), icon: Shield, color: 'red' }
   ];
 
   return (
@@ -4504,6 +4506,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             {/* MCP Section */}
             {activeAdminTab === 'mcp' && <McpSection />}
+            {activeAdminTab === 'banviewr' && <BanviewrSection />}
 
           </>
         )}

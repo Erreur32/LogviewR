@@ -93,6 +93,21 @@
 </details>
 
 <details>
+<summary><strong>🛡️ BanviewR</strong> : fail2ban en lecture seule (recommandé)</summary>
+
+LogviewR peut lire fail2ban depuis une instance [BanviewR](https://github.com/Erreur32/BanviewR) au lieu de parler lui-même à fail2ban. Une seule adresse BanviewR couvre tous les hôtes qu'il surveille.
+
+**Onglets** : Vue d'ensemble · Bans actifs · Historique · Menaces · Pare-feu · Blocklists · fail2ban.log. Chaque adresse ouvre une fiche IP avec ses bans et ses blocklists, et une recherche de la même adresse dans vos journaux web (domaines visés, requêtes).
+
+**Lecture seule par construction :** LogviewR n'envoie que des requêtes `GET`, prises dans une liste fermée de routes de lecture de BanviewR. Bannir, débannir, modifier une jail et la configuration fail2ban restent dans BanviewR (la configuration n'est pas affichée dans LogviewR : elle peut contenir des clés d'API). Les badges « IP bannie » du visualiseur viennent aussi de BanviewR une fois l'intégration configurée.
+
+**Mise en place** (guide pas à pas : [Docs/BANVIEWR.fr.md](Docs/BANVIEWR.fr.md)) : dans BanviewR, *Administration → Jetons API*, créez un jeton de portée `read` sans restriction d'hôte. Dans LogviewR, *Administration → BanviewR* : indiquez l'adresse de BanviewR, collez le jeton, enregistrez, puis *Tester la connexion*. Le jeton reste sur le serveur LogviewR, le navigateur ne le voit jamais. `BANVIEWR_URL` et `BANVIEWR_TOKEN` peuvent aussi les fixer par l'environnement.
+
+Le plugin Fail2ban intégré ci-dessous fonctionne encore dans cette version ; il sera retiré au profit de BanviewR dans une prochaine version.
+
+</details>
+
+<details>
 <summary><strong>🛡️ Fail2ban</strong> — surveillance des jails et IPs bannies</summary>
 
 **Onglets** : Jails · Filtres · Actions · Tracker IPs · Carte · Ban Manager · Stats · IPTables · IPSet · NFTables · Config · Audit
@@ -182,6 +197,8 @@ Dashboard disponible à `http://votre-ip:7500`
 | `CONFIG_FILE_PATH` | Chemin du fichier de configuration externe | `/app/config/logviewr.conf` | Non |
 | `ADM_GID` | GID du groupe `adm` sur l'hôte (logs système) | `4` | Non |
 | `HOST_ROOT_PATH` | Chemin racine hôte monté dans le conteneur | `/host` | Non |
+| `BANVIEWR_URL` | Adresse de BanviewR pour la vue fail2ban en lecture seule (prime sur le réglage de l'interface) | - | Non |
+| `BANVIEWR_TOKEN` | Jeton API BanviewR, portée `read` (prime sur le réglage de l'interface) | - | Non |
 
 ### Fichiers docker-compose
 
@@ -303,6 +320,7 @@ create 640 root adm
 
 ### Guides
 
+- **[Fail2ban avec BanviewR](Docs/BANVIEWR.fr.md)** : passer à BanviewR en 4 étapes (installation, jeton, réglages, où retrouver chaque ancien onglet)
 - **[Serveur MCP](Docs/MCP_SERVER.md)** : piloter fail2ban et interroger les logs depuis un agent IA (Claude Code, Claude Desktop, etc.)
   - ⚠️ Dans le mode de validation par défaut, les bans demandés par un agent passent sans validation humaine. Si vous accédez à votre serveur depuis l'extérieur, ajoutez votre IP publique à la liste de confiance (Paramètres > Analyse) ou passez le mode de validation MCP sur « toutes les écritures », sinon un agent manipulé pourrait bannir votre propre IP. Voir [Prompt injection and write actions](Docs/MCP_SERVER.md#prompt-injection-and-write-actions).
 - **[Log Analytics](Docs/LOG_ANALYTICS.md)** : architecture et flux de données du tableau de bord analytique
