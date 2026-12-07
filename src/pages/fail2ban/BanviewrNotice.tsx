@@ -5,9 +5,8 @@
 
 import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
-import { useBanviewrStore, banviewrGuideUrl } from '../../stores/banviewrStore';
+import { useBanviewrStore, useBanviewrMigrationStore, banviewrGuideUrl } from '../../stores/banviewrStore';
 import { useUserAuthStore } from '../../stores';
 
 const buttonStyle: React.CSSProperties = {
@@ -22,7 +21,7 @@ const buttonStyle: React.CSSProperties = {
 
 export const BanviewrNotice: React.FC = () => {
   const { t, i18n } = useTranslation();
-  const navigate = useNavigate();
+  const showMigration = useBanviewrMigrationStore((s) => s.show);
   const { status, fetchStatus } = useBanviewrStore();
   const isAdmin = useUserAuthStore((s) => s.user?.role === 'admin');
 
@@ -61,10 +60,10 @@ export const BanviewrNotice: React.FC = () => {
       {isAdmin && (
         <button
           type="button"
-          onClick={() => navigate('/settings/banviewr')}
+          onClick={() => showMigration()}
           style={{ ...buttonStyle, border: '1px solid rgba(56,139,253,.6)', color: '#fff', background: '#1f6feb' }}
         >
-          {t('banviewr.notice.configure')}
+          {t('banviewr.notice.migrate')}
         </button>
       )}
     </div>

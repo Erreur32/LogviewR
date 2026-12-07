@@ -72,7 +72,7 @@ export const BanviewrPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         </div>
         <BanviewrSetupGuide />
         {isAdmin && (
-          <div className="text-center"><button type="button" onClick={() => navigate('/settings/banviewr')} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm">
+          <div className="text-center"><button type="button" onClick={() => navigate('/settings/plugins/banviewr')} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm">
             <SettingsIcon size={14} />{t('banviewr.goToSettings')}
           </button></div>
         )}

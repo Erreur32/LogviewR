@@ -101,9 +101,9 @@ LogviewR peut lire fail2ban depuis une instance [BanviewR](https://github.com/Er
 
 **Lecture seule par construction :** LogviewR n'envoie que des requêtes `GET`, prises dans une liste fermée de routes de lecture de BanviewR. Bannir, débannir, modifier une jail et la configuration fail2ban restent dans BanviewR (la configuration n'est pas affichée dans LogviewR : elle peut contenir des clés d'API). Les badges « IP bannie » du visualiseur viennent aussi de BanviewR une fois l'intégration configurée.
 
-**Mise en place** (guide pas à pas : [Docs/BANVIEWR.fr.md](Docs/BANVIEWR.fr.md)) : dans BanviewR, *Administration → Jetons API*, créez un jeton de portée `read` sans restriction d'hôte. Dans LogviewR, *Administration → BanviewR* : indiquez l'adresse de BanviewR, collez le jeton, enregistrez, puis *Tester la connexion*. Le jeton reste sur le serveur LogviewR, le navigateur ne le voit jamais. `BANVIEWR_URL` et `BANVIEWR_TOKEN` peuvent aussi les fixer par l'environnement.
+**Mise en place** (guide pas à pas : [Docs/BANVIEWR.fr.md](Docs/BANVIEWR.fr.md)) : dans BanviewR, *Administration → Jetons API*, créez un jeton de portée `read` sans restriction d'hôte. Dans LogviewR, *Réglages → Plugins*, cliquez la carte **BanviewR** : indiquez l'adresse de BanviewR, collez le jeton, enregistrez, *Tester la connexion*, puis *Migrer maintenant* (active le plugin BanviewR, désactive le plugin Fail2ban). Les administrateurs qui ont encore le plugin Fail2ban actif se voient proposer cette migration à l'ouverture de LogviewR, et par le bouton **Migrer** de la carte Fail2ban. Le jeton reste sur le serveur LogviewR, le navigateur ne le voit jamais. `BANVIEWR_URL` et `BANVIEWR_TOKEN` peuvent aussi les fixer par l'environnement.
 
-Le plugin Fail2ban intégré ci-dessous fonctionne encore dans cette version ; il sera retiré au profit de BanviewR dans une prochaine version.
+Le plugin Fail2ban intégré ci-dessous est obsolète : il fonctionne encore dans cette version et sera retiré au profit du plugin BanviewR dans une prochaine version.
 
 </details>
 

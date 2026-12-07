@@ -149,12 +149,9 @@ router.get('/', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res)
         const isEnabled = plugin.isEnabled();
         const pluginId = plugin.getId();
         
+        const configured = plugin.isConfigured ? plugin.isConfigured() : dbConfig !== null;
         // Lightweight connection status check (no API calls)
-        let connectionStatus = false;
-        if (isEnabled) {
-            // For plugins, check if configured
-                connectionStatus = dbConfig !== null;
-        }
+        const connectionStatus = isEnabled && configured;
         
         // Basic plugin info without heavy API calls
         const pluginData = {
@@ -162,7 +159,7 @@ router.get('/', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res)
             name: plugin.getName(),
             version: plugin.getVersion(),
             enabled: isEnabled,
-            configured: dbConfig !== null,
+            configured,
             connectionStatus,
             settings: dbConfig?.settings || {}
         };
@@ -215,7 +212,7 @@ router.get('/:id', requireAuth, asyncHandler(async (req: AuthenticatedRequest, r
             name: plugin.getName(),
             version: plugin.getVersion(),
             enabled: isEnabled,
-            configured: dbConfig !== null,
+            configured: plugin.isConfigured ? plugin.isConfigured() : dbConfig !== null,
             connectionStatus,
             settings: dbConfig?.settings || {}
         }

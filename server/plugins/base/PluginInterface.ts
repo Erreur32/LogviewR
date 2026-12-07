@@ -118,6 +118,12 @@ export interface IPlugin {
     testConnection(): Promise<boolean>;
 
     /**
+     * Whether the plugin has what it needs to run (optional).
+     * Without it, a plugin counts as configured once it has a saved configuration row.
+     */
+    isConfigured?(): boolean;
+
+    /**
      * Get Express routes for this plugin (optional)
      * If implemented, routes will be mounted at /api/plugins/{pluginId}/
      */

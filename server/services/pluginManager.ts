@@ -13,6 +13,8 @@ import { NginxLogPlugin } from '../plugins/nginx/NginxLogPlugin.js';
 import { ApacheLogPlugin } from '../plugins/apache/ApacheLogPlugin.js';
 import { NpmLogPlugin } from '../plugins/npm/NpmLogPlugin.js';
 import { Fail2banPlugin } from '../plugins/fail2ban/Fail2banPlugin.js';
+import { BanviewrPlugin } from '../plugins/banviewr/BanviewrPlugin.js';
+import { getBanviewrConfig } from './banviewrClient.js';
 // Analysis and Notification are now options in Settings, not plugins
 // import { AnalysisPlugin } from '../plugins/analysis/AnalysisPlugin.js';
 // import { NotificationPlugin } from '../plugins/notification/NotificationPlugin.js';
@@ -27,6 +29,7 @@ export class PluginManager {
         this.registerPlugin(new ApacheLogPlugin());
         this.registerPlugin(new NpmLogPlugin());
         this.registerPlugin(new Fail2banPlugin());
+        this.registerPlugin(new BanviewrPlugin());
         
         // Analysis and Notification are now options in Settings, not plugins
         // They will be implemented as settings tabs later
@@ -67,8 +70,10 @@ export class PluginManager {
         const dbConfig = PluginConfigRepository.findByPluginId(pluginId);
         
         if (!dbConfig) {
-            // host-system is enabled by default — system logs are always available
-            const defaultEnabled = pluginId === 'host-system';
+            // host-system is enabled by default (system logs are always available).
+            // banviewr keeps the switch it had before it became a plugin (0.17.0 settings or env).
+            const defaultEnabled = pluginId === 'host-system'
+                || (pluginId === 'banviewr' && getBanviewrConfig().enabled);
 
             // Create default configuration in database
             PluginConfigRepository.upsert({

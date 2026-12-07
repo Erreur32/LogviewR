@@ -17,8 +17,7 @@
       "notifications": "Notifications",
       "debug": "Debug",
       "info": "Info",
-      "mcp": "MCP",
-      "banviewr": "BanviewR"
+      "mcp": "MCP"
     },
     "general": {
       "myProfile": "My Profile",
@@ -3703,8 +3702,6 @@
     "settings": {
       "title": "BanviewR (fail2ban, read-only)",
       "intro": "LogviewR reads fail2ban from BanviewR: stats, bans, history, threats, firewall, blocklists and fail2ban.log of every host. Nothing is changed from LogviewR, and the fail2ban configuration is not shown here.",
-      "enabled": "Enable the integration",
-      "enabledDesc": "Shows the BanviewR page and uses its bans for the log viewer badges.",
       "url": "BanviewR address",
       "urlDesc": "The UI address, without /api.",
       "token": "API token",
@@ -3735,13 +3732,17 @@
         "VALIDATION": "The address is not valid: it must start with http:// or https://.",
         "RATE_LIMITED": "BanviewR is limiting requests. Wait a minute and try again.",
         "OTHER": "Cannot connect. The technical detail is below."
-      }
+      },
+      "migrateNow": "Migrate now (disables the Fail2ban plugin)",
+      "enableNow": "Enable the BanviewR plugin",
+      "enabledOk": "BanviewR plugin enabled"
     },
     "notice": {
       "title": "Fail2ban moves to BanviewR.",
-      "body": "This module will be removed in a later LogviewR version. BanviewR replaces it (several machines, more complete) and LogviewR keeps showing bans and stats, read-only. Setting it up takes a few minutes.",
+      "body": "The Fail2ban plugin will be removed in a later LogviewR version. The BanviewR plugin replaces it (several machines, more complete): LogviewR keeps showing bans and stats, read-only. Migrating takes a few minutes.",
       "guide": "Read the guide",
-      "configure": "Set up BanviewR"
+      "configure": "Set up BanviewR",
+      "migrate": "Migrate to BanviewR"
     },
     "guide": {
       "intro": "BanviewR is a separate app that manages fail2ban. LogviewR connects to it read-only. Four steps:",
@@ -3749,11 +3750,35 @@
       "installDocs": "Detailed BanviewR installation",
       "step2": "Open BanviewR (http://127.0.0.1:3025 on that machine) and create the administrator account.",
       "step3": "In BanviewR: Administration > API tokens > New token, \"read\" scope, no host restriction. Copy the token.",
-      "step4": "In LogviewR: Administration > BanviewR, paste the address and the token, tick \"Enable\", Save, then Test the connection. Which address?",
+      "step4": "In LogviewR: Settings > Plugins > BanviewR, paste the address and the token, Test the connection, then Migrate (or enable the plugin). Which address?",
       "addrSame": "BanviewR on the same machine as LogviewR (default install, \"host\" network):",
       "addrOther": "BanviewR on another machine: the address of its reverse proxy (https://banviewr.mydomain.lan, for example).",
       "copy": "Copy",
       "full": "Full guide (migration, Home Assistant, FAQ)"
+    },
+    "migration": {
+      "title": "Migrate the Fail2ban plugin to BanviewR",
+      "subtitle": "The Fail2ban plugin is deprecated and will be removed in the next version.",
+      "why": "BanviewR is a separate app that manages fail2ban on one or more machines. LogviewR's BanviewR plugin connects to it read-only: you keep bans, history and stats in LogviewR, and LogviewR no longer touches the firewall.",
+      "changesTitle": "What changes",
+      "changeRead": "In LogviewR (BanviewR button, bottom right): overview, active bans, history, threats, firewall, blocklists and fail2ban.log, for every machine. The \"banned IP\" badges in the logs come from BanviewR.",
+      "changeActions": "Banning, unbanning, jail settings: in BanviewR (every LogviewR page links to the matching BanviewR page).",
+      "changeConfig": "The fail2ban configuration (filters, actions, jail.local) is no longer shown in LogviewR: it can hold API keys. It is managed in BanviewR.",
+      "changeOldPlugin": "The Fail2ban plugin is disabled, not removed: you can enable it again in Settings > Plugins until it is removed.",
+      "changeUnchanged": "The fail2ban MCP tools and MQTT sensors do not change in this version.",
+      "stepsTitle": "Steps",
+      "step1": "Install BanviewR on the machine running fail2ban (docker compose up -d) and create the administrator account.",
+      "step2": "In BanviewR: Administration > API tokens > New token, \"read\" scope, no host restriction.",
+      "step3": "In LogviewR: Settings > Plugins > BanviewR, paste the address and the token, then Save.",
+      "step4": "Migrate: LogviewR tests the connection, enables the BanviewR plugin and disables the Fail2ban plugin.",
+      "notConfigured": "The BanviewR address or token is missing: start with \"Set up BanviewR\".",
+      "failed": "Migration failed, nothing was changed",
+      "later": "Later",
+      "migrate": "Migrate now",
+      "done": "Migration done: the BanviewR plugin is on, the Fail2ban plugin is off.",
+      "deprecatedBadge": "Deprecated",
+      "cardButton": "Migrate",
+      "cardTooltip": "Replace this plugin with the BanviewR plugin (read-only, several machines)"
     }
   }
 }

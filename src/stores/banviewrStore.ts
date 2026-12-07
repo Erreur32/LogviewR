@@ -7,6 +7,7 @@
 
 import { create } from 'zustand';
 import { api } from '../api/client';
+import { usePluginStore } from './pluginStore';
 
 export interface BanviewrStatus {
   configured: boolean;
@@ -59,4 +60,59 @@ export function banviewrLink(base: string, path = '/'): string {
 export function banviewrGuideUrl(lang: string): string {
   const file = lang.startsWith('en') ? 'BANVIEWR.md' : 'BANVIEWR.fr.md';
   return `https://github.com/Erreur32/LogviewR/blob/main/Docs/${file}`;
+}
+
+// ── Migration from the built-in Fail2ban plugin ─────────────────────────────
+
+const SNOOZE_KEY = 'banviewr-migration-snooze-until';
+const SNOOZE_MS = 7 * 24 * 3600 * 1000;
+
+interface MigrationStore {
+  open: boolean;
+  /** true when the modal was opened by the app on its own (offer "later") */
+  automatic: boolean;
+  show: (automatic?: boolean) => void;
+  close: () => void;
+  /** "Later": no automatic prompt for a week (the Fail2ban card and page still offer it) */
+  snooze: () => void;
+}
+
+export function isMigrationSnoozed(): boolean {
+  return Number(localStorage.getItem(SNOOZE_KEY) ?? 0) > Date.now();
+}
+
+export const useBanviewrMigrationStore = create<MigrationStore>((set) => ({
+  open: false,
+  automatic: false,
+  show: (automatic = false) => set({ open: true, automatic }),
+  close: () => set({ open: false }),
+  snooze: () => {
+    localStorage.setItem(SNOOZE_KEY, String(Date.now() + SNOOZE_MS));
+    set({ open: false });
+  },
+}));
+
+export interface MigrateResult {
+  ok: boolean;
+  code?: string;
+  error?: string;
+  fail2banDisabled?: boolean;
+}
+
+/** Server switch: tests BanviewR, enables its plugin, disables the Fail2ban plugin. Refreshes both stores. */
+export async function runBanviewrMigration(): Promise<MigrateResult> {
+  const res = await api.post<MigrateResult>('/api/banviewr/migrate');
+  const result: MigrateResult = res.success && res.result ? res.result : { ok: false, error: res.error?.message };
+  if (result.ok) {
+    await Promise.all([usePluginStore.getState().fetchPlugins(true), useBanviewrStore.getState().fetchStatus(true)]);
+  }
+  return result;
+}
+
+/** i18n key (banviewr.settings.hint.*) saying what to do for a BanviewR / client error code */
+const HINTS = new Set(['UNREACHABLE', 'TIMEOUT', 'INVALID_RESPONSE', 'UNAUTHORIZED', 'FORBIDDEN', 'NO_TOKEN', 'VALIDATION', 'RATE_LIMITED']);
+export function banviewrHintKey(code: string | undefined): string {
+  if (code && HINTS.has(code)) return code;
+  if (code?.startsWith('HTTP_')) return 'INVALID_RESPONSE';
+  return 'OTHER';
 }

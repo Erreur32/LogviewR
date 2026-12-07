@@ -67,7 +67,6 @@ import { APP_VERSION, getVersionString } from '../constants/version';
 import { SecuritySection } from '../components/SecuritySection';
 import { ThemeSection } from '../components/ThemeSection';
 import { McpSection } from '../components/McpSection';
-import { BanviewrSection } from '../components/BanviewrSection';
 import { Section, SettingRow } from '../components/SettingsSection';
 import { getPluginIcon } from '../utils/pluginIcons';
 import { useUpdateStore } from '../stores/updateStore';
@@ -90,14 +89,15 @@ export interface SettingsPageProps {
   onLogout?: () => void;
 }
 
-type AdminTab = 'general' | 'plugins' | 'security' | 'exporter' | 'theme' | 'info' | 'database' | 'analysis' | 'notifications' | 'mcp' | 'banviewr';
+type AdminTab = 'general' | 'plugins' | 'security' | 'exporter' | 'theme' | 'info' | 'database' | 'analysis' | 'notifications' | 'mcp';
 
-const ADMIN_TAB_IDS = new Set<string>(['general', 'plugins', 'analysis', 'notifications', 'theme', 'security', 'exporter', 'database', 'info', 'mcp', 'banviewr']);
+const ADMIN_TAB_IDS = new Set<string>(['general', 'plugins', 'analysis', 'notifications', 'theme', 'security', 'exporter', 'database', 'info', 'mcp']);
 
 function toAdminTab(value: string | null | undefined): AdminTab {
   if (!value) return 'general';
   if (value === 'regex') return 'plugins';
   if (value === 'debug') return 'info';
+  if (value === 'banviewr') return 'plugins'; // 0.17.0 tab, now the BanviewR plugin
   if (ADMIN_TAB_IDS.has(value)) return value as AdminTab;
   return 'general';
 }
@@ -3726,6 +3726,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const settingsSegments = settingsLocation.pathname.split('/');
   const urlTab = settingsSegments[2]; // /settings/security → 'security'
   const urlSubtab = settingsSegments[3]; // /settings/security/users → 'users'
+  // Plugin options to open: /settings/plugins/banviewr, or the old /settings/banviewr tab
+  const openPluginId = urlTab === 'banviewr' ? 'banviewr' : (urlTab === 'plugins' && urlSubtab) || null;
   const navigateRouter = useNavigate();
   const { user: currentUser } = useUserAuthStore();
   const { plugins } = usePluginStore();
@@ -3931,8 +3933,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     { id: 'exporter', label: t('admin.tabs.exporter'), icon: Share2, color: 'amber' },
     { id: 'database', label: t('admin.tabs.database'), icon: Database, color: 'purple' },
     { id: 'info', label: t('admin.tabs.info'), icon: Info, color: 'teal' },
-    { id: 'mcp', label: t('admin.tabs.mcp'), icon: Bot, color: 'violet' },
-    { id: 'banviewr', label: t('admin.tabs.banviewr'), icon: Shield, color: 'red' }
+    { id: 'mcp', label: t('admin.tabs.mcp'), icon: Bot, color: 'violet' }
   ];
 
   return (
@@ -4153,7 +4154,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   ))}
                 </div>
 
-                {pluginSubTab === 'plugins' && <PluginsManagementSection />}
+                {pluginSubTab === 'plugins' && <PluginsManagementSection initialExpandedId={openPluginId} />}
                 {pluginSubTab === 'regex'   && <RegexManagementSection />}
               </div>
             )}
@@ -4506,7 +4507,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             {/* MCP Section */}
             {activeAdminTab === 'mcp' && <McpSection />}
-            {activeAdminTab === 'banviewr' && <BanviewrSection />}
 
           </>
         )}
