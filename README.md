@@ -7,7 +7,7 @@
 
 <img src="LogviewR_banner.svg" alt="LogviewR" width="512" height="256" />
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.16.4-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.17.0-111827?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-DEVELOPMENT-374151?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
@@ -89,6 +89,21 @@
 - 5 supported formats with automatic detection
 - Fields: cache, upstream status, gzip ratio, subdomains
 - `.gz` support
+
+</details>
+
+<details>
+<summary><strong>🛡️ BanviewR</strong> - read-only fail2ban view (recommended)</summary>
+
+LogviewR can read fail2ban from a [BanviewR](https://github.com/Erreur32/BanviewR) instance instead of talking to fail2ban itself. One BanviewR URL covers every host it watches.
+
+**Tabs**: Overview · Active bans · History · Threats · Firewall · Blocklists · fail2ban.log. Any address opens an IP panel with its bans and blocklists, plus a search of the same address in your web logs (targeted domains, requests).
+
+**Read-only by design:** LogviewR only sends `GET` requests from a fixed list of BanviewR read routes. Banning, unbanning, jail changes and the fail2ban configuration stay in BanviewR (the config is not shown in LogviewR, it can hold API keys). The log viewer's "banned IP" badges also come from BanviewR once it is set up.
+
+**Setup** (step-by-step guide: [Docs/BANVIEWR.md](Docs/BANVIEWR.md)): in BanviewR, *Administration → API tokens*, create a token with the `read` scope and no host restriction. In LogviewR, *Administration → BanviewR*: set the BanviewR address, paste the token, save, then *Test the connection*. The token stays on the LogviewR server, the browser never sees it. `BANVIEWR_URL` and `BANVIEWR_TOKEN` can set both from the environment instead.
+
+The built-in Fail2ban plugin below still works in this version; it will be removed in favour of BanviewR in a later release.
 
 </details>
 
@@ -182,6 +197,8 @@ Dashboard available at `http://your-ip:7500`
 | `CONFIG_FILE_PATH` | Path to external configuration file | `/app/config/logviewr.conf` | No |
 | `ADM_GID` | GID of the `adm` group on the host (system logs) | `4` | No |
 | `HOST_ROOT_PATH` | Host root path mounted in the container | `/host` | No |
+| `BANVIEWR_URL` | BanviewR address for the read-only fail2ban view (overrides the UI setting) | - | No |
+| `BANVIEWR_TOKEN` | BanviewR API token, `read` scope (overrides the UI setting) | - | No |
 | `TZ` | Container timezone — must match your host TZ so log timestamps (written by Apache/Nginx in host local time, without TZ info) are parsed correctly. Override if your host is not in Europe/Paris. | `Europe/Paris` | No |
 
 ### docker-compose files
@@ -304,6 +321,7 @@ create 640 root adm
 
 ### Guides
 
+- **[Fail2ban with BanviewR](Docs/BANVIEWR.md)** - move to BanviewR in 4 steps: install, token, setup, where each old tab went
 - **[MCP Server](Docs/MCP_SERVER.md)** - control fail2ban and query logs from an AI agent (Claude Code, Claude Desktop, etc.)
   - ⚠️ With the default approval mode, agent bans run without human approval. If you reach your server from outside, add your public IP to the trusted list (Settings > Analysis) or set the MCP approval mode to "all writes", otherwise a manipulated agent could ban your own IP. See [Prompt injection and write actions](Docs/MCP_SERVER.md#prompt-injection-and-write-actions).
 - **[Log Analytics](Docs/LOG_ANALYTICS.md)** - architecture and data flow of the analytics dashboard

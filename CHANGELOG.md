@@ -5,6 +5,33 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-07
+
+> **To do before the next version:** the built-in Fail2ban module will be removed and replaced by [BanviewR](https://github.com/Erreur32/BanviewR). Install BanviewR, create a `read` API token, then paste it in **Administration → BanviewR**. Step-by-step guide: [Docs/BANVIEWR.md](Docs/BANVIEWR.md) ([français](Docs/BANVIEWR.fr.md)). Nothing breaks in 0.17.0: both work side by side.
+
+### For users
+
+- New read-only BanviewR page (footer button "BanviewR", or `/banviewr`): LogviewR can now read fail2ban from a [BanviewR](https://github.com/Erreur32/BanviewR) instance, for every host it watches. Tabs: Overview (bans, unique IPs, active bans, failing IPs over 24 h to 1 year, busiest jails, countries, operators, most banned IPs, jail table), Active bans, History, Threats, Firewall (audit and ipset/nftables sets), Blocklists and fail2ban.log. Each page links to the matching BanviewR page.
+- IP panel: click any address to see its active bans, ban history and the blocklists holding it, then search the same address in your web logs (NPM, Apache, Nginx) to see which domains it targeted.
+- Nothing can be changed from LogviewR through BanviewR: banning, unbanning, jail changes and the fail2ban configuration stay in BanviewR. The configuration is not shown in LogviewR at all (it can hold API keys), a link opens BanviewR's configuration page instead.
+- The "banned IP" badges of the log viewer come from BanviewR once the integration is set up, and from the built-in Fail2ban plugin otherwise.
+- New settings tab Administration → BanviewR: address, API token (`read` scope, no host restriction), on/off and a connection test. The token stays on the LogviewR server and is never sent to the browser. `BANVIEWR_URL` and `BANVIEWR_TOKEN` can set both from the environment.
+- The built-in Fail2ban page shows a notice: the module will be removed in a later release, with buttons to the guide and to the BanviewR settings (admins). The notice goes away once BanviewR is set up. The module itself is unchanged in this version.
+- Setup guide in the app (BanviewR page until it is set up, and Administration → BanviewR): four steps with the install command to copy and which address to use. The connection test now says in plain words what is wrong and what to do (unreachable address, not BanviewR, refused token, missing rights...).
+- New guide `Docs/BANVIEWR.md` / `Docs/BANVIEWR.fr.md`: why, timeline, setup, which address, where each old tab went, Home Assistant / MQTT, troubleshooting, FAQ.
+- Security: dependencies updated for advisories published since 0.16.4. `mysql2` 3.26.1 (critical SQL injection), `ws` 8.23.1, `react-router-dom` 7.18.7 (ReDoS), `tar-fs` 2.1.6 and `cross-spawn` 7.1.2 (through overrides), `hono` 4.13.23. `bcrypt` 6.0.0 removes `tar` (about 20 high advisories, only fixed in `tar` 8) and the `node-pre-gyp` install chain; existing password hashes keep working.
+
+### For developers
+
+- `server/services/banviewrClient.ts`: read-only BanviewR client. Only `GET` requests, only to a fixed allow-list of BanviewR read routes (`READ_ROUTES`), dot segments and non-IP address segments refused, query keys and values filtered, no redirects followed, 8 s timeout. Answers (errors included) are cached per route: 60 s for the live reads (`/all/bans`, `/all/jails`, firewall), 30 s for BanviewR's own SQLite reads, 15 s for fail2ban.log.
+- `server/routes/banviewr.ts`, mounted at `/api/banviewr`: `GET/POST config` and `POST test` (admin), `GET status`, `GET banned-ips`, `GET ip/:ip`, `GET api/*path` (allow-listed forward). Own rate limit (240/min) placed before `requireAuth`. Errors use the `{ success: true, result: { ok: false, code, error } }` envelope, like BanviewR. Blocklist URLs are dropped before reaching the browser. `POST test` only tests the saved settings (the UI saves the form first), so no route fetches an address taken from a request (CodeQL `js/request-forgery`).
+- Config stored in `app_config` (`banviewr_config`), environment variables win.
+- Frontend: `src/pages/BanviewrPage.tsx` and `src/pages/banviewr/*`, `src/stores/banviewrStore.ts`, `src/components/BanviewrSection.tsx`, `src/components/BanviewrSetupGuide.tsx`, `src/pages/fail2ban/BanviewrNotice.tsx` (goes away with the module); new `banviewr` page type (shares the full-screen layout of the fail2ban page). New i18n namespace `banviewr.*` plus `admin.tabs.banviewr` and `footer.banviewrTitle`, in both locales.
+- Tests: `server/services/__tests__/banviewrClient.test.ts` (allow-list, envelope handling, token on public routes, cache, redaction).
+- MCP tools, REST routes and MQTT sensors are unchanged.
+- `bcrypt` 5 → 6 checked against a hash made by 5.1.1 (`compareSync` true for the right password, false otherwise). `overrides`: `tar` dropped (no longer in the tree), `tar-fs: ^2.1.6` and `cross-spawn: ^7.1.2` added. Still reported by `npm audit`: `i18next` < 26.3.4 (moderate, needs a major), left for a separate change.
+- SonarCloud cleanups on the new code: unhandled promises, nested ternaries, regex backtracking on trailing slashes, the IP panel now uses a `<dialog>` with a real close button as backdrop.
+
 ## [0.16.4] - 2026-11-04
 
 ### For users

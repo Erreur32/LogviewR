@@ -48,6 +48,7 @@ import { TabBlocklists } from './fail2ban/TabBlocklists';
 import { TabCoherence } from './fail2ban/TabCoherence';
 import { TabFileList } from './fail2ban/TabFileList';
 import { BanHistoryChart } from './fail2ban/BanHistoryChart';
+import { BanviewrNotice } from './fail2ban/BanviewrNotice';
 import { fetchTopsPrevTotalBans } from './fail2ban/fail2banTopsPrevFlight';
 import { startTabTimer, dispatchTabLoaded } from '../utils/tabTimer';
 import { useNotificationStore } from '../stores/notificationStore';
@@ -1850,6 +1851,8 @@ export const Fail2banPage: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
                     overflow: 'hidden',
                 }}
             >
+                <BanviewrNotice />
+
                 {/* Topbar */}
                 <div
                     style={{

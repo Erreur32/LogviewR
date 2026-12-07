@@ -90,8 +90,8 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
     const [detailIp, setDetailIp] = useState<string | null>(null);
     const [bannedIpsMap, setBannedIpsMap] = useState<Map<string, string[]>>(new Map());
 
-    // Fetch fail2ban banned IPs map on mount
-    const fetchBannedIps = useCallback(() => {
+    // Fetch banned IPs on mount: BanviewR when the integration is set up, else the built-in fail2ban plugin
+    const fetchLegacyBannedIps = useCallback(() => {
         api.get<{ ok: boolean; jails?: Array<{ jail: string; bannedIps: string[]; active?: boolean }> }>('/api/plugins/fail2ban/status?days=1')
             .then(res => {
                 if (res.success && res.result?.ok && res.result.jails) {
@@ -109,6 +109,18 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
             })
             .catch(() => { /* fail2ban not available */ });
     }, []);
+
+    const fetchBannedIps = useCallback(() => {
+        api.get<{ ok: boolean; bans?: Record<string, string[]> }>('/api/banviewr/banned-ips')
+            .then(res => {
+                if (res.success && res.result?.ok && res.result.bans) {
+                    setBannedIpsMap(new Map(Object.entries(res.result.bans)));
+                } else {
+                    fetchLegacyBannedIps();
+                }
+            })
+            .catch(() => fetchLegacyBannedIps());
+    }, [fetchLegacyBannedIps]);
 
     useEffect(() => { fetchBannedIps(); }, [fetchBannedIps]);
 
