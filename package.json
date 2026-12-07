@@ -30,7 +30,7 @@
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
     "express-rate-limit": "^8.5.1",
-    "i18next": "^25.8.4",
+    "i18next": "^27.2.11",
     "jsonwebtoken": "^9.0.2",
     "leaflet": "^1.9.4",
     "leaflet.markercluster": "^1.5.3",
