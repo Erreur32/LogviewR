@@ -143,7 +143,7 @@ export function flagEmoji(country: string | null | undefined): string {
   if (!country || !/^[A-Za-z]{2}$/.test(country)) return '';
   const base = 0x1f1e6;
   const up = country.toUpperCase();
-  return String.fromCodePoint(base + up.charCodeAt(0) - 65, base + up.charCodeAt(1) - 65);
+  return String.fromCodePoint(base + (up.codePointAt(0) ?? 65) - 65, base + (up.codePointAt(1) ?? 65) - 65);
 }
 
 export const GeoCell: React.FC<{ geo: IpGeo | null | undefined }> = ({ geo }) => {

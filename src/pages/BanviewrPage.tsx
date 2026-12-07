@@ -22,7 +22,7 @@ import type { HostRow } from './banviewr/types';
 
 const TABS = ['overview', 'bans', 'history', 'threats', 'firewall', 'blocklists', 'log'] as const;
 type Tab = typeof TABS[number];
-const HOST_TABS: Tab[] = ['firewall', 'blocklists', 'log'];
+const HOST_TABS = new Set<Tab>(['firewall', 'blocklists', 'log']);
 
 /** BanviewR UI page matching each tab, for the "open in BanviewR" link */
 const BANVIEWR_PATH: Record<Tab, string> = {
@@ -80,7 +80,7 @@ export const BanviewrPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     );
   }
 
-  const showHostPicker = HOST_TABS.includes(tab);
+  const showHostPicker = HOST_TABS.has(tab);
 
   return (
     <div className="flex flex-col h-full">

@@ -121,6 +121,13 @@ export const FirewallTab: React.FC<HostProps> = ({ hostId, onOpenIp }) => {
   );
 };
 
+const BlocklistState: React.FC<{ row: BlocklistRow }> = ({ row }) => {
+  const { t } = useTranslation();
+  if (row.lastError) return <span className="text-red-300" title={row.lastError}>{t('banviewr.blocklists.error')}</span>;
+  if (row.enabled) return <span className="text-emerald-300">{t('banviewr.blocklists.on')}</span>;
+  return <span className="text-gray-400">{t('banviewr.blocklists.off')}</span>;
+};
+
 export const BlocklistsTab: React.FC<{ hostId: number }> = ({ hostId }) => {
   const { t, i18n } = useTranslation();
   const res = useBanviewrRead<{ blocklists: BlocklistRow[] }>(`/hosts/${hostId}/blocklists`);
@@ -144,9 +151,7 @@ export const BlocklistsTab: React.FC<{ hostId: number }> = ({ hostId }) => {
               <tr key={b.id} className="border-t border-theme">
                 <td className="py-1.5 pr-3">{b.name}</td>
                 <td className="py-1.5 pr-3 text-xs">
-                  {b.lastError
-                    ? <span className="text-red-300" title={b.lastError}>{t('banviewr.blocklists.error')}</span>
-                    : b.enabled ? <span className="text-emerald-300">{t('banviewr.blocklists.on')}</span> : <span className="text-gray-400">{t('banviewr.blocklists.off')}</span>}
+                  <BlocklistState row={b} />
                 </td>
                 <td className="py-1.5 pr-3 text-right tabular-nums">{b.entries + b.entries6}</td>
                 <td className="py-1.5 pr-3 font-mono text-xs">{b.set}</td>
@@ -159,6 +164,8 @@ export const BlocklistsTab: React.FC<{ hostId: number }> = ({ hostId }) => {
     </Card>
   );
 };
+
+const LEVEL_TONE: Record<string, string> = { ERROR: 'text-red-400', WARNING: 'text-amber-400' };
 
 const EVENT_TONE: Record<string, string> = {
   ban: 'text-red-300',
@@ -203,7 +210,7 @@ export const Fail2banLogTab: React.FC<HostProps> = ({ hostId, onOpenIp }) => {
           {lines.map((l, i) => (
             <div key={`${l.time}-${i}`} className="flex gap-2 whitespace-pre-wrap break-all">
               <span className="text-theme-tertiary whitespace-nowrap">{formatDate(l.time, i18n.language)}</span>
-              <span className={`w-14 shrink-0 ${l.level === 'ERROR' ? 'text-red-400' : l.level === 'WARNING' ? 'text-amber-400' : 'text-theme-secondary'}`}>{l.level}</span>
+              <span className={`w-14 shrink-0 ${LEVEL_TONE[l.level] ?? 'text-theme-secondary'}`}>{l.level}</span>
               {l.jail && <span className="text-blue-300 shrink-0">[{l.jail}]</span>}
               {l.event && <span className={`${EVENT_TONE[l.event] ?? ''} shrink-0`}>{l.event}</span>}
               {l.ip && <IpButton ip={l.ip} onOpen={onOpenIp} />}

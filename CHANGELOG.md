@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The built-in Fail2ban page shows a notice: the module will be removed in a later release, with buttons to the guide and to the BanviewR settings (admins). The notice goes away once BanviewR is set up. The module itself is unchanged in this version.
 - Setup guide in the app (BanviewR page until it is set up, and Administration → BanviewR): four steps with the install command to copy and which address to use. The connection test now says in plain words what is wrong and what to do (unreachable address, not BanviewR, refused token, missing rights...).
 - New guide `Docs/BANVIEWR.md` / `Docs/BANVIEWR.fr.md`: why, timeline, setup, which address, where each old tab went, Home Assistant / MQTT, troubleshooting, FAQ.
+- Security: dependencies updated for advisories published since 0.16.4. `mysql2` 3.26.1 (critical SQL injection), `ws` 8.23.1, `react-router-dom` 7.18.7 (ReDoS), `tar-fs` 2.1.6 and `cross-spawn` 7.1.2 (through overrides), `hono` 4.13.23. `bcrypt` 6.0.0 removes `tar` (about 20 high advisories, only fixed in `tar` 8) and the `node-pre-gyp` install chain; existing password hashes keep working.
 
 ### For developers
 
@@ -28,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Frontend: `src/pages/BanviewrPage.tsx` and `src/pages/banviewr/*`, `src/stores/banviewrStore.ts`, `src/components/BanviewrSection.tsx`, `src/components/BanviewrSetupGuide.tsx`, `src/pages/fail2ban/BanviewrNotice.tsx` (goes away with the module); new `banviewr` page type (shares the full-screen layout of the fail2ban page). New i18n namespace `banviewr.*` plus `admin.tabs.banviewr` and `footer.banviewrTitle`, in both locales.
 - Tests: `server/services/__tests__/banviewrClient.test.ts` (allow-list, envelope handling, token on public routes, cache, redaction).
 - MCP tools, REST routes and MQTT sensors are unchanged.
+- `bcrypt` 5 → 6 checked against a hash made by 5.1.1 (`compareSync` true for the right password, false otherwise). `overrides`: `tar` dropped (no longer in the tree), `tar-fs: ^2.1.6` and `cross-spawn: ^7.1.2` added. Still reported by `npm audit`: `i18next` < 26.3.4 (moderate, needs a major), left for a separate change.
+- SonarCloud cleanups on the new code: unhandled promises, nested ternaries, regex backtracking on trailing slashes, the IP panel now uses a `<dialog>` with a real close button as backdrop.
 
 ## [0.16.4] - 2026-11-04
 

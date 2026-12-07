@@ -92,13 +92,13 @@ export interface SettingsPageProps {
 
 type AdminTab = 'general' | 'plugins' | 'security' | 'exporter' | 'theme' | 'info' | 'database' | 'analysis' | 'notifications' | 'mcp' | 'banviewr';
 
-const ADMIN_TAB_IDS: AdminTab[] = ['general', 'plugins', 'analysis', 'notifications', 'theme', 'security', 'exporter', 'database', 'info', 'mcp', 'banviewr'];
+const ADMIN_TAB_IDS = new Set<string>(['general', 'plugins', 'analysis', 'notifications', 'theme', 'security', 'exporter', 'database', 'info', 'mcp', 'banviewr']);
 
 function toAdminTab(value: string | null | undefined): AdminTab {
   if (!value) return 'general';
   if (value === 'regex') return 'plugins';
   if (value === 'debug') return 'info';
-  if (ADMIN_TAB_IDS.includes(value as AdminTab)) return value as AdminTab;
+  if (ADMIN_TAB_IDS.has(value)) return value as AdminTab;
   return 'general';
 }
 

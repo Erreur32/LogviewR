@@ -89,8 +89,16 @@ export function validateBanviewrUrl(url: string): string | null {
     return null;
 }
 
+/** Drops trailing slashes without a regex (a `/\/+$/` scan backtracks on long inputs) */
+function trimTrailingSlashes(value: string): string {
+    let end = value.length;
+    while (end > 0 && value[end - 1] === '/') end--;
+    return value.slice(0, end);
+}
+
 export function normalizeBanviewrUrl(url: string): string {
-    return url.trim().replace(/\/+$/, '').replace(/\/api$/, '');
+    const trimmed = trimTrailingSlashes(url.trim());
+    return trimmed.endsWith('/api') ? trimmed.slice(0, -4) : trimmed;
 }
 
 export function saveBanviewrConfig(patch: { enabled?: boolean; url?: string; token?: string; clearToken?: boolean }): BanviewrConfig {
@@ -114,7 +122,7 @@ export function isBanviewrReady(config: BanviewrConfig = getBanviewrConfig()): b
 // ── Allow-list of forwarded reads ────────────────────────────────────────────
 
 const HOST_ID = String.raw`\d{1,9}`;
-const IP_SEGMENT = String.raw`[0-9a-fA-F.:]{2,45}`;
+const IP_SEGMENT = '[0-9a-fA-F.:]{2,45}';
 
 /** Every BanviewR path LogviewR may read, with its cache lifetime in seconds */
 const READ_ROUTES: Array<{ pattern: RegExp; ttl: number }> = [
@@ -125,11 +133,11 @@ const READ_ROUTES: Array<{ pattern: RegExp; ttl: number }> = [
     { pattern: /^\/all\/jails$/, ttl: 60 },
     // BanviewR's own SQLite: cheap
     { pattern: /^\/all\/(stats|history|threats)$/, ttl: 30 },
-    { pattern: new RegExp(String.raw`^/hosts/${HOST_ID}/firewall$`), ttl: 60 },
-    { pattern: new RegExp(String.raw`^/hosts/${HOST_ID}/firewall/sets(/entries)?$`), ttl: 60 },
-    { pattern: new RegExp(String.raw`^/hosts/${HOST_ID}/(blocklists|blocklists/manual)$`), ttl: 60 },
-    { pattern: new RegExp(String.raw`^/hosts/${HOST_ID}/(logs|attempts)$`), ttl: 15 },
-    { pattern: new RegExp(String.raw`^/hosts/${HOST_ID}/ips/${IP_SEGMENT}/blocklists$`), ttl: 60 },
+    { pattern: new RegExp(`^/hosts/${HOST_ID}/firewall$`), ttl: 60 },
+    { pattern: new RegExp(`^/hosts/${HOST_ID}/firewall/sets(/entries)?$`), ttl: 60 },
+    { pattern: new RegExp(`^/hosts/${HOST_ID}/(blocklists|blocklists/manual)$`), ttl: 60 },
+    { pattern: new RegExp(`^/hosts/${HOST_ID}/(logs|attempts)$`), ttl: 15 },
+    { pattern: new RegExp(`^/hosts/${HOST_ID}/ips/${IP_SEGMENT}/blocklists$`), ttl: 60 },
 ];
 
 const QUERY_KEY = /^[a-zA-Z]{1,20}$/;
@@ -151,7 +159,7 @@ export function findReadRoute(path: string): { ttl: number } | null {
  * a blocklist URL can carry a provider key in its query string.
  */
 export function redactForClients(path: string, data: Record<string, unknown>): Record<string, unknown> {
-    if (!/\/blocklists$/.test(path) || !Array.isArray(data.blocklists)) return data;
+    if (!path.endsWith('/blocklists') || !Array.isArray(data.blocklists)) return data;
     return {
         ...data,
         blocklists: (data.blocklists as Array<Record<string, unknown>>).map(({ url: _url, ...rest }) => rest),
@@ -204,7 +212,8 @@ function cacheSet(key: string, value: BanviewrResult, ttlSeconds: number): void 
 
 async function rawGet(config: BanviewrConfig, path: string, params: URLSearchParams, withToken: boolean): Promise<BanviewrResult> {
     const qs = params.toString();
-    const url = `${config.url}/api${path}${qs ? `?${qs}` : ''}`;
+    const search = qs ? `?${qs}` : '';
+    const url = `${config.url}/api${path}${search}`;
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (withToken) headers.Authorization = `Bearer ${config.token}`;
     try {

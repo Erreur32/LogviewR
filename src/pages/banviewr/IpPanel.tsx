@@ -48,6 +48,11 @@ export const IpPanel: React.FC<{ ip: string; baseUrl: string; onClose: () => voi
         setError(res.result?.error ?? res.error?.message ?? 'BanviewR');
       }
       setLoading(false);
+    }).catch(() => {
+      if (alive) {
+        setError('BanviewR');
+        setLoading(false);
+      }
     });
     return () => { alive = false; };
   }, [ip]);
@@ -83,12 +88,12 @@ export const IpPanel: React.FC<{ ip: string; baseUrl: string; onClose: () => voi
   const lists = (summary?.blocklists ?? []).flatMap((b) => b.result.lists ?? []);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={onClose} role="presentation">
-      <div
-        className="h-full w-full max-w-3xl bg-theme-primary border-l border-theme overflow-y-auto p-5 space-y-4"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
+    <div className="fixed inset-0 z-50">
+      <button type="button" className="absolute inset-0 w-full h-full bg-black/50 cursor-default" onClick={onClose} aria-label={t('banviewr.close')} />
+      <dialog
+        open
         aria-label={ip}
+        className="absolute inset-y-0 right-0 left-auto m-0 h-full max-h-none w-full max-w-3xl bg-theme-primary text-theme-primary border-0 border-l border-theme overflow-y-auto p-5 space-y-4"
       >
         <div className="flex items-center gap-3">
           <h2 className="font-mono text-lg text-theme-primary flex-1">{ip}</h2>
@@ -178,7 +183,7 @@ export const IpPanel: React.FC<{ ip: string; baseUrl: string; onClose: () => voi
             )
           )}
         </section>
-      </div>
+      </dialog>
     </div>
   );
 };

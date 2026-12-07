@@ -60,7 +60,7 @@ export const BanviewrSection: React.FC = () => {
         setUrl(res.result.url);
         setEnabled(res.result.enabled);
       }
-    });
+    }).catch(() => undefined);
   }, []);
 
   const save = async (extra: { clearToken?: boolean } = {}) => {
@@ -100,6 +100,10 @@ export const BanviewrSection: React.FC = () => {
     return <div className="flex items-center gap-2 text-theme-secondary text-sm p-4"><Loader2 size={16} className="animate-spin" />{t('common.loading', 'Chargement...')}</div>;
   }
 
+  let tokenDescription = t('banviewr.settings.tokenDesc');
+  if (config.fromEnv?.token) tokenDescription = t('banviewr.settings.fromEnv');
+  else if (config.hasToken) tokenDescription = t('banviewr.settings.tokenSet', { hint: config.tokenHint });
+
   return (
     <div className="space-y-6">
       <Section title={t('banviewr.settings.title')} icon={ShieldCheck} iconColor="red">
@@ -119,11 +123,7 @@ export const BanviewrSection: React.FC = () => {
         </SettingRow>
         <SettingRow
           label={t('banviewr.settings.token')}
-          description={config.fromEnv?.token
-            ? t('banviewr.settings.fromEnv')
-            : config.hasToken
-              ? t('banviewr.settings.tokenSet', { hint: config.tokenHint })
-              : t('banviewr.settings.tokenDesc')}
+          description={tokenDescription}
         >
           <div className="flex items-center gap-2">
             <input

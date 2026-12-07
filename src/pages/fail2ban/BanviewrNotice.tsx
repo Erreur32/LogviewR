@@ -32,7 +32,6 @@ export const BanviewrNotice: React.FC = () => {
 
   return (
     <div
-      role="status"
       style={{
         display: 'flex',
         alignItems: 'center',
