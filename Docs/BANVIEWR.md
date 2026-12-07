@@ -2,9 +2,11 @@
 
 🇫🇷 [Version française](BANVIEWR.fr.md)
 
-Since version 0.17.0, LogviewR reads fail2ban from **BanviewR**, a separate app that manages fail2ban on one or several machines. LogviewR shows it **read-only**: bans, history, stats, threats, firewall, blocklists and `fail2ban.log`.
+Since version 0.17, LogviewR reads fail2ban from **BanviewR**, through the **BanviewR plugin** (Settings → Plugins), a separate app that manages fail2ban on one or several machines. LogviewR shows it **read-only**: bans, history, stats, threats, firewall, blocklists and `fail2ban.log`.
 
-The Fail2ban module built into LogviewR still works in 0.17, but **it will be removed in a later version**. This guide explains how to move to BanviewR in a few minutes.
+The Fail2ban plugin built into LogviewR still works in 0.17, but **it is deprecated and will be removed in a later version**. This guide explains how to migrate to the BanviewR plugin in a few minutes.
+
+**Where LogviewR offers it** (0.17.1): admins who still run the Fail2ban plugin get a "Migrate the Fail2ban plugin to BanviewR" window when they open LogviewR ("Later" postpones it for a week). It is always available from the **Migrate** button of the Fail2ban card in **Settings → Plugins**, and from the notice on the Fail2ban page.
 
 - [Why this change](#why-this-change)
 - [Timeline](#timeline)
@@ -26,12 +28,13 @@ The Fail2ban module built into LogviewR still works in 0.17, but **it will be re
 
 | Version | What happens |
 |---|---|
-| **0.17.0** (now) | The BanviewR page arrives. The old Fail2ban module stays, with a notice about its removal. Both work side by side: time to set up BanviewR. |
+| **0.17.0** | The BanviewR page arrives. The old Fail2ban module stays, with a notice about its removal. |
+| **0.17.1** (now) | BanviewR becomes a plugin (Settings → Plugins). The Fail2ban plugin is marked deprecated and LogviewR offers admins a one-click migration. Both can still run side by side. |
 | **Next version** | The old Fail2ban module is removed. Its release notes will say so clearly. |
 
 ## Setup in 4 steps
 
-The same steps are shown in LogviewR: **Administration → BanviewR**, or on the BanviewR page until it is set up.
+The same steps are shown in LogviewR: **Settings → Plugins → BanviewR** (click the card), in the migration window, or on the BanviewR page until it is set up.
 
 ### 1. Install BanviewR
 
@@ -58,15 +61,16 @@ In BanviewR: **Administration → API tokens → New token**.
 - **No host restriction**: otherwise bans no longer say which machine they come from.
 - Copy the token: BanviewR shows it only once.
 
-### 4. Paste it in LogviewR
+### 4. Paste it in LogviewR and migrate
 
-In LogviewR: **Administration → BanviewR**.
+In LogviewR: **Settings → Plugins**, click the **BanviewR** card.
 
 1. **BanviewR address**: see [the next section](#which-address-to-use).
 2. **API token**: paste the token.
-3. Tick **Enable the integration**, click **Save**, then **Test the connection**.
+3. Click **Save**, then **Test the connection**.
+4. The test shows the BanviewR version and how many machines it sees. Click **Migrate now**: LogviewR enables the BanviewR plugin and disables the Fail2ban plugin (not removed, you can enable it again until it is removed). Without the Fail2ban plugin, the button reads **Enable the BanviewR plugin**.
 
-The test shows the BanviewR version and how many machines it sees. The **BanviewR** button then appears at the bottom right of LogviewR, and the notice on the old page goes away.
+If BanviewR does not answer, nothing changes: the Fail2ban plugin stays on. The **BanviewR** button appears at the bottom right of LogviewR, in place of the Fail2ban button.
 
 The token stays on the LogviewR server: the browser never sees it. You can also set it from the environment (`BANVIEWR_URL` and `BANVIEWR_TOKEN` in LogviewR's `docker-compose.yml`).
 

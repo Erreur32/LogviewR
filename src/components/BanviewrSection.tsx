@@ -1,17 +1,18 @@
 /**
- * Settings > BanviewR
+ * Settings > Plugins > BanviewR (options panel of the BanviewR plugin)
  *
- * Read-only link to a BanviewR instance: URL, API token (write-only, never shown back), on/off,
- * connection test. Every fail2ban change stays in BanviewR.
+ * Read-only link to a BanviewR instance: URL, API token (write-only, never shown back), connection
+ * test, and the switch from the Fail2ban plugin. On/off is the plugin card's toggle. Every fail2ban change stays in BanviewR.
  */
 
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CheckCircle2, ExternalLink, Loader2, PlugZap, Save, ShieldCheck, XCircle } from 'lucide-react';
+import { ArrowRightLeft, CheckCircle2, ExternalLink, Loader2, PlugZap, Save, ShieldCheck, XCircle } from 'lucide-react';
 import { api } from '../api/client';
 import { Section, SettingRow } from './SettingsSection';
 import { useNotificationStore } from '../stores/notificationStore';
-import { useBanviewrStore } from '../stores/banviewrStore';
+import { banviewrHintKey, runBanviewrMigration, useBanviewrStore } from '../stores/banviewrStore';
+import { usePluginStore } from '../stores/pluginStore';
 import { BanviewrSetupGuide } from './BanviewrSetupGuide';
 
 interface PublicConfig {
@@ -31,24 +32,20 @@ interface TestResult {
   code?: string;
 }
 
-/** What to do for each connection test failure, by BanviewR / client error code */
-const HINTS = new Set(['UNREACHABLE', 'TIMEOUT', 'INVALID_RESPONSE', 'UNAUTHORIZED', 'FORBIDDEN', 'NO_TOKEN', 'VALIDATION', 'RATE_LIMITED']);
-function hintKey(code: string | undefined): string {
-  if (code && HINTS.has(code)) return code;
-  if (code?.startsWith('HTTP_')) return 'INVALID_RESPONSE';
-  return 'OTHER';
-}
-
 const inputClass = 'w-80 max-w-full px-3 py-1.5 rounded-lg bg-theme-primary border border-theme text-sm text-theme-primary focus:outline-none focus:border-blue-500/60';
 
 export const BanviewrSection: React.FC = () => {
   const { t } = useTranslation();
+  const plugins = usePluginStore((s) => s.plugins);
+  const fetchPlugins = usePluginStore((s) => s.fetchPlugins);
+  const fail2banOn = plugins.some((p) => p.id === 'fail2ban' && p.enabled);
+  const banviewrOn = plugins.some((p) => p.id === 'banviewr' && p.enabled);
+  const [switching, setSwitching] = useState(false);
   const { addAction } = useNotificationStore();
   const fetchStatus = useBanviewrStore((s) => s.fetchStatus);
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
-  const [enabled, setEnabled] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<TestResult | null>(null);
@@ -58,7 +55,6 @@ export const BanviewrSection: React.FC = () => {
       if (res.success && res.result) {
         setConfig(res.result);
         setUrl(res.result.url);
-        setEnabled(res.result.enabled);
       }
     }).catch(() => undefined);
   }, []);
@@ -68,7 +64,6 @@ export const BanviewrSection: React.FC = () => {
     setSaving(true);
     try {
       const res = await api.post<PublicConfig & { ok: boolean; error?: string }>('/api/banviewr/config', {
-        enabled,
         url,
         ...(token.trim() ? { token: token.trim() } : {}),
         ...extra,
@@ -78,6 +73,7 @@ export const BanviewrSection: React.FC = () => {
         setToken('');
         if (!quiet) addAction(t('banviewr.settings.saved'), true);
         fetchStatus(true);
+        fetchPlugins(true);
         return true;
       }
       addAction(res.result?.error ?? res.error?.message ?? t('banviewr.settings.saveFailed'), false);
@@ -100,6 +96,18 @@ export const BanviewrSection: React.FC = () => {
     }
   };
 
+  /** Enables the plugin (and disables Fail2ban when it still runs), after a server-side test */
+  const switchOn = async () => {
+    setSwitching(true);
+    try {
+      const result = await runBanviewrMigration();
+      if (result.ok) addAction(fail2banOn ? t('banviewr.migration.done') : t('banviewr.settings.enabledOk'), true);
+      else setTest({ ok: false, code: result.code, error: result.error });
+    } finally {
+      setSwitching(false);
+    }
+  };
+
   if (!config) {
     return <div className="flex items-center gap-2 text-theme-secondary text-sm p-4"><Loader2 size={16} className="animate-spin" />{t('common.loading', 'Chargement...')}</div>;
   }
@@ -112,9 +120,6 @@ export const BanviewrSection: React.FC = () => {
     <div className="space-y-6">
       <Section title={t('banviewr.settings.title')} icon={ShieldCheck} iconColor="red">
         <p className="text-sm text-theme-secondary mb-3">{t('banviewr.settings.intro')}</p>
-        <SettingRow label={t('banviewr.settings.enabled')} description={t('banviewr.settings.enabledDesc')}>
-          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="w-4 h-4 accent-blue-500" />
-        </SettingRow>
         <SettingRow label={t('banviewr.settings.url')} description={config.fromEnv?.url ? t('banviewr.settings.fromEnv') : t('banviewr.settings.urlDesc')}>
           <input
             type="url"
@@ -186,8 +191,19 @@ export const BanviewrSection: React.FC = () => {
             {test.version && <div className="mt-1">{t('banviewr.settings.version', { version: test.version })}</div>}
             {test.hosts !== undefined && <div>{t('banviewr.settings.hosts', { count: test.hosts })}</div>}
             {test.readOnly && <div>{t('banviewr.settings.readOnlyMode')}</div>}
-            {!test.ok && <div className="mt-1">{t(`banviewr.settings.hint.${hintKey(test.code)}`)}</div>}
+            {!test.ok && <div className="mt-1">{t(`banviewr.settings.hint.${banviewrHintKey(test.code)}`)}</div>}
             {test.error && <div className="mt-1 font-mono text-xs break-all opacity-80">{test.code ? `${test.code}: ` : ''}{test.error}</div>}
+            {test.ok && !banviewrOn && (
+              <button
+                type="button"
+                onClick={() => { switchOn().catch(() => undefined); }}
+                disabled={switching}
+                className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-medium disabled:opacity-60"
+              >
+                {switching ? <Loader2 size={14} className="animate-spin" /> : <ArrowRightLeft size={14} />}
+                {fail2banOn ? t('banviewr.settings.migrateNow') : t('banviewr.settings.enableNow')}
+              </button>
+            )}
           </div>
         )}
       </Section>

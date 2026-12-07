@@ -16,13 +16,17 @@ const {
     banviewrGet,
     clearBanviewrCache,
     findReadRoute,
+    getBanviewrConfig,
     getIpSummary,
     isBanviewrError,
     normalizeBanviewrUrl,
     redactForClients,
+    saveBanviewrConfig,
     sanitizeQuery,
     validateBanviewrUrl,
 } = await import('../banviewrClient.js');
+const { initializeDatabase, closeDatabase } = await import('../../database/connection.js');
+const { PluginConfigRepository } = await import('../../database/models/PluginConfig.js');
 
 const realFetch = globalThis.fetch;
 
@@ -156,5 +160,27 @@ describe('getIpSummary', () => {
         const res = await getIpSummary('../../tokens');
         assert.equal(codeOf(res), 'VALIDATION');
         assert.equal(fetchFn.calls.length, 0);
+    });
+});
+
+describe('plugin switch', () => {
+    beforeEach(() => initializeDatabase());
+    afterEach(() => closeDatabase());
+
+    it('keeps the 0.17.0 flag until the plugin row exists, then follows the row', () => {
+        saveBanviewrConfig({ url: 'http://banviewr.lan', token: 'read-token-123456' });
+        assert.equal(getBanviewrConfig().enabled, false);
+        saveBanviewrConfig({ enabled: true });
+        assert.equal(PluginConfigRepository.findByPluginId('banviewr')?.enabled, true);
+        // The plugin card toggle writes the row only
+        PluginConfigRepository.upsert({ pluginId: 'banviewr', enabled: false, settings: {} });
+        assert.equal(getBanviewrConfig().enabled, false);
+    });
+
+    it('never stores the token in the plugin row (its settings reach the browser)', () => {
+        saveBanviewrConfig({ url: 'http://banviewr.lan', token: 'read-token-123456', enabled: true });
+        const row = PluginConfigRepository.findByPluginId('banviewr');
+        assert.ok(row);
+        assert.equal(JSON.stringify(row.settings).includes('read-token'), false);
     });
 });

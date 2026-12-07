@@ -7,7 +7,7 @@
 
 <img src="LogviewR_banner.svg" alt="LogviewR" width="512" height="256" />
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.17.0-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.17.1-111827?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-DEVELOPMENT-374151?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
@@ -101,9 +101,9 @@ LogviewR can read fail2ban from a [BanviewR](https://github.com/Erreur32/Banview
 
 **Read-only by design:** LogviewR only sends `GET` requests from a fixed list of BanviewR read routes. Banning, unbanning, jail changes and the fail2ban configuration stay in BanviewR (the config is not shown in LogviewR, it can hold API keys). The log viewer's "banned IP" badges also come from BanviewR once it is set up.
 
-**Setup** (step-by-step guide: [Docs/BANVIEWR.md](Docs/BANVIEWR.md)): in BanviewR, *Administration → API tokens*, create a token with the `read` scope and no host restriction. In LogviewR, *Administration → BanviewR*: set the BanviewR address, paste the token, save, then *Test the connection*. The token stays on the LogviewR server, the browser never sees it. `BANVIEWR_URL` and `BANVIEWR_TOKEN` can set both from the environment instead.
+**Setup** (step-by-step guide: [Docs/BANVIEWR.md](Docs/BANVIEWR.md)): in BanviewR, *Administration → API tokens*, create a token with the `read` scope and no host restriction. In LogviewR, *Settings → Plugins*, click the **BanviewR** card: set the BanviewR address, paste the token, save, *Test the connection*, then *Migrate now* (enables the BanviewR plugin, disables the Fail2ban plugin). Admins who still run the Fail2ban plugin are offered this migration when they open LogviewR, and from the **Migrate** button of the Fail2ban card. The token stays on the LogviewR server, the browser never sees it. `BANVIEWR_URL` and `BANVIEWR_TOKEN` can set both from the environment instead.
 
-The built-in Fail2ban plugin below still works in this version; it will be removed in favour of BanviewR in a later release.
+The built-in Fail2ban plugin below is deprecated: it still works in this version and will be removed in favour of the BanviewR plugin in a later release.
 
 </details>
 

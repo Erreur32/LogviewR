@@ -5,6 +5,26 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.1] - 2026-12-07
+
+> **Fail2ban plugin users:** LogviewR now offers the migration itself. Admins who still run the Fail2ban plugin get a "Migrate the Fail2ban plugin to BanviewR" window when they open LogviewR, also reachable from the **Migrate** button of the Fail2ban card in **Settings → Plugins**. Guide: [Docs/BANVIEWR.md](Docs/BANVIEWR.md) ([français](Docs/BANVIEWR.fr.md)).
+
+### For users
+
+- BanviewR is now a plugin, like the log sources: a **BanviewR** card in Settings → Plugins, with its on/off toggle, its connection status and its options (address, API token, connection test, setup guide). The separate Administration → BanviewR tab is gone; old links open the plugin options. Settings from 0.17.0 are kept, including the on/off state.
+- The Fail2ban plugin card is marked **Deprecated** and has a **Migrate** button. The migration window explains what changes (read-only view of every machine in LogviewR, actions and configuration in BanviewR, Fail2ban plugin disabled but not removed, MCP tools and MQTT sensors unchanged), shows the steps, and switches in one click: LogviewR tests BanviewR with the saved settings, enables the BanviewR plugin and disables the Fail2ban plugin. If BanviewR does not answer, nothing changes.
+- Admins who still run the Fail2ban plugin are asked once per session; "Later" postpones it for a week. The notice on the Fail2ban page opens the same window.
+- After a successful connection test, the BanviewR options show **Migrate now** (or **Enable the BanviewR plugin** when the Fail2ban plugin is off).
+- Switching on a plugin that is not configured yet now opens its options.
+
+### For developers
+
+- `server/plugins/banviewr/BanviewrPlugin.ts`, registered in `pluginManager`. On/off is the `plugin_configs` row (`banviewr`), read by `getBanviewrConfig()`; the address and token stay in `app_config` (`banviewr_config`), because `GET /api/plugins` sends plugin settings to the browser. On first start the row takes the 0.17.0 flag (or the `BANVIEWR_URL` + `BANVIEWR_TOKEN` default).
+- `IPlugin.isConfigured?()`: optional; `GET /api/plugins` and `GET /api/plugins/:id` use it for `configured` (BanviewR: address and token set). `testConnection()` throws with the BanviewR error code so the toggle toast says why.
+- New `POST /api/banviewr/migrate` (admin, existing BanviewR rate limit): tests the saved settings, then `updatePluginConfig('banviewr', enabled)` and `updatePluginConfig('fail2ban', disabled)`.
+- Frontend: `src/components/BanviewrMigration.tsx` (rendered once in `App`), `useBanviewrMigrationStore`, `runBanviewrMigration()` and `banviewrHintKey()` in `banviewrStore.ts`, BanviewR options panel in `PluginsManagementSection`, `/settings/plugins/<id>` opens a plugin's options, `src/icons/banviewr.svg`. The `enabled` checkbox left `BanviewrSection`. i18n: `banviewr.migration.*`, `banviewr.notice.migrate`, `banviewr.settings.migrateNow|enableNow|enabledOk`; removed `admin.tabs.banviewr`, `banviewr.settings.enabled|enabledDesc`.
+- Tests: plugin row as the on/off source, token never in the plugin row.
+
 ## [0.17.0] - 2026-12-07
 
 > **To do before the next version:** the built-in Fail2ban module will be removed and replaced by [BanviewR](https://github.com/Erreur32/BanviewR). Install BanviewR, create a `read` API token, then paste it in **Administration → BanviewR**. Step-by-step guide: [Docs/BANVIEWR.md](Docs/BANVIEWR.md) ([français](Docs/BANVIEWR.fr.md)). Nothing breaks in 0.17.0: both work side by side.

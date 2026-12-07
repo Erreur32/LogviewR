@@ -15,6 +15,7 @@ import {
 } from './components/widgets';
 import { ActionButton, UnsupportedFeature } from './components/ui';
 import { UserLoginModal, UserRegistrationModal } from './components/modals';
+import { BanviewrMigration } from './components/BanviewrMigration';
 
 // ── URL-based navigation (React Router) ─────────────────────────────────────
 
@@ -447,6 +448,7 @@ const App: React.FC = () => {
         <div className={`relative z-0 ${fullscreen ? mainContentBgClassFull : mainContentBgClass}`}>
           {content}
         </div>
+        <BanviewrMigration />
       </div>
     </AnimationParametersContext.Provider>
   );

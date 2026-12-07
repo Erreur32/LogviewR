@@ -3,6 +3,7 @@
  *
  * /api/banviewr/config  GET/POST  admin: URL, token (write-only), on/off
  * /api/banviewr/test    POST      admin: connection test of the saved settings
+ * /api/banviewr/migrate POST      admin: switch from the built-in Fail2ban plugin (test, enable BanviewR, disable Fail2ban)
  * /api/banviewr/status  GET       any user: is the integration usable, UI URL for links
  * /api/banviewr/banned-ips GET    any user: active banned addresses (log viewer badges)
  * /api/banviewr/ip/:ip  GET       any user: history, active bans and blocklists of one address
@@ -17,7 +18,9 @@ import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middlew
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { autoLog } from '../middleware/loggingMiddleware.js';
 import { resolveClientIp } from '../utils/clientIp.js';
+import { pluginManager } from '../services/pluginManager.js';
 import {
+    BANVIEWR_PLUGIN_ID,
     banviewrGet,
     getBannedIpSet,
     getBanviewrConfig,
@@ -92,6 +95,21 @@ router.post('/config', requireAdmin, autoLog('banviewr', 'update-config'), async
 // would let this route fetch any address (SSRF), even from an admin session.
 router.post('/test', requireAdmin, asyncHandler(async (_req: AuthenticatedRequest, res) => {
     res.json({ success: true, result: await testBanviewrConnection(getBanviewrConfig()) });
+}));
+
+// Switch from the built-in Fail2ban plugin. BanviewR must answer with the saved settings first,
+// so a failed migration leaves the old plugin running.
+router.post('/migrate', requireAdmin, autoLog('banviewr', 'migrate'), asyncHandler(async (_req: AuthenticatedRequest, res) => {
+    const test = await testBanviewrConnection(getBanviewrConfig());
+    if (!test.ok) {
+        res.json({ success: true, result: { ...test, ok: false } });
+        return;
+    }
+    await pluginManager.updatePluginConfig(BANVIEWR_PLUGIN_ID, { enabled: true });
+    const fail2ban = pluginManager.getPlugin('fail2ban');
+    const fail2banDisabled = fail2ban?.isEnabled() === true;
+    if (fail2banDisabled) await pluginManager.updatePluginConfig('fail2ban', { enabled: false });
+    res.json({ success: true, result: { ok: true, version: test.version, hosts: test.hosts, fail2banDisabled } });
 }));
 
 router.get('/status', asyncHandler(async (_req: AuthenticatedRequest, res) => {

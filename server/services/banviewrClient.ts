@@ -11,9 +11,12 @@
 
 import { isIP } from 'node:net';
 import { AppConfigRepository } from '../database/models/AppConfig.js';
+import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { logger } from '../utils/logger.js';
 
 const CONFIG_KEY = 'banviewr_config';
+/** Plugin id in Settings > Plugins: its plugin_configs row holds the on/off switch */
+export const BANVIEWR_PLUGIN_ID = 'banviewr';
 const REQUEST_TIMEOUT_MS = 8000;
 const MAX_CACHE_ENTRIES = 500;
 
@@ -62,6 +65,10 @@ export function getBanviewrConfig(): BanviewrConfig {
     if (envUrl) config.url = envUrl;
     if (envToken) config.token = envToken;
     if (envUrl && envToken && stored.enabled === undefined) config.enabled = true;
+    // Since 0.17.1 BanviewR is a plugin: its plugin row holds on/off. The flag stored above
+    // is only used until that row exists (first start after an upgrade).
+    const row = PluginConfigRepository.findByPluginId(BANVIEWR_PLUGIN_ID);
+    if (row) config.enabled = row.enabled;
     return config;
 }
 
@@ -111,6 +118,10 @@ export function saveBanviewrConfig(patch: { enabled?: boolean; url?: string; tok
     if (patch.clearToken) next.token = '';
     else if (patch.token) next.token = patch.token.trim();
     AppConfigRepository.set(CONFIG_KEY, JSON.stringify(next));
+    if (patch.enabled !== undefined) {
+        const row = PluginConfigRepository.findByPluginId(BANVIEWR_PLUGIN_ID);
+        PluginConfigRepository.upsert({ pluginId: BANVIEWR_PLUGIN_ID, enabled: patch.enabled, settings: row?.settings ?? {} });
+    }
     clearBanviewrCache();
     return next;
 }

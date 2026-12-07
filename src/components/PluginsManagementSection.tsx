@@ -6,7 +6,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Settings, CheckCircle, XCircle, AlertCircle, Archive, Zap, Loader2 } from 'lucide-react';
+import { Settings, CheckCircle, XCircle, AlertCircle, Archive, Loader2, ArrowRightLeft, ChevronUp } from 'lucide-react';
 import { usePluginStore, type Plugin } from '../stores/pluginStore';
 import { Section } from './SettingsSection';
 import { PluginOptionsPanel } from './PluginOptionsPanel';
@@ -14,15 +14,23 @@ import { getPluginIcon } from '../utils/pluginIcons';
 import { api } from '../api/client';
 import { Tooltip } from './ui/Tooltip';
 import { useNotificationStore } from '../stores/notificationStore';
+import { useBanviewrMigrationStore } from '../stores/banviewrStore';
+import { BanviewrSection } from './BanviewrSection';
 
 interface F2bWarnState {
     errors: { label: string; fix: string | null }[];
 }
 
-export const PluginsManagementSection: React.FC = () => {
+/** Plugins whose card shows their own SVG icon */
+const ICON_PLUGINS = new Set(['host-system', 'nginx', 'apache', 'npm', 'fail2ban', 'banviewr']);
+
+export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | null }> = ({ initialExpandedId = null }) => {
     const { t } = useTranslation();
-    const { plugins, pluginStats, isLoading, fetchPlugins, updatePluginConfig } = usePluginStore();
-    const [expandedPluginId, setExpandedPluginId] = useState<string | null>(null);
+    const { plugins, isLoading, fetchPlugins, updatePluginConfig } = usePluginStore();
+    const showMigration = useBanviewrMigrationStore(s => s.show);
+    // Done once BanviewR runs and the old plugin is off: the card keeps its badge, not the button
+    const migrated = plugins.some(p => p.id === 'banviewr' && p.enabled) && !plugins.some(p => p.id === 'fail2ban' && p.enabled);
+    const [expandedPluginId, setExpandedPluginId] = useState<string | null>(initialExpandedId);
     const [osType, setOsType] = useState<string | undefined>(undefined);
     const [f2bWarn, setF2bWarn] = useState<F2bWarnState | null>(null);
     const [testingId, setTestingId]         = useState<string | null>(null);
@@ -49,9 +57,14 @@ export const PluginsManagementSection: React.FC = () => {
         fetchPlugins();
     }, []); // Empty deps - load once only
 
-    // Sort plugins: host-system, apache, npm, nginx, then others
+    // Open the panel asked for by the URL (/settings/plugins/banviewr)
+    useEffect(() => {
+        if (initialExpandedId) setExpandedPluginId(initialExpandedId);
+    }, [initialExpandedId]);
+
+    // Sort plugins: host-system, apache, npm, nginx, banviewr, then others (fail2ban, deprecated)
     const sortedPlugins = useMemo(() => {
-        const order = ['host-system', 'apache', 'npm', 'nginx'];
+        const order = ['host-system', 'apache', 'npm', 'nginx', 'banviewr'];
         const sorted = [...plugins].sort((a, b) => {
             const aIndex = order.indexOf(a.id);
             const bIndex = order.indexOf(b.id);
@@ -85,8 +98,9 @@ export const PluginsManagementSection: React.FC = () => {
 
         // ── Enabling ─────────────────────────────────────────────────────────
 
-        // Block if no config at all
+        // Block if no config at all, and open its options so it can be filled in
         if (!plugin.configured) {
+            setExpandedPluginId(pluginId);
             setNotConfiguredId(pluginId);
             setTimeout(() => setNotConfiguredId(null), 3000);
             addAction(t('admin.pluginsSection.toastConfigureFirst', { name: plugin.name }), false);
@@ -259,9 +273,9 @@ export const PluginsManagementSection: React.FC = () => {
                   </span>
                 }
             >
-                <div className="flex gap-3">
+                <div className="flex flex-wrap gap-3">
                     {sortedPlugins.map((plugin) => (
-                        <div key={plugin.id} className="flex-1 min-w-0">
+                        <div key={plugin.id} className="flex-1 min-w-[200px]">
                             <div
                                 className={`rounded-lg px-4 py-3 border transition-all hover:shadow-lg flex items-center gap-3 cursor-pointer ${
                                     plugin.enabled && plugin.connectionStatus
@@ -283,7 +297,7 @@ export const PluginsManagementSection: React.FC = () => {
                                             ? 'bg-yellow-500/20 border border-yellow-500/30'
                                             : 'bg-gray-500/20 border border-gray-500/30'
                                 }`}>
-                                    {['host-system', 'nginx', 'apache', 'npm'].includes(plugin.id) ? (
+                                    {ICON_PLUGINS.has(plugin.id) ? (
                                         <img src={getPluginIcon(plugin.id, plugin.id === 'host-system' ? osType : undefined)} alt={plugin.name} className="w-6 h-6 object-contain" />
                                     ) : (
                                         <Settings size={16} className={plugin.enabled && plugin.connectionStatus ? 'text-emerald-400' : plugin.enabled ? 'text-yellow-400' : 'text-gray-400'} />
@@ -292,7 +306,14 @@ export const PluginsManagementSection: React.FC = () => {
 
                                 {/* Name + status */}
                                 <div className="flex-1 min-w-0">
-                                    <div className="font-semibold text-theme-primary text-sm truncate">{plugin.name}</div>
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className="font-semibold text-theme-primary text-sm truncate">{plugin.name}</span>
+                                        {plugin.id === 'fail2ban' && (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30 flex-shrink-0">
+                                                {t('banviewr.migration.deprecatedBadge')}
+                                            </span>
+                                        )}
+                                    </div>
                                     <div className="flex items-center gap-1.5 mt-0.5">
                                         {notConfiguredId === plugin.id ? (
                                             <span className="inline-flex items-center gap-1 text-orange-400 text-[10px]"><AlertCircle size={10} />{t('admin.pluginsSection.notConfiguredBadge')}</span>
@@ -308,6 +329,18 @@ export const PluginsManagementSection: React.FC = () => {
 
                                 {/* Actions */}
                                 <div className="flex items-center gap-1.5 flex-shrink-0" role="button" tabIndex={0} onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); } }}>
+                                    {plugin.id === 'fail2ban' && !migrated && (
+                                        <Tooltip content={t('banviewr.migration.cardTooltip')}>
+                                            <button
+                                                type="button"
+                                                onClick={() => showMigration()}
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-red-500/15 border border-red-500/40 text-red-300 hover:bg-red-500/25"
+                                            >
+                                                <ArrowRightLeft size={11} />
+                                                {t('banviewr.migration.cardButton')}
+                                            </button>
+                                        </Tooltip>
+                                    )}
                                     {['host-system', 'apache', 'nginx', 'npm'].includes(plugin.id) && (
                                         <Tooltip content={(plugin.settings?.readCompressed as boolean) ? t('admin.pluginsSection.tooltipCompressedOn') : t('admin.pluginsSection.tooltipCompressedOff')}>
                                             <button
@@ -341,8 +374,18 @@ export const PluginsManagementSection: React.FC = () => {
                     ))}
                 </div>
 
-                {/* Options panel — below the card row */}
-                {expandedPluginId && (
+                {/* Options panel, below the card row. BanviewR has its own (token never in plugin settings). */}
+                {expandedPluginId === 'banviewr' && (
+                    <div className="mt-4 rounded-lg border border-blue-500/30 p-3">
+                        <div className="flex justify-end mb-2">
+                            <button type="button" onClick={handleOptionsClose} className="p-1.5 rounded-lg hover:bg-theme-tertiary text-theme-secondary" title={t('banviewr.close')}>
+                                <ChevronUp size={18} />
+                            </button>
+                        </div>
+                        <BanviewrSection />
+                    </div>
+                )}
+                {expandedPluginId && expandedPluginId !== 'banviewr' && (
                     <PluginOptionsPanel
                         pluginId={expandedPluginId}
                         onClose={handleOptionsClose}

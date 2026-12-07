@@ -2,9 +2,11 @@
 
 🇬🇧 [English version](BANVIEWR.md)
 
-Depuis la version 0.17.0, LogviewR lit fail2ban depuis **BanviewR**, une application à part qui gère fail2ban sur une ou plusieurs machines. LogviewR l'affiche **en lecture seule** : bans, historique, stats, menaces, pare-feu, blocklists et `fail2ban.log`.
+Depuis la version 0.17, LogviewR lit fail2ban depuis **BanviewR**, par le **plugin BanviewR** (Réglages → Plugins), une application à part qui gère fail2ban sur une ou plusieurs machines. LogviewR l'affiche **en lecture seule** : bans, historique, stats, menaces, pare-feu, blocklists et `fail2ban.log`.
 
-Le module Fail2ban intégré à LogviewR fonctionne encore en 0.17, mais **il sera retiré dans une prochaine version**. Ce guide explique comment passer à BanviewR en quelques minutes.
+Le plugin Fail2ban intégré à LogviewR fonctionne encore en 0.17, mais **il est obsolète et sera retiré dans une prochaine version**. Ce guide explique comment migrer vers le plugin BanviewR en quelques minutes.
+
+**Où LogviewR le propose** (0.17.1) : les administrateurs qui ont encore le plugin Fail2ban actif voient une fenêtre « Migrer le plugin Fail2ban vers BanviewR » à l'ouverture de LogviewR (« Plus tard » la repousse d'une semaine). On la retrouve à tout moment par le bouton **Migrer** de la carte Fail2ban dans **Réglages → Plugins**, ou par le bandeau de la page Fail2ban.
 
 - [Pourquoi ce changement](#pourquoi-ce-changement)
 - [Calendrier](#calendrier)
@@ -26,12 +28,13 @@ Le module Fail2ban intégré à LogviewR fonctionne encore en 0.17, mais **il se
 
 | Version | Ce qui se passe |
 |---|---|
-| **0.17.0** (maintenant) | La page BanviewR arrive. L'ancien module Fail2ban reste là, un bandeau annonce son retrait. Les deux fonctionnent côte à côte : c'est le moment de configurer BanviewR. |
+| **0.17.0** | La page BanviewR arrive. L'ancien module Fail2ban reste là, un bandeau annonce son retrait. |
+| **0.17.1** (maintenant) | BanviewR devient un plugin (Réglages → Plugins). Le plugin Fail2ban est marqué obsolète et LogviewR propose la migration aux administrateurs, en un clic. Les deux peuvent encore tourner côte à côte. |
 | **Prochaine version** | L'ancien module Fail2ban est retiré. Ses notes de version le diront clairement. |
 
 ## Mise en place en 4 étapes
 
-Les mêmes étapes sont affichées dans LogviewR : **Administration → BanviewR**, ou sur la page BanviewR tant qu'elle n'est pas configurée.
+Les mêmes étapes sont affichées dans LogviewR : **Réglages → Plugins → BanviewR** (cliquer la carte), dans la fenêtre de migration, ou sur la page BanviewR tant qu'elle n'est pas configurée.
 
 ### 1. Installer BanviewR
 
@@ -58,15 +61,16 @@ Dans BanviewR : **Administration → Jetons API → Nouveau jeton**.
 - **Aucune restriction d'hôte** : sinon les bans ne disent plus de quelle machine ils viennent.
 - Copiez le jeton : BanviewR ne l'affiche qu'une fois.
 
-### 4. Le coller dans LogviewR
+### 4. Le coller dans LogviewR et migrer
 
-Dans LogviewR : **Administration → BanviewR**.
+Dans LogviewR : **Réglages → Plugins**, cliquez la carte **BanviewR**.
 
 1. **Adresse de BanviewR** : voir [la section suivante](#quelle-adresse-indiquer).
 2. **Jeton API** : collez le jeton.
-3. Cochez **Activer l'intégration**, cliquez **Enregistrer**, puis **Tester la connexion**.
+3. Cliquez **Enregistrer**, puis **Tester la connexion**.
+4. Le test affiche la version de BanviewR et le nombre de machines vues. Cliquez **Migrer maintenant** : LogviewR active le plugin BanviewR et désactive le plugin Fail2ban (il n'est pas supprimé, vous pouvez le réactiver jusqu'à son retrait). Sans le plugin Fail2ban, le bouton s'appelle **Activer le plugin BanviewR**.
 
-Le test affiche la version de BanviewR et le nombre de machines vues. Le bouton **BanviewR** apparaît alors en bas à droite de LogviewR, et le bandeau de l'ancienne page disparaît.
+Si BanviewR ne répond pas, rien n'est changé : le plugin Fail2ban reste actif. Le bouton **BanviewR** apparaît en bas à droite de LogviewR, à la place du bouton Fail2ban.
 
 Le jeton reste sur le serveur LogviewR : le navigateur ne le voit jamais. Vous pouvez aussi le fixer par l'environnement (`BANVIEWR_URL` et `BANVIEWR_TOKEN` dans le `docker-compose.yml` de LogviewR).
 
