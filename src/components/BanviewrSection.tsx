@@ -63,7 +63,8 @@ export const BanviewrSection: React.FC = () => {
     }).catch(() => undefined);
   }, []);
 
-  const save = async (extra: { clearToken?: boolean } = {}) => {
+  /** Saves the form; returns true on success. `quiet` skips the success toast (used before a test). */
+  const save = async (extra: { clearToken?: boolean } = {}, quiet = false): Promise<boolean> => {
     setSaving(true);
     try {
       const res = await api.post<PublicConfig & { ok: boolean; error?: string }>('/api/banviewr/config', {
@@ -75,11 +76,12 @@ export const BanviewrSection: React.FC = () => {
       if (res.success && res.result?.ok) {
         setConfig((c) => ({ ...c, ...res.result! }));
         setToken('');
-        addAction(t('banviewr.settings.saved'), true);
+        if (!quiet) addAction(t('banviewr.settings.saved'), true);
         fetchStatus(true);
-      } else {
-        addAction(res.result?.error ?? res.error?.message ?? t('banviewr.settings.saveFailed'), false);
+        return true;
       }
+      addAction(res.result?.error ?? res.error?.message ?? t('banviewr.settings.saveFailed'), false);
+      return false;
     } finally {
       setSaving(false);
     }
@@ -89,7 +91,9 @@ export const BanviewrSection: React.FC = () => {
     setTesting(true);
     setTest(null);
     try {
-      const res = await api.post<TestResult>('/api/banviewr/test', { url, ...(token.trim() ? { token: token.trim() } : {}) });
+      // The server only tests saved settings: save what is in the form first
+      if (!(await save({}, true))) return;
+      const res = await api.post<TestResult>('/api/banviewr/test');
       setTest(res.success && res.result ? res.result : { ok: false, error: res.error?.message });
     } finally {
       setTesting(false);
@@ -138,7 +142,7 @@ export const BanviewrSection: React.FC = () => {
             {config.hasToken && !config.fromEnv?.token && (
               <button
                 type="button"
-                onClick={() => save({ clearToken: true })}
+                onClick={() => { save({ clearToken: true }).catch(() => undefined); }}
                 className="px-2 py-1.5 text-xs rounded-lg border border-red-500/40 text-red-400 hover:bg-red-500/10"
               >
                 {t('banviewr.settings.clearToken')}
@@ -150,7 +154,7 @@ export const BanviewrSection: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 pt-4">
           <button
             type="button"
-            onClick={() => save()}
+            onClick={() => { save().catch(() => undefined); }}
             disabled={saving}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm disabled:opacity-50"
           >

@@ -2,7 +2,7 @@
  * BanviewR routes (read-only integration)
  *
  * /api/banviewr/config  GET/POST  admin: URL, token (write-only), on/off
- * /api/banviewr/test    POST      admin: connection test with the stored or given values
+ * /api/banviewr/test    POST      admin: connection test of the saved settings
  * /api/banviewr/status  GET       any user: is the integration usable, UI URL for links
  * /api/banviewr/banned-ips GET    any user: active banned addresses (log viewer badges)
  * /api/banviewr/ip/:ip  GET       any user: history, active bans and blocklists of one address
@@ -88,15 +88,10 @@ router.post('/config', requireAdmin, autoLog('banviewr', 'update-config'), async
     res.json({ success: true, result: { ok: true, ...toPublicConfig(saved) } });
 }));
 
-router.post('/test', requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
-    const body = (req.body ?? {}) as { url?: unknown; token?: unknown };
-    const stored = getBanviewrConfig();
-    const url = typeof body.url === 'string' && body.url.trim() ? normalizeBanviewrUrl(body.url) : stored.url;
-    const givenToken = typeof body.token === 'string' ? body.token.trim() : '';
-    // The stored token is only sent to the stored URL, never to a new address being tried
-    const token = givenToken || (url === stored.url ? stored.token : '');
-    const config = { ...stored, url, token };
-    res.json({ success: true, result: await testBanviewrConnection(config) });
+// Tests the saved settings only: the UI saves the form first. Taking a URL from the request
+// would let this route fetch any address (SSRF), even from an admin session.
+router.post('/test', requireAdmin, asyncHandler(async (_req: AuthenticatedRequest, res) => {
+    res.json({ success: true, result: await testBanviewrConnection(getBanviewrConfig()) });
 }));
 
 router.get('/status', asyncHandler(async (_req: AuthenticatedRequest, res) => {
