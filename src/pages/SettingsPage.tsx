@@ -1182,6 +1182,8 @@ const DefaultPageSection: React.FC = () => {
   const [defaultFail2banTab, setDefaultFail2banTab] = useState<string>(_defaultPageCache?.defaultFail2banTab ?? 'jails');
   const [rememberLastFile, setRememberLastFile] = useState<boolean>(_defaultPageCache?.rememberLastFile ?? true);
   const fail2banActive = plugins.some(p => p.id === 'fail2ban' && p.enabled);
+  // /fail2ban is served by BanviewR once the old plugin is off: the page stays a valid default
+  const banviewrActive = plugins.some(p => p.id === 'banviewr' && p.enabled);
   const [availableLogFiles, setAvailableLogFiles] = useState<Array<{ path: string; type: string }>>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingFiles, setIsLoadingFiles] = useState(false);
@@ -1312,7 +1314,9 @@ const DefaultPageSection: React.FC = () => {
         >
           <option value="dashboard">{t('admin.general.defaultPageSection.dashboard')}</option>
           <option value="log-viewer">{t('admin.general.defaultPageSection.logViewer')}</option>
-          {fail2banActive && <option value="fail2ban">Fail2ban</option>}
+          {(fail2banActive || banviewrActive || defaultPage === 'fail2ban') && (
+            <option value="fail2ban">{fail2banActive ? 'Fail2ban' : 'Fail2ban (BanviewR)'}</option>
+          )}
         </select>
         <p className="text-xs text-gray-400 mt-2">
           {t('admin.general.defaultPageSection.defaultPageDescription')}
@@ -1373,7 +1377,7 @@ const DefaultPageSection: React.FC = () => {
         </>
       )}
 
-      {defaultPage === 'fail2ban' && (
+      {defaultPage === 'fail2ban' && fail2banActive && (
         <div className="py-3 border-b border-gray-800">
           <h4 className="text-sm font-medium text-white mb-2">Tab par défaut</h4>
           <select

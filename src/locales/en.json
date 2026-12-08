@@ -3765,7 +3765,7 @@
       "changeActions": "Banning, unbanning, jail settings: in BanviewR (every LogviewR page links to the matching BanviewR page).",
       "changeConfig": "The fail2ban configuration (filters, actions, jail.local) is no longer shown in LogviewR: it can hold API keys. It is managed in BanviewR.",
       "changeOldPlugin": "The Fail2ban plugin is disabled, not removed: you can enable it again in Settings > Plugins until it is removed.",
-      "changeUnchanged": "The fail2ban MCP tools and MQTT sensors do not change in this version.",
+      "changeUnchanged": "The page stays at /fail2ban, served by BanviewR. LogviewR's fail2ban MQTT sensors, Prometheus metrics and ban webhooks stop: BanviewR handles them. The fail2ban MCP tools only see the history already imported. LogviewR's log stats (MQTT, API) do not change.",
       "stepsTitle": "Steps",
       "step1": "Install BanviewR on the machine running fail2ban (docker compose up -d) and create the administrator account.",
       "step2": "In BanviewR: Administration > API tokens > New token, \"read\" scope, no host restriction.",

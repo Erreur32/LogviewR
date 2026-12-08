@@ -127,6 +127,17 @@ const App: React.FC = () => {
 
   // Derive navigation state from URL
   const currentPage: PageType = useMemo(() => pathToPage(location.pathname), [location.pathname]);
+  // /fail2ban is served by BanviewR once the old Fail2ban plugin is off (BanviewR manages fail2ban);
+  // /banviewr stays as an alias, the only way in while both plugins run
+  const pluginsLoaded = plugins.length > 0;
+  const fail2banPluginOn = plugins.some((p) => p.id === 'fail2ban' && p.enabled);
+  const effectivePage: PageType = currentPage === 'banviewr' || (currentPage === 'fail2ban' && !fail2banPluginOn)
+    ? 'banviewr'
+    : currentPage;
+  useEffect(() => {
+    if (!pluginsLoaded || fail2banPluginOn || !location.pathname.startsWith('/banviewr')) return;
+    navigate(`/fail2ban${location.pathname.slice('/banviewr'.length)}${location.search}`, { replace: true });
+  }, [pluginsLoaded, fail2banPluginOn, location.pathname, location.search, navigate]);
   const selectedPluginId: string | null = useMemo(() => {
       if (!location.pathname.startsWith('/log/')) return null;
       const id = location.pathname.split('/')[2];
@@ -345,7 +356,7 @@ const App: React.FC = () => {
     } else {
       sessionStorage.removeItem('selectedPluginId');
     }
-    navigate(pageToPath(page));
+    navigate(page === 'banviewr' && !fail2banPluginOn ? '/fail2ban' : pageToPath(page));
   };
 
   // Dispatch tab-loaded after page render (covers non-fail2ban pages)
@@ -633,7 +644,7 @@ const App: React.FC = () => {
     return wrapWithBackground(
       <div className="flex flex-col h-full">
         <Header
-          pageType={currentPage}
+          pageType={effectivePage}
           user={user || undefined}
           onHomeClick={handleHomeClick}
           onSettingsClick={handleSettingsClick}
@@ -652,13 +663,14 @@ const App: React.FC = () => {
         />
         <div className="flex-1 overflow-hidden">
           <Suspense fallback={<PageLoader />}>
-            {currentPage === 'banviewr'
+            {!pluginsLoaded && <PageLoader />}
+            {pluginsLoaded && (effectivePage === 'banviewr'
               ? <BanviewrPage onBack={() => navigate('/')} />
-              : <Fail2banPage onBack={() => navigate('/')} />}
+              : <Fail2banPage onBack={() => navigate('/')} />)}
           </Suspense>
         </div>
         <Footer
-          currentPage={currentPage}
+          currentPage={effectivePage}
           onPageChange={handlePageChange}
           onLogout={handleLogout}
           userRole={user?.role}
@@ -715,7 +727,8 @@ const App: React.FC = () => {
                     ...plugins
                       .filter((p) => p.enabled && ['host-system', 'apache', 'npm', 'nginx'].includes(p.id))
                       .map((p) => p.id),
-                    'fail2ban'
+                    // f2b_events is no longer synced once the old plugin is off
+                    ...(fail2banPluginOn ? ['fail2ban'] : []),
                   ]}
                 />
               </div>

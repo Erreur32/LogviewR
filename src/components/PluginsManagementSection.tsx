@@ -209,7 +209,9 @@ export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | n
         (fetchPlugins as (force?: boolean) => Promise<void>)(true); // Force refresh
     };
 
-    if (isLoading) {
+    // Spinner on first load only: a background refresh (fetchPlugins(true) after a save) must not
+    // unmount the open options panel, or its in-flight state (e.g. a connection test result) is lost
+    if (isLoading && plugins.length === 0) {
         return (
             <div className="flex items-center justify-center py-16">
                 <div className="w-8 h-8 border-4 border-gray-600 border-t-cyan-400 rounded-full animate-spin" />
