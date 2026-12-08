@@ -1688,6 +1688,17 @@
       "apache": "Logs Apache · access · error · vhosts",
       "nginx": "Logs Nginx · access · error · vhosts",
       "npm": "Nginx Proxy Manager · proxy hosts · logs",
+      "banviewr": "BanviewR · bans · historique · menaces (lecture seule)",
+      "bvr": {
+        "last24h": "Dernières 24 h",
+        "bans_one": "ban",
+        "bans_other": "bans",
+        "ips_one": "IP unique",
+        "ips_other": "IP uniques",
+        "active": "bans actifs en ce moment",
+        "topJails": "Jails les plus actives (24 h)",
+        "noSummary": "Résumé BanviewR indisponible"
+      },
       "active": "Plugin actif",
       "f2b": {
         "today": "Aujourd'hui",
@@ -3621,6 +3632,13 @@
       "set": "Set",
       "loadedAt": "Chargée le"
     },
+    "statsCard": {
+      "open": "Ouvrir",
+      "bans24h": "Bans 24 h",
+      "ips24h": "IP 24 h",
+      "active": "Bans actifs",
+      "loading": "Lecture de BanviewR..."
+    },
     "overview": {
       "window": "Période :",
       "days_one": "24 h",
@@ -3634,7 +3652,13 @@
       "countries": "Pays",
       "orgs": "Opérateurs",
       "topIps": "IP les plus bannies",
-      "jails": "Jails"
+      "jails": "Jails",
+      "timeline": "Bans dans le temps",
+      "timelineBans_one": "{{count}} ban",
+      "timelineBans_other": "{{count}} bans",
+      "timelineMax_one": "Pic : {{count}} ban par barre",
+      "timelineMax_other": "Pic : {{count}} bans par barre",
+      "timelineTooLong": "Graphique disponible jusqu'à 30 jours : choisissez une période plus courte."
     },
     "jail": {
       "running": "active",

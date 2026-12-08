@@ -22,7 +22,21 @@ import type { LogFileInfo } from '../../types/logViewer';
 
 export type LiveMode = 'off' | 'live' | 'auto';
 
+import { BanviewrSummaryBody, useBanviewrSummary } from './BanviewrSummary';
 const LOGFILE_HISTORY_MAX = 50;
+
+/** Pages showing the active-plugin icons, and their order (BanviewR replaces Fail2ban, same spot) */
+const PLUGIN_ICON_PAGES = new Set(['dashboard', 'log-analytics', 'fail2ban', 'banviewr']);
+const PLUGIN_ICON_ORDER = ['host-system', 'apache', 'npm', 'nginx', 'fail2ban', 'banviewr'];
+/** Tooltip of each plugin icon: i18n key of its description and tooltip colour */
+const PLUGIN_TOOLTIP: Record<string, { desc: string; color: 'cyan' | 'blue' | 'red' }> = {
+  'host-system': { desc: 'header.pluginTt.hostSystem', color: 'cyan' },
+  apache: { desc: 'header.pluginTt.apache', color: 'blue' },
+  nginx: { desc: 'header.pluginTt.nginx', color: 'blue' },
+  npm: { desc: 'header.pluginTt.npm', color: 'blue' },
+  banviewr: { desc: 'header.pluginTt.banviewr', color: 'red' },
+};
+const TOOLTIP_TEXT_COLOR = { cyan: '#39c5cf', blue: '#388bfd', red: '#e86a65' } as const;
 
 // ── Notification zone ─────────────────────────────────────────────────────────
 
@@ -373,16 +387,15 @@ export const Header: React.FC<HeaderProps> = ({
   // Get active plugins for dashboard and log-analytics pages
   const { plugins } = usePluginStore();
   const activePlugins = useMemo(() => {
-    if (pageType !== 'dashboard' && pageType !== 'log-analytics' && pageType !== 'fail2ban') {
-      return [];
-    }
-    return plugins.filter(p => p.enabled && (p.id === 'host-system' || p.id === 'nginx' || p.id === 'apache' || p.id === 'npm' || p.id === 'fail2ban'));
+    if (!PLUGIN_ICON_PAGES.has(pageType)) return [];
+    return plugins.filter(p => p.enabled && PLUGIN_ICON_ORDER.includes(p.id));
   }, [plugins, pageType]);
 
   // Fetch fail2ban summary on mount when fail2ban plugin is active
   useEffect(() => {
     if (activePlugins.some(p => p.id === 'fail2ban')) fetchF2bSummary();
   }, [activePlugins, fetchF2bSummary]);
+  const banviewrSummary = useBanviewrSummary(activePlugins.some(p => p.id === 'banviewr'));
 
   // Get active plugins for log-viewer page (for plugin switcher menu)
   const availablePlugins = useMemo(() => {
@@ -459,31 +472,21 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Active Plugins Icons - Only for Dashboard, Log Analytics and Fail2ban pages */}
-      {(pageType === 'dashboard' || pageType === 'log-analytics' || pageType === 'fail2ban') && activePlugins.length > 0 && (
+      {activePlugins.length > 0 && (
         <div className="flex items-center gap-3">
           {activePlugins
             .sort((a, b) => {
-              const order = ['host-system', 'apache', 'npm', 'nginx', 'fail2ban'];
-              const aIndex = order.indexOf(a.id);
-              const bIndex = order.indexOf(b.id);
-              if (aIndex !== -1 && bIndex !== -1) return aIndex - bIndex;
-              if (aIndex !== -1) return -1;
-              if (bIndex !== -1) return 1;
-              return 0;
+              return PLUGIN_ICON_ORDER.indexOf(a.id) - PLUGIN_ICON_ORDER.indexOf(b.id);
             })
             .map(plugin => {
               const isFail2ban = plugin.id === 'fail2ban';
-              const tooltipColor = isFail2ban ? 'red' : plugin.id === 'host-system' ? 'cyan' : 'blue';
-              const tooltipDesc = plugin.id === 'host-system'
-                ? t('header.pluginTt.hostSystem')
-                : plugin.id === 'apache'
-                ? t('header.pluginTt.apache')
-                : plugin.id === 'nginx'
-                ? t('header.pluginTt.nginx')
-                : plugin.id === 'npm'
-                ? t('header.pluginTt.npm')
-                : plugin.name;
-              const TooltipIcon = isFail2ban ? Shield : plugin.id === 'host-system' ? Server : Globe;
+              const tooltip = PLUGIN_TOOLTIP[plugin.id];
+              const tooltipColor = isFail2ban ? 'red' : (tooltip?.color ?? 'blue');
+              const tooltipDesc = tooltip ? t(tooltip.desc) : plugin.name;
+              const isBanviewr = plugin.id === 'banviewr';
+              const hasSummary = isFail2ban || isBanviewr;
+              const badgeCount = (isFail2ban ? f2bSummary?.bansToday : undefined) ?? (isBanviewr ? banviewrSummary.summary?.bans24h : undefined) ?? 0;
+              const TooltipIcon = { cyan: Server, blue: Globe, red: Shield }[tooltipColor];
 
               const f2bBodyNode = isFail2ban ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '.3rem' }}>
@@ -545,7 +548,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '.25rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem', color: plugin.id === 'host-system' ? '#39c5cf' : '#388bfd' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem', color: TOOLTIP_TEXT_COLOR[tooltipColor] }}>
                     <TooltipIcon size={11} />
                     <span style={{ fontWeight: 600 }}>{t('header.pluginTt.active')}</span>
                   </div>
@@ -557,14 +560,14 @@ export const Header: React.FC<HeaderProps> = ({
                 <Tooltip
                   key={plugin.id}
                   title={plugin.name}
-                  bodyNode={f2bBodyNode}
+                  bodyNode={isBanviewr ? <BanviewrSummaryBody summary={banviewrSummary.summary} /> : f2bBodyNode}
                   color={tooltipColor}
                   position="bottom"
-                  width={isFail2ban ? 220 : 200}
+                  width={hasSummary ? 220 : 200}
                 >
                   <button
                     onClick={() => onPluginClick?.(plugin.id)}
-                    onMouseEnter={isFail2ban ? fetchF2bSummary : undefined}
+                    onMouseEnter={(isFail2ban && fetchF2bSummary) || (isBanviewr && banviewrSummary.refresh) || undefined}
                     className="p-1 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg transition-colors"
                     style={{ position: 'relative' }}
                   >
@@ -573,7 +576,7 @@ export const Header: React.FC<HeaderProps> = ({
                       alt={plugin.name}
                       className="w-6 h-6 flex-shrink-0"
                     />
-                    {isFail2ban && f2bSummary !== null && f2bSummary.bansToday > 0 && (
+                    {badgeCount > 0 && (
                       <span style={{
                         position: 'absolute', top: -5, right: -5,
                         minWidth: 16, height: 16, padding: '0 3px',
@@ -584,7 +587,7 @@ export const Header: React.FC<HeaderProps> = ({
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         lineHeight: 1, pointerEvents: 'none',
                       }}>
-                        {f2bSummary.bansToday > 99 ? '99+' : f2bSummary.bansToday}
+                        {badgeCount > 99 ? '99+' : badgeCount}
                       </span>
                     )}
                   </button>

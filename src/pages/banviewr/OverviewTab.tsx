@@ -6,6 +6,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card, GeoCell, IpButton, LoadState, RefreshButton, StatTile, flagEmoji, useBanviewrRead } from './common';
 import type { BanStats, HostRow, JailRow, UnreachableHost } from './types';
+import { BanTimeline, timelineStep } from './BanTimeline';
 
 const WINDOWS = [1, 7, 30, 365] as const;
 
@@ -32,7 +33,7 @@ const BarList: React.FC<{ rows: Array<{ label: React.ReactNode; value: number; k
 export const OverviewTab: React.FC<{ hosts: HostRow[]; onOpenIp: (ip: string) => void }> = ({ hosts, onOpenIp }) => {
   const { t } = useTranslation();
   const [days, setDays] = useState<number>(1);
-  const stats = useBanviewrRead<{ stats: BanStats }>('/all/stats', { days, slots: false }, 60_000);
+  const stats = useBanviewrRead<{ stats: BanStats }>('/all/stats', { days, slots: timelineStep(days) !== null }, 60_000);
   const jails = useBanviewrRead<{ jails: JailRow[]; unreachable: UnreachableHost[] }>('/all/jails', {}, 60_000);
   const s = stats.data?.stats;
   const runningJails = jails.data?.jails.filter((j) => j.running) ?? [];
@@ -66,6 +67,12 @@ export const OverviewTab: React.FC<{ hosts: HostRow[]; onOpenIp: (ip: string) =>
         <StatTile label={t('banviewr.overview.failing')} value={jails.data ? failing : '-'} tone="amber" />
         <StatTile label={t('banviewr.overview.hosts')} value={`${hosts.filter((h) => h.status.reachable).length}/${hosts.length}`} tone="emerald" />
       </div>
+
+      {s && (
+        <Card title={t('banviewr.overview.timeline')}>
+          <BanTimeline slots={s.slots ?? []} days={days} />
+        </Card>
+      )}
 
       {s && (
         <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-4 gap-4">
