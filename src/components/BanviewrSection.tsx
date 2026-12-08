@@ -43,12 +43,17 @@ export const BanviewrSection: React.FC = () => {
   const [switching, setSwitching] = useState(false);
   const { addAction } = useNotificationStore();
   const fetchStatus = useBanviewrStore((s) => s.fetchStatus);
+  const reachable = useBanviewrStore((s) => s.status?.reachable === true);
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState<TestResult | null>(null);
+
+  useEffect(() => {
+    fetchStatus().catch(() => undefined);
+  }, [fetchStatus]);
 
   useEffect(() => {
     api.get<PublicConfig>('/api/banviewr/config').then((res) => {
@@ -90,7 +95,9 @@ export const BanviewrSection: React.FC = () => {
       // The server only tests saved settings: save what is in the form first
       if (!(await save({}, true))) return;
       const res = await api.post<TestResult>('/api/banviewr/test');
-      setTest(res.success && res.result ? res.result : { ok: false, error: res.error?.message });
+      const result: TestResult = res.success && res.result ? res.result : { ok: false, error: res.error?.message };
+      setTest(result);
+      addAction(result.ok ? t('banviewr.settings.testOk') : t('banviewr.settings.testFailed'), result.ok);
     } finally {
       setTesting(false);
     }
@@ -111,6 +118,9 @@ export const BanviewrSection: React.FC = () => {
   if (!config) {
     return <div className="flex items-center gap-2 text-theme-secondary text-sm p-4"><Loader2 size={16} className="animate-spin" />{t('common.loading', 'Chargement...')}</div>;
   }
+
+  // Connection proven: by the live status or by the last test in this panel
+  const setupDone = reachable || test?.ok === true;
 
   let tokenDescription = t('banviewr.settings.tokenDesc');
   if (config.fromEnv?.token) tokenDescription = t('banviewr.settings.fromEnv');
@@ -208,7 +218,15 @@ export const BanviewrSection: React.FC = () => {
         )}
       </Section>
 
-      <Section title={t('banviewr.settings.howTitle')} icon={ShieldCheck} iconColor="amber">
+      {/* Setup guide folds away once the connection works (key remounts it when that changes) */}
+      <Section
+        key={setupDone ? 'setup-done' : 'setup-todo'}
+        title={t('banviewr.settings.howTitle')}
+        icon={ShieldCheck}
+        iconColor="amber"
+        collapsible
+        defaultCollapsed={setupDone}
+      >
         <BanviewrSetupGuide compact />
         <p className="text-xs text-theme-tertiary mt-3">{t('banviewr.settings.howNote')}</p>
       </Section>

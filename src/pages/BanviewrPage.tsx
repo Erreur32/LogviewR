@@ -46,7 +46,9 @@ export const BanviewrPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
   const fromPath = location.pathname.split('/')[2] as Tab | undefined;
   const tab: Tab = fromPath && (TABS as readonly string[]).includes(fromPath) ? fromPath : 'overview';
-  const setTab = (next: Tab) => navigate(next === 'overview' ? '/banviewr' : `/banviewr/${next}`);
+  // Served at /fail2ban once the old plugin is off, at /banviewr while both run
+  const base = location.pathname.startsWith('/fail2ban') ? '/fail2ban' : '/banviewr';
+  const setTab = (next: Tab) => navigate(next === 'overview' ? base : `${base}/${next}`);
 
   useEffect(() => { fetchStatus(); }, [fetchStatus]);
 

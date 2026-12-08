@@ -5,6 +5,24 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.3] - 2026-12-08
+
+### For users
+
+- BanviewR plugin options: **Test the connection** works again. The result (green or red box) and a notification now show up; before, the settings refresh closed and reopened the panel, so the answer was lost.
+- The **Setup** section of the BanviewR options can be folded, and starts folded once BanviewR answers (live status or a successful test).
+- After the migration, the fail2ban page keeps its address: **/fail2ban** is served by BanviewR as soon as the Fail2ban plugin is off. Old `/banviewr` links redirect there, and the footer BanviewR button opens it. While both plugins run, `/fail2ban` stays the old page and `/banviewr` the BanviewR one.
+- Default page **Fail2ban** stays valid after the migration (shown as "Fail2ban (BanviewR)"); the default-tab choice only applies to the old plugin.
+- The migration window now says what really stops: LogviewR's fail2ban MQTT sensors, Prometheus metrics and ban webhooks (BanviewR handles them), and the fail2ban MCP tools only see the history already imported. LogviewR's log stats (MQTT, API) do not change.
+- Dashboard global search no longer searches the fail2ban history once the Fail2ban plugin is off (it is not updated any more).
+
+### For developers
+
+- `PluginsManagementSection`: the full-page spinner shows on first load only (`isLoading && plugins.length === 0`), so `fetchPlugins(true)` no longer unmounts an open options panel and its in-flight state.
+- `App.tsx`: `effectivePage` picks `BanviewrPage` for `/fail2ban` when the `fail2ban` plugin is off; `/banviewr*` is replaced by `/fail2ban*` in that case. `BanviewrPage` builds its tab URLs from the current base path.
+- `BanviewrSection`: fetches the BanviewR status on mount; the setup `Section` is `collapsible`, keyed on the setup state so `defaultCollapsed` applies when it changes.
+- i18n: `banviewr.migration.changeUnchanged` rewritten (en, fr).
+
 ## [0.17.2] - 2026-12-07
 
 ### For users
