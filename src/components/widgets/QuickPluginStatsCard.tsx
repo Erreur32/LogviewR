@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { usePluginStore } from '../../stores/pluginStore';
 import { LogPluginStatsCard } from './LogPluginStatsCard';
+import { BanviewrStatsCard } from './BanviewrStatsCard';
 import { api } from '../../api/client';
 import type { LogPluginStats } from '../../types/logViewer';
 import { getCachedPluginStats, setCachedPluginStats } from '../../utils/pluginStatsCache';
@@ -31,6 +32,7 @@ export const QuickPluginStatsCard: React.FC = () => {
     fetchPlugins();
   }, [fetchPlugins]);
 
+  const banviewrOn = plugins.some(p => p.id === 'banviewr' && p.enabled);
   const enabledLogPlugins = useMemo(
     () => plugins.filter(p => p.enabled && LOG_SOURCE_PLUGIN_IDS.includes(p.id)),
     [plugins]
@@ -224,7 +226,7 @@ export const QuickPluginStatsCard: React.FC = () => {
               <RefreshCw className="w-6 h-6 text-gray-500 animate-spin" />
               <span className="ml-2 text-gray-500">{t('analytics.loadingStats')}</span>
             </div>
-          ) : enabledLogPlugins.length === 0 ? (
+          ) : enabledLogPlugins.length === 0 && !banviewrOn ? (
             <div className="bg-[#0a0a0a] rounded-lg p-4 border border-gray-700">
               <div className="flex items-center gap-2 text-yellow-400">
                 <AlertCircle size={20} />
@@ -242,6 +244,7 @@ export const QuickPluginStatsCard: React.FC = () => {
                   onViewLogs={undefined}
                 />
               ))}
+              {banviewrOn && <BanviewrStatsCard />}
             </div>
           )}
         </div>

@@ -5,6 +5,21 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.4] - 2026-12-08
+
+### For users
+
+- The BanviewR icon is back in the header when the BanviewR plugin is on (dashboard, web stats and fail2ban pages). Its tooltip shows the last 24 h (bans, unique IPs), the bans active right now and the most active jails; the red badge counts the bans of the last 24 h. Clicking it opens `/fail2ban`.
+- BanviewR overview: new **Bans over time** chart (one bar per hour over 24 h, per 6 h over 7 days, per day over 30 days); hovering a bar shows its bans and top jails. The 365-day window keeps the figures without the chart.
+- Dashboard **Quick plugin stats**: a BanviewR card (bans and IPs over 24 h, active bans, top jails, **Open** button) when the BanviewR plugin is on.
+
+### For developers
+
+- `src/components/layout/BanviewrSummary.tsx`: `useBanviewrSummary()` (reads `/all/stats?days=1&slots=false` and `/all/jails` through the proxy, at most every 30 s) and `BanviewrSummaryBody`. Used by the header and by `widgets/BanviewrStatsCard.tsx`.
+- `Header.tsx`: plugin icons driven by `PLUGIN_ICON_PAGES`, `PLUGIN_ICON_ORDER` and `PLUGIN_TOOLTIP` instead of chained conditions; `banviewr` included. `App.tsx`: one `openPluginPage()` replaces three copies of the header click handler.
+- `src/pages/banviewr/BanTimeline.tsx`: `timelineStep()` and `buildBars()` group BanviewR's hourly `slots` in local time; `OverviewTab` asks for `slots` up to 30 days.
+- i18n: `header.pluginTt.banviewr`, `header.pluginTt.bvr.*`, `banviewr.overview.timeline*`, `banviewr.statsCard.*`.
+
 ## [0.17.3] - 2026-12-08
 
 ### For users

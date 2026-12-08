@@ -359,6 +359,12 @@ const App: React.FC = () => {
     navigate(page === 'banviewr' && !fail2banPluginOn ? '/fail2ban' : pageToPath(page));
   };
 
+  /** Header plugin icons: fail2ban pages for Fail2ban / BanviewR, the log viewer for log sources */
+  const openPluginPage = (pluginId: string) => {
+    if (pluginId === 'fail2ban' || pluginId === 'banviewr') handlePageChange(pluginId);
+    else navigate(`/log/${pluginId}`);
+  };
+
   // Dispatch tab-loaded after page render (covers non-fail2ban pages)
   useEffect(() => {
     if (!timedNavRef.current) return;
@@ -493,13 +499,7 @@ const App: React.FC = () => {
           onProfileClick={handleProfileClick}
           onUsersClick={handleUsersClick}
           onLogout={handleLogout}
-          onPluginClick={(pluginId) => {
-            if (pluginId === 'fail2ban') {
-              navigate('/fail2ban');
-            } else {
-              navigate(`/log/${pluginId}`);
-            }
-          }}
+          onPluginClick={openPluginPage}
           updateBanner={{ show: showUpdateBanner, latestVersion: updateInfo?.latestVersion, releaseNotes: updateInfo?.releaseNotes, onDismiss: dismissBanner }}
         />
         <LogAnalyticsPage onBack={() => navigate('/')} />
@@ -652,13 +652,7 @@ const App: React.FC = () => {
           onProfileClick={handleProfileClick}
           onUsersClick={handleUsersClick}
           onLogout={handleLogout}
-          onPluginClick={(pluginId) => {
-            if (pluginId === 'fail2ban') {
-              navigate('/fail2ban');
-            } else {
-              navigate(`/log/${pluginId}`);
-            }
-          }}
+          onPluginClick={openPluginPage}
           updateBanner={{ show: showUpdateBanner, latestVersion: updateInfo?.latestVersion, releaseNotes: updateInfo?.releaseNotes, onDismiss: dismissBanner }}
         />
         <div className="flex-1 overflow-hidden">
@@ -694,13 +688,7 @@ const App: React.FC = () => {
           onProfileClick={handleProfileClick}
           onUsersClick={handleUsersClick}
           onLogout={handleLogout}
-          onPluginClick={(pluginId) => {
-            if (pluginId === 'fail2ban') {
-              navigate('/fail2ban');
-            } else {
-              navigate(`/log/${pluginId}`);
-            }
-          }}
+          onPluginClick={openPluginPage}
           updateBanner={{ show: showUpdateBanner, latestVersion: updateInfo?.latestVersion, releaseNotes: updateInfo?.releaseNotes, onDismiss: dismissBanner }}
         />
         <main className="p-4 md:p-6 max-w-[1920px] mx-auto">
