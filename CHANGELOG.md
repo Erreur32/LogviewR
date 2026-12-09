@@ -5,6 +5,16 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.5] - 2026-12-09
+
+### For users
+
+- Dashboard **Quick plugin stats**: the BanviewR card now looks like the log plugin cards (grey frame, icon in a cyan chip, status badge, compact figure tiles, top jails as rows, **Open** link in the footer). Bans and active bans turn red or yellow only when there are some.
+
+### For developers
+
+- `widgets/BanviewrStatsCard.tsx` follows the `LogPluginStatsCard` layout (same loading box, header, tiles and footer); no new i18n key (reuses `pluginCard.statusOk`/`statusError` and `header.pluginTt.bvr.topJails`).
+
 ## [0.17.4] - 2026-12-08
 
 ### For users
