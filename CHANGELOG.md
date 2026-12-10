@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Fail2ban database import: SQL injection through crafted column names fixed.
   - Login lockout settings are checked on the server (3 to 10 attempts, 5 to 60 minutes).
 - New guides (English and French): [log viewer](Docs/LOG_VIEWER.md), [security](Docs/SECURITY.md), [notifications](Docs/NOTIFICATIONS.md), [metrics exporters](Docs/EXPORTERS.md), [database](Docs/DATABASE.md); French versions of the MCP and Log Analytics guides.
+- Log file picker (NPM): the search box also matches the domain shown next to each `proxy-host-<id>` file. Before, searching a domain found nothing, since NPM file names only carry the proxy host number (Apache file names already contain the vhost).
 - Settings > Database shows the real database file (`/app/data/dashboard.db`); the Metrics tab shows the real default ports (3005 in dev, 7500 in Docker).
 
 ### For developers
