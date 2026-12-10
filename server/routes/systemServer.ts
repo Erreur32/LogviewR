@@ -6,6 +6,8 @@
  */
 
 import express from 'express';
+import expressRateLimit from 'express-rate-limit';
+import { resolveClientIp } from '../utils/clientIp.js';
 import { requireAuth } from '../middleware/authMiddleware.js';
 import os from 'node:os';
 import fs from 'node:fs/promises';
@@ -33,6 +35,16 @@ const debugLog = (...args: any[]) => {
 };
 
 const router = express.Router();
+
+// Dashboard widgets poll these routes every few seconds
+router.use(expressRateLimit({
+    windowMs: 60_000,
+    max: 240,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => resolveClientIp(req),
+    validate: { trustProxy: false },
+}));
 
 /**
  * Detect if running in Docker

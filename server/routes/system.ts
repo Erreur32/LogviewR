@@ -1,5 +1,6 @@
 import { resolveClientIp } from '../utils/clientIp.js';
 import { Router } from 'express';
+import expressRateLimit from 'express-rate-limit';
 import { asyncHandler, createError } from '../middleware/errorHandler.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { authService } from '../services/authService.js';
@@ -14,7 +15,16 @@ const router = Router();
 
 // GET /api/system/environment - Get environment information (NPM, Docker dev, Docker prod)
 // Auth required: version and container details are not shown to anonymous visitors
-router.get('/environment', sysRateLimit(30, 60_000), requireAuth, asyncHandler(async (_req, res) => {
+const environmentRateLimit = expressRateLimit({
+    windowMs: 60_000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => resolveClientIp(req),
+    validate: { trustProxy: false },
+});
+
+router.get('/environment', environmentRateLimit, requireAuth, asyncHandler(async (_req, res) => {
   const isProduction = process.env.NODE_ENV === 'production';
   
   // Check if running in Docker

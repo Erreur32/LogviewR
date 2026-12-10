@@ -762,23 +762,16 @@ export class Fail2banPlugin extends BasePlugin {
         const router = Router();
 
         // ── Rate limiter for all fail2ban plugin routes (per IP) ─────────────
-        const _f2bRl = new Map<string, { count: number; resetAt: number }>();
-        router.use((req, res, next) => {
-            // Spoof-resistant client IP (req.ip follows X-Forwarded-For from anyone)
-            const ip = resolveClientIp(req);
-            const now = Date.now();
-            let entry = _f2bRl.get(ip);
-            if (!entry || now > entry.resetAt) {
-                _f2bRl.set(ip, { count: 1, resetAt: now + 60_000 });
-                return next();
-            }
-            entry.count++;
-            if (entry.count > 300) { // 300 req/min per IP across all fail2ban routes
-                res.status(429).json({ success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } });
-                return;
-            }
-            next();
-        });
+        // 300 req/min per IP across all fail2ban routes, keyed on the spoof-resistant client IP
+        router.use(expressRateLimit({
+            windowMs: 60_000,
+            max: 300,
+            standardHeaders: true,
+            legacyHeaders: false,
+            keyGenerator: (req) => resolveClientIp(req),
+            validate: { trustProxy: false },
+            message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } },
+        }));
 
         // Every write of this legacy plugin (ban/unban, jail and config files, ipset/iptables,
         // backups, restores, imports) is admin-only. Reads keep their own requireAuth.

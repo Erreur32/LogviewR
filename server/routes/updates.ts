@@ -5,6 +5,8 @@
  */
 
 import express from 'express';
+import expressRateLimit from 'express-rate-limit';
+import { resolveClientIp } from '../utils/clientIp.js';
 import { requireAuth, type AuthenticatedRequest, requireAdmin } from '../middleware/authMiddleware.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { getDatabase } from '../database/connection.js';
@@ -17,6 +19,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const router = express.Router();
+
+router.use(expressRateLimit({
+    windowMs: 60_000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => resolveClientIp(req),
+    validate: { trustProxy: false },
+}));
 
 // Get current version from package.json
 function getCurrentVersion(): string {

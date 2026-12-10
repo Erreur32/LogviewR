@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `metrics.ts`: `requireScrapeAuth` (404 when off, `lvr_metrics_` token compared with `timingSafeEqual`, else `requireAuth`), 60/min rate limit, token generated on save, token and InfluxDB password dropped from the action log; audit self-test forwards the admin's session.
 - `clientIp.ts`: `clientIpFromChain()` walks `X-Forwarded-For` right to left through trusted proxies; used by `resolveClientIp`, the MCP HTTP auth, `getClientIp` (now a wrapper) and every per-IP rate limiter (`keyGenerator`), so nothing keys on `req.ip` any more.
 - Fail2ban plugin: router-level `requireAuth` + `requireAdmin` on every non-GET route; `/db-import` filters columns with `PRAGMA table_info` and quotes identifiers.
+- `express-rate-limit` (keyed on `resolveClientIp`) on `/api/system/*` server routes (240/min), `/api/updates/*` (60/min), `/api/system/environment` (30/min); the Fail2ban plugin's hand-written limiter is replaced by `express-rate-limit` (300/min).
 - `useLogViewerWebSocket`: dev backend port 3005 (was 3004). Tests: `clientIp.test.ts`, `logPathGuard.test.ts`.
 
 ## [0.17.7] - 2026-12-10
