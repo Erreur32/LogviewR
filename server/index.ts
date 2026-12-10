@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import { compileSafeRegex } from './utils/safeRegex.js';
 import { requireHttps } from './middleware/requireHttps.js';
 import path from 'node:path';
 import http from 'node:http';
@@ -95,43 +96,28 @@ function getCorsConfig() {
     if (corsConfigJson) {
       const corsConfig = JSON.parse(corsConfigJson);
       
-      // Process allowedOrigins - convert regex strings to RegExp objects
-      // Default to false (same-origin) if no allowedOrigins configured — never default to true (wildcard)
-      let origin: boolean | string[] | RegExp[] = corsConfig.allowedOrigins || false;
-      if (Array.isArray(origin)) {
-        const processedOrigin: (string | RegExp)[] = (origin as string[]).map((o: string): string | RegExp => {
-          // Check if it's a regex pattern (starts and ends with /)
-          if (typeof o === 'string' && o.startsWith('/') && o.endsWith('/')) {
-            try {
-              const pattern = o.slice(1, -1); // Remove leading and trailing /
-              return new RegExp(pattern);
-            } catch {
-              return o; // If regex is invalid, return as string
-            }
-          }
-          return o;
-        });
-        // Check if all are strings or all are RegExp
-        const allStrings = processedOrigin.every(item => typeof item === 'string');
-        const allRegExp = processedOrigin.every(item => item instanceof RegExp);
-        if (allStrings) {
-          origin = processedOrigin as string[];
-        } else if (allRegExp) {
-          origin = processedOrigin as RegExp[];
+      // allowedOrigins: exact origins ("https://app.example.fr") or /regex/ patterns. '*' is not
+      // accepted: a self-hosted dashboard never needs every website on the Internet to call it.
+      // Each request origin is checked against the list (no list = same-origin only).
+      const entries: unknown[] = Array.isArray(corsConfig.allowedOrigins) ? corsConfig.allowedOrigins : [];
+      if (corsConfig.allowedOrigins === '*' || entries.includes('*')) {
+        logger.warn('Server', "CORS: '*' is ignored, list the allowed origins explicitly");
+      }
+      const exact = new Set<string>();
+      const patterns: RegExp[] = [];
+      for (const entry of entries) {
+        if (typeof entry !== 'string' || entry === '*') continue;
+        if (entry.length > 2 && entry.startsWith('/') && entry.endsWith('/')) {
+          try { patterns.push(compileSafeRegex(entry.slice(1, -1))); } catch { /* invalid or unsafe pattern: skipped */ }
         } else {
-          // Mixed types - keep as is (will be treated as string[] | RegExp[])
-          origin = processedOrigin as string[] | RegExp[];
+          exact.add(entry);
         }
       }
-      
-      // '*' (any origin) is not accepted: list the origins that need the API instead. A
-      // self-hosted dashboard never needs every website on the Internet to call it.
-      const rawOrigins: unknown = corsConfig.allowedOrigins;
-      if (rawOrigins === '*' || (Array.isArray(rawOrigins) && rawOrigins.includes('*'))) {
-        logger.warn('Server', "CORS: '*' is ignored, list the allowed origins explicitly (same-origin only for now)");
-        if (Array.isArray(origin)) origin = (origin as (string | RegExp)[]).filter((o) => o !== '*') as string[];
-        else origin = false;
-      }
+      const isAllowedOrigin = (requestOrigin: string): boolean =>
+        exact.has(requestOrigin) || patterns.some((re) => re.test(requestOrigin));
+      const origin: cors.CorsOptions['origin'] = exact.size + patterns.length === 0
+        ? false
+        : (requestOrigin, callback) => callback(null, requestOrigin !== undefined && isAllowedOrigin(requestOrigin));
       return {
         origin,
         credentials: corsConfig.allowCredentials ?? true,
