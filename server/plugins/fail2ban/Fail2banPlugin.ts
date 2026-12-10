@@ -1461,7 +1461,7 @@ export class Fail2banPlugin extends BasePlugin {
         }));
 
         // GET /filters/:name
-        router.get('/filters/:name', requireAuth, asyncHandler(async (req, res) => {
+        router.get('/filters/:name', requireAuth, requireAdmin, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const name = req.params.name.replaceAll(/[^a-zA-Z0-9._-]/g, '');
             try {
@@ -1577,7 +1577,7 @@ export class Fail2banPlugin extends BasePlugin {
         }));
 
         // GET /actions/:name
-        router.get('/actions/:name', requireAuth, asyncHandler(async (req, res) => {
+        router.get('/actions/:name', requireAuth, requireAdmin, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const name = req.params.name.replaceAll(/[^a-zA-Z0-9._-]/g, '');
             try {
@@ -1614,7 +1614,7 @@ export class Fail2banPlugin extends BasePlugin {
         }));
 
         // GET /config  — raw file content (fail2ban.conf + jail.conf + .local)
-        router.get('/config', requireAuth, asyncHandler(async (_req, res) => {
+        router.get('/config', requireAuth, requireAdmin, asyncHandler(async (_req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const result: Record<string, string | null> = {};
             const mtimes: Record<string, number | null> = {};
@@ -1632,7 +1632,7 @@ export class Fail2banPlugin extends BasePlugin {
         }));
 
         // GET /config/parsed  — parsed global config values + DB info
-        router.get('/config/parsed', requireAuth, asyncHandler(async (_req, res) => {
+        router.get('/config/parsed', requireAuth, requireAdmin, asyncHandler(async (_req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
 
             // TTL cache: 60s — opens fail2ban.sqlite3 for PRAGMA integrity_check (slow)
@@ -3472,7 +3472,7 @@ export class Fail2banPlugin extends BasePlugin {
         // ── GET /db-export ────────────────────────────────────────────────────────────
         // Exports only the f2b_* tables from the app database as a downloadable JSON file.
         // General app tables (users, logs, plugin_configs, …) are never included.
-        router.get('/db-export', requireAuth, asyncHandler(async (_req, res) => {
+        router.get('/db-export', requireAuth, requireAdmin, asyncHandler(async (_req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const db = getDatabase();
             const F2B_TABLES = [
@@ -3573,7 +3573,7 @@ export class Fail2banPlugin extends BasePlugin {
         }
 
         // ── GET /backup/snapshots — list local config snapshots ───────────────────────
-        router.get('/backup/snapshots', requireAuth, asyncHandler(async (_req, res) => {
+        router.get('/backup/snapshots', requireAuth, requireAdmin, asyncHandler(async (_req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             res.json({ success: true, result: { ok: true, snapshots: listSnapshots(CFG_SNAP_DIR, '.json') } });
         }));
@@ -3591,7 +3591,7 @@ export class Fail2banPlugin extends BasePlugin {
         }));
 
         // ── GET /backup/snapshot/:filename/download — download a stored config snapshot
-        router.get('/backup/snapshot/:filename/download', requireAuth, asyncHandler(async (req, res) => {
+        router.get('/backup/snapshot/:filename/download', requireAuth, requireAdmin, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const safe = path.basename(req.params.filename);
             if (!safe.endsWith('.json') || !safe.startsWith('f2b-config-')) throw createError('Invalid filename', 400, 'INVALID_FILENAME');
@@ -3656,7 +3656,7 @@ export class Fail2banPlugin extends BasePlugin {
         }));
 
         // ── GET /db-snapshots — list local DB snapshots ───────────────────────────────
-        router.get('/db-snapshots', requireAuth, asyncHandler(async (_req, res) => {
+        router.get('/db-snapshots', requireAuth, requireAdmin, asyncHandler(async (_req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             res.json({ success: true, result: { ok: true, snapshots: listSnapshots(DB_SNAP_DIR, '.json') } });
         }));
@@ -3681,7 +3681,7 @@ export class Fail2banPlugin extends BasePlugin {
         }));
 
         // ── GET /db-snapshot/:filename/download — download a stored DB snapshot ───────
-        router.get('/db-snapshot/:filename/download', requireAuth, asyncHandler(async (req, res) => {
+        router.get('/db-snapshot/:filename/download', requireAuth, requireAdmin, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const safe = path.basename(req.params.filename);
             if (!safe.endsWith('.json') || !safe.startsWith('f2b-db-')) throw createError('Invalid filename', 400, 'INVALID_FILENAME');
@@ -3734,7 +3734,7 @@ export class Fail2banPlugin extends BasePlugin {
         }));
 
         // ── GET /backup/full ──────────────────────────────────────────────────────────
-        router.get('/backup/full', requireAuth, asyncHandler(async (_req, res) => {
+        router.get('/backup/full', requireAuth, requireAdmin, asyncHandler(async (_req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const payload = await this.buildConfigBackupPayload();
             res.setHeader('Content-Type', 'application/json');
@@ -3879,7 +3879,7 @@ export class Fail2banPlugin extends BasePlugin {
         }));
 
         // GET /iptables/backups — list available backups
-        router.get('/iptables/backups', requireAuth, asyncHandler(async (_req, res) => {
+        router.get('/iptables/backups', requireAuth, requireAdmin, asyncHandler(async (_req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const backups = IptablesService.listBackups();
             res.json({ success: true, result: { ok: true, backups } });
@@ -3910,7 +3910,7 @@ export class Fail2banPlugin extends BasePlugin {
         }));
 
         // GET /iptables/backup/:filename/download — download a backup file
-        router.get('/iptables/backup/:filename/download', requireAuth, asyncHandler(async (req, res) => {
+        router.get('/iptables/backup/:filename/download', requireAuth, requireAdmin, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const safe = path.basename(req.params.filename);
             if (!safe.endsWith('.rules')) throw createError('Invalid filename', 400, 'INVALID_FILENAME');
@@ -3925,7 +3925,7 @@ export class Fail2banPlugin extends BasePlugin {
         }));
 
         // GET /ipset/backups — list available ipset backups
-        router.get('/ipset/backups', requireAuth, asyncHandler(async (_req, res) => {
+        router.get('/ipset/backups', requireAuth, requireAdmin, asyncHandler(async (_req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const backups = IptablesService.listIpsetBackups();
             res.json({ success: true, result: { ok: true, backups } });
@@ -3956,7 +3956,7 @@ export class Fail2banPlugin extends BasePlugin {
         }));
 
         // GET /ipset/backup/:filename/download — download an ipset backup file
-        router.get('/ipset/backup/:filename/download', requireAuth, asyncHandler(async (req, res) => {
+        router.get('/ipset/backup/:filename/download', requireAuth, requireAdmin, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const safe = path.basename(req.params.filename);
             if (!safe.endsWith('.ipset')) throw createError('Invalid filename', 400, 'INVALID_FILENAME');

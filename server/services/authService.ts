@@ -20,6 +20,19 @@ export interface TokenPayload {
     userId: number;
     username: string;
     role: string;
+    /** Fingerprint of the password hash at login: a password change invalidates older tokens */
+    pwv?: string;
+}
+
+export interface SessionUser {
+    userId: number;
+    username: string;
+    role: 'admin' | 'user' | 'viewer';
+}
+
+/** Short, non-reversible fingerprint of a bcrypt hash, embedded in JWTs */
+export function passwordFingerprint(passwordHash: string): string {
+    return crypto.createHash('sha256').update(passwordHash).digest('hex').slice(0, 16);
 }
 
 export class AuthService {
@@ -158,6 +171,20 @@ export class AuthService {
     /**
      * Register a new user
      */
+    /**
+     * Create the very first account (admin). Refused once any user exists: the
+     * emptiness check and the insert are one SQL statement, so two concurrent
+     * requests cannot both become admin.
+     */
+    async registerFirstAdmin(input: Omit<CreateUserInput, 'role'>): Promise<Omit<User, 'passwordHash'>> {
+        if (UserRepository.count() > 0) throw new Error('Registration is closed');
+        const passwordHash = await this.hashPassword(input.password);
+        const user = UserRepository.createFirst({ ...input, role: 'admin' }, passwordHash);
+        if (!user) throw new Error('Registration is closed');
+        const { passwordHash: _, ...userWithoutPassword } = user;
+        return userWithoutPassword;
+    }
+
     async register(input: CreateUserInput): Promise<Omit<User, 'passwordHash'>> {
         // Check if username already exists
         if (UserRepository.usernameExists(input.username)) {
@@ -204,24 +231,29 @@ export class AuthService {
         // Update last login and IP
         UserRepository.updateLastLogin(user.id, ipAddress);
 
-        // Generate JWT token
-        const payload: TokenPayload = {
-            userId: user.id,
-            username: user.username,
-            role: user.role
-        };
-
-        const token = jwt.sign(payload, this.jwtSecret, {
-            algorithm: 'HS256',
-            expiresIn: this.jwtExpiresIn
-        } as jwt.SignOptions);
-
         // Return token and user (without password hash)
         const { passwordHash: _, ...userWithoutPassword } = user;
         return {
-            token,
+            token: this.issueToken(user),
             user: userWithoutPassword
         };
+    }
+
+    /**
+     * Sign a JWT for a user. It carries a fingerprint of the current password hash,
+     * so changing the password invalidates every token issued before.
+     */
+    issueToken(user: User): string {
+        const payload: TokenPayload = {
+            userId: user.id,
+            username: user.username,
+            role: user.role,
+            pwv: passwordFingerprint(user.passwordHash)
+        };
+        return jwt.sign(payload, this.jwtSecret, {
+            algorithm: 'HS256',
+            expiresIn: this.jwtExpiresIn
+        } as jwt.SignOptions);
     }
 
     /**
@@ -314,6 +346,22 @@ export class AuthService {
             }
             throw new Error('Token verification failed');
         }
+    }
+
+    /**
+     * Verify a token AND the account behind it: the user must still exist, be enabled,
+     * and have the same password as when the token was issued. Role and username come
+     * from the database, never from the token, so a demotion applies at once.
+     */
+    async authenticateSession(token: string): Promise<SessionUser> {
+        const payload = await this.verifyToken(token);
+        const user = UserRepository.findById(payload.userId);
+        if (!user) throw new Error('User not found');
+        if (!user.enabled) throw new Error('User account is disabled');
+        if (payload.pwv !== passwordFingerprint(user.passwordHash)) {
+            throw new Error('Session expired, please log in again');
+        }
+        return { userId: user.id, username: user.username, role: user.role as SessionUser['role'] };
     }
 
     /**

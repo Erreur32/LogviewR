@@ -224,6 +224,30 @@ export class UserRepository {
     }
 
     /**
+     * Number of accounts
+     */
+    static count(): number {
+        const db = getDatabase();
+        return (db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
+    }
+
+    /**
+     * Create a user only if the table is empty (first-admin bootstrap).
+     * Check and insert are a single statement, so the operation is atomic.
+     * Returns null when an account already exists.
+     */
+    static createFirst(input: CreateUserInput, passwordHash: string): User | null {
+        const db = getDatabase();
+        const result = db.prepare(`
+            INSERT INTO users (username, email, password_hash, role, enabled)
+            SELECT ?, ?, ?, ?, 1
+            WHERE NOT EXISTS (SELECT 1 FROM users)
+        `).run(input.username, input.email, passwordHash, input.role || 'user');
+        if (result.changes === 0) return null;
+        return this.findById(result.lastInsertRowid as number);
+    }
+
+    /**
      * Check if username exists
      */
     static usernameExists(username: string): boolean {

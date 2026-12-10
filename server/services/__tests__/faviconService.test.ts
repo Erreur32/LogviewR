@@ -11,6 +11,7 @@ import {
     clearFaviconCache,
     extractIconHrefs,
     getFavicon,
+    isBlockedAddress,
     isSameSite,
     normalizeDomain,
     toImageDataUri,
@@ -81,5 +82,18 @@ describe('getFavicon', () => {
         const t0 = Date.now();
         assert.equal(await getFavicon('nothing-here.invalid'), '');
         assert.ok(Date.now() - t0 < 50, 'second call should hit the cache');
+    });
+});
+
+describe('isBlockedAddress', () => {
+    it('blocks loopback, unspecified, link-local and multicast', () => {
+        for (const ip of ['127.0.0.1', '127.8.9.10', '0.0.0.0', '169.254.169.254', '224.0.0.1', '::1', '::', 'fe80::1', 'ff02::1', '::ffff:127.0.0.1', '::ffff:7f00:1']) {
+            assert.equal(isBlockedAddress(ip), true, ip);
+        }
+    });
+    it('allows LAN and public addresses (LAN sites are the point of the feature)', () => {
+        for (const ip of ['192.168.32.150', '10.0.0.5', '172.16.1.1', '1.1.1.1', '2001:db8::1', '::ffff:192.168.1.1']) {
+            assert.equal(isBlockedAddress(ip), false, ip);
+        }
     });
 });

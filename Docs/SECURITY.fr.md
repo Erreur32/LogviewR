@@ -72,6 +72,12 @@ Avec les valeurs par défaut, quelqu'un essaie 5 mauvais mots de passe pour `adm
 
 La déconnexion révoque le jeton côté serveur.
 
+Depuis la v0.17.9, chaque requête vérifie aussi le compte derrière le jeton : le rôle est lu en base (une rétrogradation s'applique tout de suite), et un jeton cesse de fonctionner quand son compte est désactivé ou supprimé, ou quand son mot de passe change (la session qui a changé le mot de passe reçoit un nouveau jeton ; toutes les autres sont déconnectées). Les WebSockets ouverts refont cette vérification toutes les 30 secondes.
+
+## Création des comptes
+
+Sur une installation neuve, le premier compte créé devient admin. Depuis la v0.17.9, l'inscription se **ferme** ensuite : `POST /api/users/register` répond 403 `REGISTRATION_CLOSED` dès qu'un compte existe, et seul un admin peut ajouter des comptes (**Paramètres → Sécurité → Utilisateurs**). Avant, n'importe qui atteignant la page de connexion pouvait créer un compte `user` et lire les logs.
+
 ## Secret JWT
 
 Les jetons de connexion sont signés avec `JWT_SECRET`.
@@ -175,6 +181,10 @@ Changements de la v0.17.8 (liste complète par route dans [API.fr.md](API.fr.md)
 | Lectures de fichiers du visualiseur de logs (`read-direct`, `read-raw`, `error-summary/analyze-file`, `detect-format`, `subscribe` du WebSocket) | Seulement les fichiers situés sous les répertoires de logs configurés pour le plugin, sinon HTTP 403 « This file is outside the log directories configured for this plugin ». Voir [LOG_VIEWER.fr.md](LOG_VIEWER.fr.md). |
 | Écritures du visualiseur de logs (sources, entrées de fichiers, regex personnalisées) | Admin uniquement. Un `basePath` envoyé avec une liste de fichiers ou un scan n'est pris en compte que pour un admin. |
 | `POST /api/updates/config` | Admin uniquement. |
+| `POST /api/users/register` (v0.17.9) | Seulement tant qu'aucun compte n'existe (premier admin) ; 403 `REGISTRATION_CLOSED` ensuite. |
+| Lectures brutes du plugin Fail2ban (v0.17.9) : `filters/:name`, `actions/:name`, `config`, `config/parsed`, `db-export`, listes et téléchargements de sauvegardes et d'instantanés, `backup/full` | Admin uniquement : ces fichiers peuvent contenir des identifiants (clés d'API dans les actions). |
+| `GET /api/plugins`, `/api/plugins/:id` (v0.17.9) | Les réglages secrets (clés finissant par pass, password, secret, token, apiKey, comme `npmMysqlPass`) ne sont envoyés qu'aux admins. |
+| `/ws/logs` (v0.17.9) | Admin uniquement, comme `GET /api/debug/logs`. |
 | Toutes les routes autres que GET du plugin Fail2ban obsolète (`/api/plugins/fail2ban/*`) | Admin uniquement (ban/unban, jails, filtres, actions, config, ipset, iptables, listes de blocage, sauvegardes, restaurations, `db-import`). `db-import` ne garde en plus que les vraies colonnes de chaque table et les met entre guillemets. |
 
 Le jeton de collecte Prometheus et le mot de passe InfluxDB ne sont pas écrits dans le journal des actions.
@@ -182,7 +192,7 @@ Le jeton de collecte Prometheus et le mot de passe InfluxDB ne sont pas écrits 
 ## Liste de durcissement
 
 - [ ] Définir votre propre `JWT_SECRET` dans `.env` (`openssl rand -base64 32`) ; l'avertissement **Secret JWT par défaut détecté** doit disparaître.
-- [ ] Créer le compte admin juste après le premier démarrage : le premier compte inscrit devient admin, les suivants sont de simples utilisateurs.
+- [ ] Créer le compte admin juste après le premier démarrage : le premier compte inscrit devient admin, puis l'inscription se ferme (depuis la v0.17.9) et seul un admin peut ajouter des comptes.
 - [ ] Placer LogviewR derrière un reverse proxy en HTTPS ; ne pas publier le port 7500 sur Internet.
 - [ ] Filtrer le port 7500 (`PORT`) au pare-feu pour que seul le proxy (ou localhost) l'atteigne, puisque `network_mode: host` écoute sur toutes les interfaces.
 - [ ] Faire renseigner `X-Forwarded-For` par le proxy (`$proxy_add_x_forwarded_for` ou `$remote_addr`) ; il est lu de droite à gauche, à travers les seuls proxys de confiance.

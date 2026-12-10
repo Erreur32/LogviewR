@@ -56,6 +56,13 @@ function validateEmail(e: string): string | null {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) return 'Format d\'email invalide';
     return null;
 }
+const AVATAR_MAX_LENGTH = 7_000_000; // 5 MB image (the UI limit) once base64-encoded
+function validateAvatar(a: unknown): string | null {
+    if (a === '' || a === null) return null; // clear the avatar
+    if (typeof a !== 'string' || !a.startsWith('data:image/')) return 'Avatar invalide';
+    if (a.length > AVATAR_MAX_LENGTH) return 'Avatar trop volumineux';
+    return null;
+}
 function validatePassword(p: string): string | null {
     if (!p || p.length < 8) return 'Le mot de passe doit contenir au moins 8 caractères';
     if (p.length > 72) return 'Le mot de passe ne peut pas dépasser 72 caractères';
@@ -64,20 +71,18 @@ function validatePassword(p: string): string | null {
 
 // GET /api/users/check - Check if any users exist (public)
 router.get('/check', rateLimit(20, 60_000), asyncHandler(async (_req, res) => {
-    const users = UserRepository.findAll();
-    const hasUsers = users.length > 0;
-    
     res.json({
         success: true,
-        result: {
-            hasUsers,
-            userCount: users.length
-        }
+        result: { hasUsers: UserRepository.count() > 0 }
     });
 }));
 
-// POST /api/users/register - Register new user (public, but can be restricted)
+// POST /api/users/register - Create the first account (admin) on a fresh install.
+// Closed as soon as one account exists: later accounts are created by an admin (POST /api/users).
 router.post('/register', rateLimit(5, 60_000), asyncHandler(async (req, res) => {
+    if (UserRepository.count() > 0) {
+        throw createError('Registration is closed: ask an administrator to create your account', 403, 'REGISTRATION_CLOSED');
+    }
     const { username, email, password } = req.body;
 
     const usernameErr = validateUsername(username);
@@ -89,19 +94,15 @@ router.post('/register', rateLimit(5, 60_000), asyncHandler(async (req, res) => 
     const passwordErr = validatePassword(password);
     if (passwordErr) throw createError(passwordErr, 400, 'WEAK_PASSWORD');
 
-    // Check if any users exist
-    const existingUsers = UserRepository.findAll();
-    const isFirstUser = existingUsers.length === 0;
-
-    // Self-registration is always 'user'. First user (admin creation) gets 'admin'.
-    const userRole = isFirstUser ? 'admin' : 'user';
-
-    const user = await authService.register({
-        username,
-        email,
-        password,
-        role: userRole
-    });
+    let user;
+    try {
+        user = await authService.registerFirstAdmin({ username, email, password });
+    } catch (err) {
+        if (err instanceof Error && err.message === 'Registration is closed') {
+            throw createError('Registration is closed: ask an administrator to create your account', 403, 'REGISTRATION_CLOSED');
+        }
+        throw err;
+    }
 
     // Log registration
     await loggingService.log({
@@ -383,22 +384,34 @@ router.put('/:id', rateLimit(10, 60_000), requireAuth, asyncHandler(async (req: 
         if (req.body.username !== undefined) updateData.username = req.body.username;
     }
     
-    // Everyone can update their email, username, and avatar
+    // Everyone can update their email, username, and avatar (same rules as account creation)
     if (req.body.email !== undefined) {
+        const emailErr = validateEmail(req.body.email);
+        if (emailErr) throw createError(emailErr, 400, 'INVALID_EMAIL');
         updateData.email = req.body.email;
     }
     if (req.body.username !== undefined) {
+        const usernameErr = validateUsername(req.body.username);
+        if (usernameErr) throw createError(usernameErr, 400, 'INVALID_USERNAME');
         updateData.username = req.body.username;
     }
     if (req.body.avatar !== undefined) {
-        updateData.avatar = req.body.avatar; // Base64 encoded image
+        const avatarErr = validateAvatar(req.body.avatar);
+        if (avatarErr) throw createError(avatarErr, 400, 'INVALID_AVATAR');
+        updateData.avatar = req.body.avatar; // Base64 data URI
+    }
+    if (updateData.role !== undefined && !['admin', 'user', 'viewer'].includes(updateData.role)) {
+        throw createError('Invalid role', 400, 'INVALID_ROLE');
     }
 
-    // Password change requires old password + validation
+    // Password change requires old password + validation.
+    // It invalidates every existing token of that account (see authService.issueToken).
+    let passwordChanged = false;
     if (req.body.password && req.body.oldPassword) {
         const pwdErr = validatePassword(req.body.password);
         if (pwdErr) throw createError(pwdErr, 400, 'WEAK_PASSWORD');
         await authService.changePassword(userId, req.body.oldPassword, req.body.password);
+        passwordChanged = true;
     }
 
     const user = UserRepository.update(userId, updateData);
@@ -423,7 +436,9 @@ router.put('/:id', rateLimit(10, 60_000), requireAuth, asyncHandler(async (req: 
         success: true,
         result: {
             message: 'User updated successfully',
-            user: userWithoutPassword
+            user: userWithoutPassword,
+            // Own password changed: hand back a fresh token so this session stays open
+            ...(passwordChanged && isSelf ? { token: authService.issueToken(user) } : {})
         }
     });
 }), autoLog('user.update', 'user', (req) => req.params.id));

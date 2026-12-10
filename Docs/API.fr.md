@@ -4,6 +4,8 @@ Cette page liste toutes les routes HTTP du serveur LogviewR, regroupées par poi
 
 🇬🇧 [English version](API.md)
 
+> **Changements de la 0.17.9.** L'inscription ne crée que le premier admin, puis répond 403. Chaque requête authentifiée relit le compte (rôle lu en base ; un compte désactivé, supprimé ou dont le mot de passe a changé perd ses jetons) ; `PUT /api/users/:id` renvoie un nouveau `token` après un changement de son propre mot de passe. Les lectures brutes du plugin Fail2ban (`filters/:name`, `actions/:name`, `config`, `config/parsed`, `db-export`, sauvegardes, `backup/full`) sont réservées aux admins. `GET /api/plugins[/:id]` masque les réglages secrets aux non-admins. `/ws/logs` est réservé aux admins. `GET /files/:fileId/logs` et `/files/:id/stats` appliquent le contrôle des répertoires de logs. `/api/users/check` ne renvoie plus `userCount`.
+
 > **Changements de la 0.17.8.** `GET /api/system/server`, `/network` et `/server/docker` demandent désormais une authentification ; `GET /api/system/environment` aussi (30/min). `GET /api/metrics/prometheus` répond 404 tant que l'export est désactivé, et exige sinon le jeton de collecte (`Bearer lvr_metrics_...`) ou un JWT de session, 60/min : **les scrapers existants doivent ajouter le jeton** ([EXPORTERS.fr.md](EXPORTERS.fr.md#jeton-de-collecte)). Les lectures par chemin du visualiseur de logs n'acceptent que les fichiers situés sous les répertoires de logs configurés pour le plugin (403 sinon). Désormais réservés aux admins : les écritures du visualiseur sur les sources, les entrées de fichiers et les regex personnalisées, `POST /api/updates/config`, et toutes les routes autres que GET du plugin Fail2ban. `POST /api/system/security` vérifie ses bornes (400). L'IP du client est lue dans `X-Forwarded-For` de droite à gauche, à travers les seuls proxys de confiance ([SECURITY.fr.md](SECURITY.fr.md#ip-du-client-et-trusted_proxy_ips)).
 
 ## Bases
@@ -101,7 +103,7 @@ Limite de débit : limiteur en mémoire par IP et par route, valeurs dans le tab
 | Méthode | Chemin | Accès | Limite | Rôle |
 |---|---|---|---|---|
 | GET | `/check` | aucun | 20 | Indique si un premier utilisateur existe (écran d'installation) |
-| POST | `/register` | aucun | 5 | Créer un compte (le premier utilisateur devient admin) |
+| POST | `/register` | aucun | 5 | Créer le premier compte (admin) ; 403 `REGISTRATION_CLOSED` dès qu'un compte existe (v0.17.9) |
 | POST | `/login` | aucun | 10 | Connexion, renvoie `{ token, user }` |
 | POST | `/logout` | auth | | Déconnexion (entrée d'audit) |
 | GET | `/me` | auth | 30 | Utilisateur courant |

@@ -141,6 +141,15 @@ function sanitizeInputPath(p: unknown): string {
     return p;
 }
 
+// Settings keys holding a credential (npmMysqlPass, password, apiKey, token...).
+// Admins need them in the plugin editor; other roles never receive them.
+const SECRET_SETTING_RE = /(pass(word)?|secret|token|api_?key)$/i;
+function settingsForRole(settings: Record<string, unknown> | undefined, req: AuthenticatedRequest): Record<string, unknown> {
+    if (!settings) return {};
+    if (req.user?.role === 'admin') return settings;
+    return Object.fromEntries(Object.entries(settings).filter(([key]) => !SECRET_SETTING_RE.test(key)));
+}
+
 // GET /api/plugins - Get all plugins with their status
 // Optimized: Lightweight connection status check without heavy API calls
 router.get('/', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
@@ -163,7 +172,7 @@ router.get('/', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res)
             enabled: isEnabled,
             configured,
             connectionStatus,
-            settings: dbConfig?.settings || {}
+            settings: settingsForRole(dbConfig?.settings, req)
         };
 
         // Validate plugin data structure
@@ -216,7 +225,7 @@ router.get('/:id', requireAuth, asyncHandler(async (req: AuthenticatedRequest, r
             enabled: isEnabled,
             configured: plugin.isConfigured ? plugin.isConfigured() : dbConfig !== null,
             connectionStatus,
-            settings: dbConfig?.settings || {}
+            settings: settingsForRole(dbConfig?.settings, req)
         }
     });
 }), autoLog('plugin.get', 'plugin', (req) => req.params.id));

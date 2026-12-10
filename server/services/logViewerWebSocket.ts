@@ -13,11 +13,13 @@ import { logParserService } from './logParserService.js';
 import { logReaderService } from './logReaderService.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { authService } from './authService.js';
+import { recheckSocketSession } from '../utils/wsSession.js';
 import { pluginManager } from './pluginManager.js';
 import { allowedLogRoots, isLogSourcePlugin, isPathUnderRoots, LogPathDeniedError } from './logPathGuard.js';
 
 type ClientWebSocket = WsType & { 
     isAlive?: boolean;
+    sessionToken?: string;
     subscriptions?: Map<string, {
         filePath: string;
         pluginId: string;
@@ -81,7 +83,8 @@ class LogViewerWebSocketService {
                 return;
             }
             try {
-                await authService.verifyToken(token);
+                await authService.authenticateSession(token);
+                ws.sessionToken = token;
             } catch {
                 ws.close(4401, 'Invalid or expired token');
                 return;
@@ -144,6 +147,7 @@ class LogViewerWebSocketService {
                 }
                 client.isAlive = false;
                 client.ping();
+                recheckSocketSession(client, false);
             });
         }, 30000);
 

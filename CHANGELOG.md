@@ -5,6 +5,33 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.9] - 2026-12-10
+
+### For users
+
+- **Security audit fixes** (API, login, MCP; the Fail2ban plugin stays):
+  - **Registration closes after the first admin.** Before, anyone who could reach the login page could create a `user` account and read logs, server info and fail2ban data. Now only an admin adds accounts (Settings > Security > Users).
+  - **Sessions follow the account.** A demoted admin loses admin rights at once; a disabled or deleted account, or a password change, logs out every other session of that account (yours gets a fresh token and stays open). Live log streams re-check this every 30 seconds.
+  - Raw Fail2ban files (filters, actions, `fail2ban.conf`/`jail.local`, exports, backups) are admin only: they can hold API keys.
+  - Plugin credentials (such as the NPM MySQL password) are no longer sent to non-admin accounts.
+  - The live application log stream (`/ws/logs`) is admin only, like the Logs page.
+  - Two log viewer routes that read a stored file entry now apply the log directory check added in v0.17.8.
+  - Favicons: a domain resolving to the LogviewR host itself, a link-local address (cloud metadata) or multicast is refused, checked at connect time. LAN sites keep working.
+  - MCP: an IPv4 address written in IPv6 hex form (`::ffff:c0a8:101`) no longer slips past the never-ban ranges.
+  - Profile: username, email and avatar are validated like at account creation.
+
+### For developers
+
+- `authService.authenticateSession()` (token + DB account: exists, enabled, same password; role from the DB) used by `requireAuth`, `optionalAuth` and both WebSockets; `issueToken()` embeds `pwv`, a SHA-256 fingerprint of the password hash. Tokens issued before 0.17.9 carry no `pwv`: **everyone logs in again once after the update.**
+- `server/utils/wsSession.ts`: `recheckSocketSession()` on every WebSocket ping.
+- `UserRepository.count()` / `createFirst()` (atomic `INSERT ... WHERE NOT EXISTS`), `authService.registerFirstAdmin()`; `/api/users/check` returns `hasUsers` only.
+- `PUT /api/users/:id` returns `token` after an own password change; `userAuthStore.setToken()`; Profile and Settings pages store it.
+- `plugins.ts`: `settingsForRole()` strips keys matching `/(pass(word)?|secret|token|api_?key)$/i` for non-admins.
+- `faviconService`: `isBlockedAddress()` and a guarded `lookup` on every request.
+- `ipAllowlist.normalize()` unwraps hex IPv4-mapped IPv6.
+- `config.ts` import path check requires the directory separator.
+- Tests: `authSession.test.ts`, `ipAllowlist.test.ts`, `isBlockedAddress` cases (162 tests).
+
 ## [0.17.8] - 2026-12-10
 
 ### For users
