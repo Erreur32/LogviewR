@@ -1,0 +1,57 @@
+#!/bin/sh
+# logviewr-net: the only program the node user may run as root (see /etc/sudoers.d/logviewr-nettools).
+# It lets through the firewall commands LogviewR uses and refuses the options that would turn them
+# into a root shell or a root file read/write:
+#   iptables --modprobe=<prog> / -M <prog> runs any program as root;
+#   ipset -file <path> reads or writes any file as root;
+#   nft -f <path> reads any file as root.
+# Usage: sudo -n /usr/local/sbin/logviewr-net <iptables|ipset|iptables-save|iptables-restore|nft> [args...]
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+BIN_DIR=/usr/sbin
+
+deny() {
+    echo "logviewr-net: refused: $*" >&2
+    exit 126
+}
+
+[ $# -ge 1 ] || deny "no command"
+cmd=$1
+shift
+
+case "$cmd" in
+    iptables-save|iptables-restore)
+        # No arguments at all: both accept -M/--modprobe; restore reads its rules from stdin
+        [ $# -eq 0 ] || deny "$cmd takes no arguments"
+        ;;
+    nft)
+        [ "$*" = "list ruleset" ] || deny "nft: only 'list ruleset'"
+        ;;
+    iptables)
+        for a in "$@"; do
+            case "$a" in
+                # --modprobe and every abbreviation getopt accepts (--mo, --mod, --modp...)
+                -M*|--mo|--mo=*|--mod|--mod=*|--modp*) deny "iptables option $a" ;;
+            esac
+        done
+        ;;
+    ipset)
+        [ $# -ge 1 ] || deny "ipset: no subcommand"
+        case "$1" in
+            list|add|del|test|create|destroy|swap|flush) ;;
+            save|restore) [ $# -eq 1 ] || deny "ipset $1 takes no arguments (stdin/stdout only)" ;;
+            *) deny "ipset subcommand $1" ;;
+        esac
+        for a in "$@"; do
+            case "$a" in
+                -t|-exist) ;;
+                -*) deny "ipset option $a" ;;
+            esac
+        done
+        ;;
+    *)
+        deny "command $cmd"
+        ;;
+esac
+
+exec "$BIN_DIR/$cmd" "$@"

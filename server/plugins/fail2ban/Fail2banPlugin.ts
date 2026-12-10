@@ -19,6 +19,7 @@ import { Fail2banSqliteReader } from './Fail2banSqliteReader.js';
 import { Fail2banClientExec } from './Fail2banClientExec.js';
 import { IptablesService } from './IptablesService.js';
 import { BlocklistService } from './BlocklistService.js';
+import { priv } from './privExec.js';
 import { parseJailIniFile, parseJailConfigs } from './jailConfigParser.js';
 import { auditFirewallCoherence } from './FirewallAuditService.js';
 import { Fail2banSyncService } from '../../services/fail2banSyncService.js';
@@ -3288,10 +3289,7 @@ export class Fail2banPlugin extends BasePlugin {
             const { setName } = req.params;
             const safeSet = setName.replaceAll(/[^a-zA-Z0-9_.-]/g, '');
             if (!safeSet) return res.json({ success: true, result: { ok: false, error: 'Nom d\'ipset invalide' } });
-            const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-            const [cmd, args] = isRoot
-                ? ['ipset', ['destroy', safeSet]]
-                : ['sudo', ['-n', 'ipset', 'destroy', safeSet]];
+            const [cmd, args] = priv('ipset', ['destroy', safeSet]);
             try {
                 await execFileAsync(cmd, args, { timeout: 10_000 });
                 logger.info('Fail2banPlugin', `ipset destroyed manually: ${safeSet}`);
@@ -3369,16 +3367,12 @@ export class Fail2banPlugin extends BasePlugin {
             if (!/^[\d.]+$/.test(ip)) return res.json({ success: true, result: { ok: false, error: 'IP invalide', results: [] } });
 
             const lists = this.blocklistService?.getStatus() ?? [];
-            const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 
             const checks = await Promise.all(
                 lists.map(async list => {
                     if (list.count === 0) return { id: list.id, name: list.name, direction: list.direction, present: false };
                     try {
-                        const cmd = isRoot ? 'ipset' : 'sudo';
-                        const args = isRoot
-                            ? ['test', list.id, ip]
-                            : ['-n', 'ipset', 'test', list.id, ip];
+                        const [cmd, args] = priv('ipset', ['test', list.id, ip]);
                         await execFileAsync(cmd, args, { timeout: 5_000 });
                         return { id: list.id, name: list.name, direction: list.direction, present: true };
                     } catch {

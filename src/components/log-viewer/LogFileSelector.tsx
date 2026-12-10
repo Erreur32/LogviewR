@@ -101,6 +101,17 @@ function isSubdomainFile(filePath: string, pluginId?: string): boolean {
     return false;
 }
 
+/**
+ * Domain in an Apache log file name: access.rss.example.fr.log, error.example.fr.log.1,
+ * bzb.lan_access.log. Null when the name carries no domain (access.log, other_vhosts_access.log).
+ */
+function apacheVhost(filename: string): string | null {
+    const base = filename.toLowerCase().replace(/\.gz$/, '').replace(/\.\d+$/, '');
+    const m = /^(?:access|error)\.(.+)\.log$/.exec(base) ?? /^(.+?)[._-](?:access|error)\.log$/.exec(base);
+    const host = m?.[1];
+    return host?.includes('.') ? host : null;
+}
+
 export function LogFileSelector({ 
     files, 
     selectedFilePath, 
@@ -120,25 +131,54 @@ export function LogFileSelector({
     const [showUnreadable, setShowUnreadable] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
 
-    // NPM: map proxy-host id → domain (fetched from DB via backend)
+    // NPM proxy hosts (fetched from NPM's DB via backend): id → primary domain (badge) and
+    // id → every domain of the host. Used by the NPM file list, and by Apache to show which
+    // NPM host serves the same site.
     const [npmDomainMap, setNpmDomainMap] = useState<Record<string, string>>({});
+    const [npmDomainNames, setNpmDomainNames] = useState<Record<string, string[]>>({});
     useEffect(() => {
-        if (pluginId !== 'npm') return;
+        if (pluginId !== 'npm' && pluginId !== 'apache') return;
         let cancelled = false;
-        api.get<{ map: Record<string, string>; source: string }>('/api/plugins/npm/domain-map')
+        api.get<{ map: Record<string, string>; names?: Record<string, string[]>; source: string }>('/api/plugins/npm/domain-map')
             .then(res => {
-                if (cancelled) return;
-                if (res.success && res.result?.map) setNpmDomainMap(res.result.map);
+                if (cancelled || !res.success || !res.result?.map) return;
+                setNpmDomainMap(res.result.map);
+                setNpmDomainNames(res.result.names ?? {});
             })
             .catch(() => { /* non-critical — fall back to no domain badge */ });
         return () => { cancelled = true; };
     }, [pluginId]);
+
+    // Any domain → every domain of the NPM host that serves it
+    const npmAliases = useMemo(() => {
+        const index = new Map<string, string[]>();
+        for (const list of Object.values(npmDomainNames)) {
+            for (const name of list) index.set(name, list);
+        }
+        return index;
+    }, [npmDomainNames]);
 
     // Extract domain for a proxy-host-N_(access|error).log filename, or null
     const getNpmDomain = (filename: string): string | null => {
         const m = /^proxy-host-([^_]+)_/.exec(filename);
         if (!m) return null;
         return npmDomainMap[m[1]] ?? null;
+    };
+
+    // Every domain a file is about: all names of its NPM host, or the Apache vhost in the file
+    // name plus the other names of the NPM host serving that vhost
+    const fileDomains = (filename: string): string[] => {
+        if (pluginId === 'npm') {
+            const m = /^proxy-host-([^_]+)_/.exec(filename);
+            if (!m) return [];
+            const primary = npmDomainMap[m[1]];
+            return npmDomainNames[m[1]] ?? (primary ? [primary] : []);
+        }
+        if (pluginId === 'apache') {
+            const vhost = apacheVhost(filename);
+            return vhost ? (npmAliases.get(vhost) ?? [vhost]) : [];
+        }
+        return [];
     };
     
     // Get configured files for host-system plugin
@@ -173,11 +213,11 @@ export function LogFileSelector({
         let result = files;
         const q = (fileSearchQuery || '').trim().toLowerCase();
         if (q) {
-            // NPM files are named proxy-host-<id>_*.log: also match the domain shown in the badge
+            // NPM files are named proxy-host-<id>_*.log: also match every domain of the host;
+            // Apache files also match the other names of the NPM host serving the same vhost
             result = result.filter(f => {
                 if (f.path.toLowerCase().includes(q)) return true;
-                const domain = pluginId === 'npm' ? getNpmDomain(f.path.split('/').pop() ?? '') : null;
-                return domain?.toLowerCase().includes(q) ?? false;
+                return fileDomains(f.path.split('/').pop() ?? '').some(d => d.includes(q));
             });
         }
         if (showOnlyNonGzWithData) {
@@ -189,7 +229,7 @@ export function LogFileSelector({
             });
         }
         return result;
-    }, [files, fileSearchQuery, showOnlyNonGzWithData, pluginId, npmDomainMap]);
+    }, [files, fileSearchQuery, showOnlyNonGzWithData, pluginId, npmDomainMap, npmDomainNames, npmAliases]);
 
     // Separate readable and unreadable files, and filter out compressed files unless readCompressed is enabled
     const filteredFiles = useMemo(() => {
@@ -674,6 +714,20 @@ export function LogFileSelector({
                                                                                 <span className="flex items-center gap-1 text-xs text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 rounded px-1.5 py-0.5">
                                                                                     <DomainInitial domain={dom} size={12} />
                                                                                     <span className="font-mono">{dom}</span>
+                                                                                </span>
+                                                                            ) : null;
+                                                                        })()}
+                                                                        {pluginId === 'apache' && (() => {
+                                                                            const vhost = apacheVhost(group.baseName);
+                                                                            const others = vhost ? (npmAliases.get(vhost) ?? []).filter(d => d !== vhost) : [];
+                                                                            return others.length ? (
+                                                                                <span
+                                                                                    className="flex items-center gap-1 text-xs text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 rounded px-1.5 py-0.5"
+                                                                                    title={`NPM : ${others.join(', ')}`}
+                                                                                >
+                                                                                    <DomainInitial domain={others[0]} size={12} />
+                                                                                    <span className="font-mono">{others[0]}</span>
+                                                                                    {others.length > 1 && <span className="text-cyan-400/70">+{others.length - 1}</span>}
                                                                                 </span>
                                                                             ) : null;
                                                                         })()}

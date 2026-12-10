@@ -46,6 +46,13 @@ Boutons de l'en-tête, de gauche à droite, une fois un fichier ouvert :
 | Icône actualiser (**Recharger les logs du fichier affiché**) | Relire le fichier |
 | Bascule de mode (**Passer en mode brut (texte brut)** / **Passer en mode parsé (colonnes structurées)**) | Texte brut ou colonnes analysées |
 
+Le champ de recherche du sélecteur de fichiers cherche dans le chemin du fichier et, depuis la v0.17.10, dans les domaines qui s'y rattachent :
+
+- **NPM :** les fichiers `proxy-host-<id>_*.log` répondent à tous les domaines de ce proxy host (pas seulement le premier, affiché dans le badge) : taper `rss` trouve l'hôte qui sert `rss.exemple.fr` même si c'est un nom secondaire.
+- **Apache :** le vhost du nom de fichier (`access.rss.exemple.fr.log`, `bzb.lan_access.log`) répond comme avant ; si un proxy host NPM sert aussi ce vhost, ses autres domaines s'affichent dans un badge cyan à côté du fichier et répondent aussi.
+
+Les deux lisent la liste des proxy hosts dans la base de NPM (`GET /api/plugins/npm/domain-map`) ; sans plugin NPM configuré, seul le chemin du fichier est cherché.
+
 ### Filtres
 
 La barre de filtres au-dessus du tableau agit sur les lignes déjà chargées. Ses libellés n'existent qu'en français dans cette version :

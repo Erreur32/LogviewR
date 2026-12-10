@@ -189,6 +189,16 @@ Changements de la v0.17.8 (liste complète par route dans [API.fr.md](API.fr.md)
 
 Le jeton de collecte Prometheus et le mot de passe InfluxDB ne sont pas écrits dans le journal des actions.
 
+## Durcissement de l'image Docker
+
+Depuis la v0.17.10 :
+
+- **Une seule règle sudo.** L'utilisateur `node` ne peut lancer en root que `/usr/local/sbin/logviewr-net` (`/etc/sudoers.d/logviewr-nettools`). Ce script, propriété de root, laisse passer les commandes pare-feu utilisées par LogviewR (`iptables`, `ipset` list/add/del/test/create/destroy/swap/flush/save/restore, `iptables-save`, `iptables-restore`, `nft list ruleset`) et refuse les options qui donneraient un accès root : `iptables --modprobe` / `-M` (lance n'importe quel programme), `ipset -file` (lit ou écrit n'importe quel fichier), `nft -f`, et tout argument à `iptables-save`, `iptables-restore`, `ipset save`/`restore` (les règles passent par l'entrée standard). Avant, la règle autorisait ces cinq binaires avec n'importe quel argument.
+- **Code en lecture seule.** `/app` (code serveur, `node_modules`, interface compilée) appartient à root ; seuls `/app/data` et `/app/config` sont modifiables par `node` : un processus compromis ne peut pas réécrire l'application.
+- **Données privées.** `/app/data` est remis à `750` pour les dossiers et `640` pour les fichiers à chaque démarrage, et l'application tourne avec `umask 027` : la base (empreintes de mots de passe, secret JWT, identifiants des plugins) n'est plus lisible par les autres utilisateurs du conteneur.
+
+`no-new-privileges` reste désactivé : il bloquerait sudo, et avec lui les onglets pare-feu.
+
 ## Liste de durcissement
 
 - [ ] Définir votre propre `JWT_SECRET` dans `.env` (`openssl rand -base64 32`) ; l'avertissement **Secret JWT par défaut détecté** doit disparaître.
