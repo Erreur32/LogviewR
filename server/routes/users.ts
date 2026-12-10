@@ -14,6 +14,7 @@ import { autoLog } from '../middleware/loggingMiddleware.js';
 import { bruteForceProtection } from '../services/bruteForceProtection.js';
 import { securityNotificationService } from '../services/securityNotificationService.js';
 import { getClientIp } from '../utils/getClientIp.js';
+import { resolveClientIp } from '../utils/clientIp.js';
 import { metricsCollector } from '../services/metricsCollector.js';
 
 const router = Router();
@@ -23,7 +24,8 @@ const router = Router();
 const _rlMap = new Map<string, { count: number; resetAt: number }>();
 function rateLimit(maxReq: number, windowMs: number) {
     return (req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => {
-        const ip = (req.ip ?? req.socket.remoteAddress ?? 'unknown').replace(/^::ffff:/, '');
+        // req.ip follows X-Forwarded-For from anyone (trust proxy: true): use the spoof-resistant resolver
+        const ip = resolveClientIp(req);
         const now = Date.now();
         const key = `${req.path}:${ip}`;
         let entry = _rlMap.get(key);

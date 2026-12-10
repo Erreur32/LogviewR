@@ -3,7 +3,9 @@
  * This file should match package.json version
  */
 
-export const APP_VERSION = '0.17.7';
+import { api } from '../api/client';
+
+export const APP_VERSION = '0.17.8';
 export const APP_NAME = 'LogviewR';
 
 /**
@@ -20,16 +22,14 @@ let environmentInfo: {
  */
 export const fetchEnvironmentInfo = async (): Promise<void> => {
   try {
-    const response = await fetch('/api/system/environment');
-    if (response.ok) {
-      const data = await response.json();
-      if (data.success && data.result) {
-        environmentInfo = {
-          environment: data.result.environment,
-          versionLabel: data.result.versionLabel,
-          containerName: data.result.containerName
-        };
-      }
+    // Authenticated route: the API client adds the session token
+    const data = await api.get<{ environment: string; versionLabel: string; containerName: string }>('/api/system/environment');
+    if (data.success && data.result) {
+      environmentInfo = {
+        environment: data.result.environment,
+        versionLabel: data.result.versionLabel,
+        containerName: data.result.containerName
+      };
     }
   } catch (error) {
     // Silently fail - use default version

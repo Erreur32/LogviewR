@@ -5,7 +5,7 @@
  * Collects data from system stats and plugin stats
  */
 
-import { config } from '../config.js';
+import { collectNetworkInfo, collectSystemInfo } from '../routes/systemServer.js';
 import { pluginManager } from './pluginManager.js';
 import type { PluginStats } from '../plugins/base/PluginInterface.js';
 import { metricsCollector } from './metricsCollector.js';
@@ -18,6 +18,8 @@ export interface MetricsConfig {
         enabled: boolean;
         port?: number;
         path?: string;
+        /** Bearer token for scrapers (generated on save when the export is on). */
+        token?: string;
     };
     influxdb: {
         enabled: boolean;
@@ -80,9 +82,9 @@ export async function generatePrometheusMetrics(): Promise<string> {
     
     // System metrics
     try {
-        const systemResponse = await fetch(`http://localhost:${config.port}/api/system/server`);
-        if (systemResponse.ok) {
-            const systemData = await systemResponse.json();
+        // Direct call: the HTTP route now requires auth, and a loopback request cannot prove it is internal
+        const systemData = { success: true, result: await collectSystemInfo() };
+        if (systemData.result) {
             if (systemData.success && systemData.result) {
                 const sys = systemData.result;
                 
@@ -162,11 +164,10 @@ export async function generatePrometheusMetrics(): Promise<string> {
     
     // Network stats
     try {
-        const networkResponse = await fetch(`http://localhost:${config.port}/api/system/network`);
-        if (networkResponse.ok) {
-            const networkData = await networkResponse.json();
+        const networkData = { success: true, result: await collectNetworkInfo() };
+        if (networkData.result) {
             if (networkData.success && networkData.result) {
-                const net = networkData.result.current ?? {};
+                const net = networkData.result.current;
                 
                 const netDownload = toPrometheusNumber(net.download);
                 const netUpload = toPrometheusNumber(net.upload);
@@ -513,9 +514,9 @@ export async function generateInfluxDBMetrics(): Promise<string> {
     
     // System metrics
     try {
-        const systemResponse = await fetch(`http://localhost:${config.port}/api/system/server`);
-        if (systemResponse.ok) {
-            const systemData = await systemResponse.json();
+        // Direct call: the HTTP route now requires auth, and a loopback request cannot prove it is internal
+        const systemData = { success: true, result: await collectSystemInfo() };
+        if (systemData.result) {
             if (systemData.success && systemData.result) {
                 const sys = systemData.result;
                 
@@ -571,11 +572,10 @@ export async function generateInfluxDBMetrics(): Promise<string> {
     
     // Network stats
     try {
-        const networkResponse = await fetch(`http://localhost:${config.port}/api/system/network`);
-        if (networkResponse.ok) {
-            const networkData = await networkResponse.json();
+        const networkData = { success: true, result: await collectNetworkInfo() };
+        if (networkData.result) {
             if (networkData.success && networkData.result) {
-                const net = networkData.result.current ?? {};
+                const net = networkData.result.current;
                 const netDownload = toPrometheusNumber(net.download);
                 const netUpload = toPrometheusNumber(net.upload);
                 lines.push(`logviewr,type=network download=${Math.round(netDownload)}i,upload=${Math.round(netUpload)}i ${timestamp}`);

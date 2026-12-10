@@ -5,6 +5,7 @@
  * Independent of the fail2ban plugin — works for any IP address.
  */
 
+import { resolveClientIp } from '../utils/clientIp.js';
 import { Router } from 'express';
 import expressRateLimit from 'express-rate-limit';
 import { requireAuth } from '../middleware/authMiddleware.js';
@@ -14,6 +15,7 @@ import { lookupIp } from '../services/ipLookupService.js';
 const router = Router();
 
 const ipLookupRateLimit = expressRateLimit({
+    keyGenerator: (req) => resolveClientIp(req),
     windowMs: 60_000,
     max: 30,
     standardHeaders: true,

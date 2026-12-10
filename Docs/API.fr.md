@@ -4,6 +4,8 @@ Cette page liste toutes les routes HTTP du serveur LogviewR, regroupées par poi
 
 🇬🇧 [English version](API.md)
 
+> **Changements de la 0.17.8.** `GET /api/system/server`, `/network` et `/server/docker` demandent désormais une authentification ; `GET /api/system/environment` aussi (30/min). `GET /api/metrics/prometheus` répond 404 tant que l'export est désactivé, et exige sinon le jeton de collecte (`Bearer lvr_metrics_...`) ou un JWT de session, 60/min : **les scrapers existants doivent ajouter le jeton** ([EXPORTERS.fr.md](EXPORTERS.fr.md#jeton-de-collecte)). Les lectures par chemin du visualiseur de logs n'acceptent que les fichiers situés sous les répertoires de logs configurés pour le plugin (403 sinon). Désormais réservés aux admins : les écritures du visualiseur sur les sources, les entrées de fichiers et les regex personnalisées, `POST /api/updates/config`, et toutes les routes autres que GET du plugin Fail2ban. `POST /api/system/security` vérifie ses bornes (400). L'IP du client est lue dans `X-Forwarded-For` de droite à gauche, à travers les seuls proxys de confiance ([SECURITY.fr.md](SECURITY.fr.md#ip-du-client-et-trusted_proxy_ips)).
+
 ## Bases
 
 ### URL de base
@@ -25,7 +27,7 @@ curl -s -X POST http://localhost:3005/api/users/login \
 curl -s http://localhost:3005/api/users/me -H "Authorization: Bearer eyJ..."
 ```
 
-- `POST /api/users/login` prend un corps JSON `{ "username", "password" }` (les deux sont obligatoires). Limite : 10 requêtes par minute et par IP ; des échecs répétés verrouillent le compte un moment (HTTP 429, code `ACCOUNT_LOCKED`).
+- `POST /api/users/login` prend un corps JSON `{ "username", "password" }` (les deux sont obligatoires). Limite : 10 requêtes par minute et par IP ; des échecs répétés verrouillent le compte un moment (HTTP 429, code `ACCOUNT_LOCKED`). L'IP du client est celle du pair TCP, ou celle lue dans `X-Forwarded-For` de droite à gauche quand ce pair est un proxy de confiance (boucle locale ou `TRUSTED_PROXY_IPS`).
 - Niveaux d'accès utilisés ci-dessous : **aucun** (public), **auth** (`requireAuth` : tout jeton valide), **admin** (`requireAuth` + `requireAdmin` : jeton d'un utilisateur admin).
 - Jeton absent ou invalide : HTTP 401 ; jeton non admin sur une route admin : HTTP 403.
 - Un WebSocket ne peut pas envoyer d'en-tête : passer le même JWT en `?token=<jwt>` (voir [WebSocket](#websocket)).
@@ -63,21 +65,21 @@ Environ 259 routes HTTP plus 2 chemins WebSocket, dont 107 appartiennent au plug
 | `/api/health` | 1 | aucun | aucune | `server/index.ts` |
 | `/api/users` | 10 | variable | par route (en mémoire) | `server/routes/users.ts` |
 | `/api/plugins` | 9 | auth / admin | 30/min sur `npm/*` | `server/routes/plugins.ts` |
-| `/api/plugins/fail2ban` | 107 | auth | 300/min (toutes routes) | `server/plugins/fail2ban/Fail2banPlugin.ts` (obsolète) |
+| `/api/plugins/fail2ban` | 107 | auth (GET) / admin (écritures) | 300/min (toutes routes) | `server/plugins/fail2ban/Fail2banPlugin.ts` (obsolète) |
 | `/api/banviewr` | 8 | auth / admin | 240/min | `server/routes/banviewr.ts` |
-| `/api/log-viewer` | 41 | auth | 150/min | `server/routes/log-viewer.ts` |
+| `/api/log-viewer` | 41 | auth / admin | 150/min | `server/routes/log-viewer.ts` |
 | `/api/logs` | 4 | admin | 30/min | `server/routes/logs.ts` |
 | `/api/config` | 4 | admin | aucune | `server/routes/config.ts` |
-| `/api/metrics` | 10 | variable | aucune | `server/routes/metrics.ts` |
+| `/api/metrics` | 10 | variable | 60/min sur `prometheus` | `server/routes/metrics.ts` |
 | `/api/docs` | 2 | admin | aucune | `server/routes/api-docs.ts` |
 | `/api/database` | 6 | auth / admin | aucune | `server/routes/database.ts` |
 | `/api/info` | 1 | auth | aucune | `server/routes/info.ts` |
-| `/api/system` | 9 | variable | 10/min sur `security-status` | `server/routes/system.ts`, `systemServer.ts` |
+| `/api/system` | 9 | auth / admin | 10/min sur `security-status`, 30/min sur `environment` | `server/routes/system.ts`, `systemServer.ts` |
 | `/api/settings` | 6 | auth / admin | aucune | `server/routes/settings.ts` |
 | `/api/mcp` | 15 | admin | 30/min | `server/routes/mcp.ts` |
 | `/mcp` | 3 | jeton MCP | 60/min | `server/mcp/httpTransport.ts` |
 | `/api/notifications` | 8 | auth / admin | aucune | `server/routes/notifications.ts` |
-| `/api/updates` | 3 | auth | aucune | `server/routes/updates.ts` |
+| `/api/updates` | 3 | auth / admin | aucune | `server/routes/updates.ts` |
 | `/api/debug` | 4 | admin | aucune | `server/routes/debug.ts` |
 | `/api/security` | 6 | admin | aucune | `server/routes/security.ts` |
 | `/api/ip` | 1 | auth | 30/min | `server/routes/ipLookup.ts` |
@@ -131,7 +133,7 @@ Chaque plugin peut aussi monter son propre routeur sous `/api/plugins/<id>`. Seu
 
 > **Obsolète.** Le plugin Fail2ban intégré est remplacé par l'[intégration BanviewR](BANVIEWR.fr.md) et sera **supprimé en v0.18.0**. Ne pas construire de nouveau client sur ces routes : utiliser `/api/banviewr`.
 
-Accès : `requireAuth` sur chaque route (pas de contrôle admin). Limite de débit : 300/min par IP sur l'ensemble des routes (en mémoire), plus 30/min sur les routes d'audit et 10/min sur certaines routes d'écriture (`express-rate-limit`). 107 routes, par domaine :
+Accès : `requireAuth` sur chaque route ; depuis la 0.17.8, toute route autre que GET (ban/unban, jails, filtres, actions, config, ipset, iptables, listes de blocage, sauvegardes, restaurations, `db-import`) exige en plus **admin**. `db-import` ne garde que les vraies colonnes de chaque table (`PRAGMA table_info`) et les met entre guillemets. Limite de débit : 300/min par IP sur l'ensemble des routes (en mémoire), plus 30/min sur les routes d'audit et 10/min sur certaines routes d'écriture (`express-rate-limit`). 107 routes, par domaine :
 
 | Domaine | Routes | Contenu |
 |---|---|---|
@@ -167,51 +169,51 @@ Accès : `requireAuth` sur tout le routeur, `requireAdmin` là où c'est indiqu�
 
 ## Visualiseur de logs : `/api/log-viewer`
 
-Accès : `requireAuth` sur tout le routeur (pas de contrôle admin, écritures comprises). Limite de débit : 150/min (appliquée avant l'authentification). 41 routes.
+Accès : `requireAuth` sur tout le routeur, `requireAdmin` là où c'est indiqué. Limite de débit : 150/min (appliquée avant l'authentification). 41 routes. Les lectures par chemin (marquées *contrôlé*) n'acceptent que les fichiers situés sous les répertoires de logs configurés pour le plugin, sinon HTTP 403 « This file is outside the log directories configured for this plugin » (voir [LOG_VIEWER.fr.md](LOG_VIEWER.fr.md#quels-fichiers-peuvent-être-lus)). Un `basePath` envoyé à `files`, `scan`, `files-direct` ou `detected-files` n'est pris en compte que pour un admin.
 
-| Méthode | Chemin | Rôle |
-|---|---|---|
-| GET | `/sources` | Liste des sources de logs |
-| POST | `/sources` | Créer une source |
-| GET | `/sources/:id` | Une source |
-| PUT | `/sources/:id` | Modifier une source |
-| DELETE | `/sources/:id` | Supprimer une source |
-| GET | `/sources/:id/stats` | Statistiques d'une source |
-| GET | `/files` | Liste des fichiers de logs enregistrés |
-| PUT | `/files/:id` | Modifier un fichier |
-| DELETE | `/files/:id` | Supprimer un fichier |
-| GET | `/files/:id/stats` | Statistiques d'un fichier |
-| GET | `/files/:fileId/logs` | Lignes analysées d'un fichier enregistré |
-| GET | `/plugins/:pluginId/files` | Fichiers d'un plugin |
-| POST | `/plugins/:pluginId/scan` | Parcourir le dossier de logs d'un plugin |
-| GET | `/plugins/:pluginId/files-direct` | Lister les fichiers sur disque sans la base |
-| GET | `/plugins/:pluginId/detected-files` | Fichiers détectés pour un plugin |
-| POST | `/plugins/:pluginId/read-direct` | Lire et analyser un fichier par son chemin |
-| POST | `/plugins/:pluginId/read-raw` | Lire les lignes brutes d'un fichier par son chemin |
-| GET | `/plugins/:pluginId/stats` | Statistiques des fichiers d'un plugin |
-| POST | `/plugins/:pluginId/detect-format` | Détecter le format de lignes d'exemple |
-| GET | `/plugins/:pluginId/default-regex` | Regex d'analyse par défaut |
-| GET | `/plugins/:pluginId/regex-config` | Regex personnalisée d'un plugin ou d'un fichier |
-| PUT | `/plugins/:pluginId/regex-config` | Enregistrer une regex personnalisée |
-| DELETE | `/plugins/:pluginId/regex-config` | Supprimer une regex personnalisée |
-| GET | `/plugins/:pluginId/custom-regex-count` | Nombre de regex personnalisées |
-| GET | `/custom-regexes` | Toutes les regex personnalisées |
-| POST | `/generate-regex` | Générer une regex à partir d'une ligne d'exemple |
-| POST | `/search-all` | Recherche dans tous les fichiers de logs |
-| GET | `/error-summary` | Résumé des erreurs sur l'ensemble des fichiers |
-| GET | `/error-summary/progress` | Avancement du résumé des erreurs |
-| POST | `/error-summary/invalidate` | Vider le cache du résumé des erreurs |
-| POST | `/error-summary/analyze-file` | Analyser un fichier pour le résumé |
-| GET | `/largest-files` | Plus gros fichiers de logs |
-| GET | `/analytics` | Analyse des logs (voir [LOG_ANALYTICS.md](LOG_ANALYTICS.md)) |
-| GET | `/analytics/progress` | Avancement du calcul des analyses |
-| GET | `/analytics/calendar` | Données du calendrier (carte de chaleur) |
-| GET | `/analytics/rollup` | Agrégats précalculés |
-| GET | `/os-type` | Détection du système de l'hôte |
-| GET | `/rsyslog-files` | Fichiers déclarés dans la configuration rsyslog |
-| GET | `/detect-logging-services` | Détection de journald, rsyslog, syslog-ng |
-| GET | `/log-rotation-info` | Détection de la rotation des logs |
-| GET | `/default-log-files` | Fichiers de logs par défaut du système de l'hôte |
+| Méthode | Chemin | Accès | Rôle |
+|---|---|---|---|
+| GET | `/sources` | auth | Liste des sources de logs |
+| POST | `/sources` | admin | Créer une source |
+| GET | `/sources/:id` | auth | Une source |
+| PUT | `/sources/:id` | admin | Modifier une source |
+| DELETE | `/sources/:id` | admin | Supprimer une source |
+| GET | `/sources/:id/stats` | auth | Statistiques d'une source |
+| GET | `/files` | auth | Liste des fichiers de logs enregistrés |
+| PUT | `/files/:id` | admin | Modifier un fichier |
+| DELETE | `/files/:id` | admin | Supprimer un fichier |
+| GET | `/files/:id/stats` | auth | Statistiques d'un fichier |
+| GET | `/files/:fileId/logs` | auth | Lignes analysées d'un fichier enregistré |
+| GET | `/plugins/:pluginId/files` | auth | Fichiers d'un plugin |
+| POST | `/plugins/:pluginId/scan` | auth | Parcourir le dossier de logs d'un plugin |
+| GET | `/plugins/:pluginId/files-direct` | auth | Lister les fichiers sur disque sans la base |
+| GET | `/plugins/:pluginId/detected-files` | auth | Fichiers détectés pour un plugin |
+| POST | `/plugins/:pluginId/read-direct` | auth | Lire et analyser un fichier par son chemin (contrôlé) |
+| POST | `/plugins/:pluginId/read-raw` | auth | Lire les lignes brutes d'un fichier par son chemin (contrôlé) |
+| GET | `/plugins/:pluginId/stats` | auth | Statistiques des fichiers d'un plugin |
+| POST | `/plugins/:pluginId/detect-format` | auth | Détecter le format de lignes d'exemple (contrôlé) |
+| GET | `/plugins/:pluginId/default-regex` | auth | Regex d'analyse par défaut |
+| GET | `/plugins/:pluginId/regex-config` | auth | Regex personnalisée d'un plugin ou d'un fichier |
+| PUT | `/plugins/:pluginId/regex-config` | admin | Enregistrer une regex personnalisée |
+| DELETE | `/plugins/:pluginId/regex-config` | admin | Supprimer une regex personnalisée |
+| GET | `/plugins/:pluginId/custom-regex-count` | auth | Nombre de regex personnalisées |
+| GET | `/custom-regexes` | auth | Toutes les regex personnalisées |
+| POST | `/generate-regex` | auth | Générer une regex à partir d'une ligne d'exemple |
+| POST | `/search-all` | auth | Recherche dans tous les fichiers de logs |
+| GET | `/error-summary` | auth | Résumé des erreurs sur l'ensemble des fichiers |
+| GET | `/error-summary/progress` | auth | Avancement du résumé des erreurs |
+| POST | `/error-summary/invalidate` | auth | Vider le cache du résumé des erreurs |
+| POST | `/error-summary/analyze-file` | auth | Analyser un fichier pour le résumé (contrôlé) |
+| GET | `/largest-files` | auth | Plus gros fichiers de logs |
+| GET | `/analytics` | auth | Analyse des logs (voir [LOG_ANALYTICS.md](LOG_ANALYTICS.md)) |
+| GET | `/analytics/progress` | auth | Avancement du calcul des analyses |
+| GET | `/analytics/calendar` | auth | Données du calendrier (carte de chaleur) |
+| GET | `/analytics/rollup` | auth | Agrégats précalculés |
+| GET | `/os-type` | auth | Détection du système de l'hôte |
+| GET | `/rsyslog-files` | auth | Fichiers déclarés dans la configuration rsyslog |
+| GET | `/detect-logging-services` | auth | Détection de journald, rsyslog, syslog-ng |
+| GET | `/log-rotation-info` | auth | Détection de la rotation des logs |
+| GET | `/default-log-files` | auth | Fichiers de logs par défaut du système de l'hôte |
 
 ## Journal de l'application : `/api/logs`
 
@@ -237,15 +239,15 @@ Accès : admin. Limite de débit : aucune.
 
 ## Métriques : `/api/metrics`
 
-Limite de débit : aucune.
+Limite de débit : 60/min sur `/prometheus` seulement.
 
 | Méthode | Chemin | Accès | Rôle |
 |---|---|---|---|
-| GET | `/prometheus` | aucun | Export texte Prometheus |
+| GET | `/prometheus` | jeton de collecte ou auth | Export texte Prometheus. 404 tant que l'export est désactivé ; sinon `Authorization: Bearer <scrape token>` (`lvr_metrics_...`, depuis Paramètres > Métriques > Prometheus) ou un JWT de session. Voir [EXPORTERS.fr.md](EXPORTERS.fr.md#jeton-de-collecte) |
 | GET | `/prometheus/audit` | admin | Autotest du point d'accès Prometheus |
 | GET | `/influxdb` | admin | Export au format InfluxDB line protocol |
 | GET | `/config` | admin | Réglages d'export des métriques |
-| POST | `/config` | admin | Enregistrer les réglages d'export |
+| POST | `/config` | admin | Enregistrer les réglages d'export (génère le jeton de collecte si Prometheus est activé et le jeton vide) |
 | GET | `/mqtt/config` | admin | Réglages MQTT |
 | POST | `/mqtt/config` | admin | Enregistrer les réglages MQTT |
 | POST | `/mqtt/test` | admin | Tester la connexion au broker MQTT |
@@ -265,8 +267,8 @@ Limite de débit : aucune.
 
 | Méthode | Chemin | Accès | Rôle |
 |---|---|---|---|
-| GET | `/stats` | auth | Taille de la base et statistiques des tables (tableau de bord) |
-| GET | `/config` | admin | Réglages SQLite (WAL, cache, rétention) |
+| GET | `/stats` | auth | Taille et nombre de pages SQLite, taille du cache, mode synchronous, mode du journal, taille de la base |
+| GET | `/config` | admin | Réglages de performance SQLite (mode du journal, synchronous, taille du cache, taille de page, busy timeout, temp store, réglage Docker) |
 | POST | `/config` | admin | Enregistrer les réglages SQLite |
 | POST | `/apply-config` | admin | Appliquer les réglages tout de suite |
 | GET | `/health` | admin | Contrôle d'intégrité et de santé |
@@ -284,17 +286,17 @@ Deux routeurs partagent ce point de montage (`system.ts` puis `systemServer.ts`)
 
 | Méthode | Chemin | Accès | Limite | Rôle |
 |---|---|---|---|---|
-| GET | `/environment` | aucun | | Environnement d'exécution (npm, Docker dev, Docker prod) |
+| GET | `/environment` | auth | 30/min | Environnement d'exécution (npm, Docker dev, Docker prod) |
 | GET | `/security-status` | auth | 10/min | Résumé des contrôles de sécurité |
 | GET | `/security` | auth | | Réglages de sécurité |
-| POST | `/security` | admin | | Enregistrer les réglages de sécurité |
+| POST | `/security` | admin | | Enregistrer les réglages de sécurité (tentatives 3 à 10, blocage 5 à 60 minutes, sinon 400 ; gardés en mémoire seulement) |
 | GET | `/general` | admin | | Réglages généraux |
 | PUT | `/general` | admin | | Enregistrer les réglages généraux |
-| GET | `/server` | aucun | | CPU, mémoire, disques et uptime de l'hôte |
-| GET | `/network` | aucun | | Trafic réseau de l'hôte |
-| GET | `/server/docker` | aucun | | Informations sur les conteneurs Docker |
+| GET | `/server` | auth | | CPU, mémoire, disques et uptime de l'hôte |
+| GET | `/network` | auth | | Trafic réseau de l'hôte |
+| GET | `/server/docker` | auth | | Informations sur les conteneurs Docker |
 
-À noter : les trois routes de `systemServer.ts` n'ont pas de `requireAuth`.
+Depuis la 0.17.8, les trois routes de `systemServer.ts` exigent `requireAuth` ; les exports de métriques et MQTT lisent les mêmes données dans le processus (`collectSystemInfo()`, `collectNetworkInfo()`).
 
 ## Réglages : `/api/settings`
 
@@ -360,7 +362,7 @@ Limite de débit : aucune.
 |---|---|---|---|
 | GET | `/check` | auth | Chercher une nouvelle version |
 | GET | `/config` | auth | Réglages de la vérification des mises à jour |
-| POST | `/config` | auth | Enregistrer ces réglages |
+| POST | `/config` | admin | Enregistrer ces réglages |
 
 ## Débogage : `/api/debug`
 
@@ -409,6 +411,6 @@ Les deux points d'accès lisent le JWT dans l'URL et ferment la connexion avec l
 | Chemin | Rôle |
 |---|---|
 | `/ws/logs?token=<jwt>` | Flux en direct des logs de l'application elle-même |
-| `/ws/log-viewer?token=<jwt>` | Suivi en direct des fichiers de logs ; messages client `subscribe`, `unsubscribe`, `filter` |
+| `/ws/log-viewer?token=<jwt>` | Suivi en direct des fichiers de logs ; messages client `subscribe`, `unsubscribe`, `filter`. `subscribe` n'accepte que les fichiers situés sous les répertoires de logs configurés pour le plugin (sinon un message `error`) |
 
 Derrière un reverse proxy, voir [NGINX_WEBSOCKET_CONFIG.fr.md](NGINX_WEBSOCKET_CONFIG.fr.md).

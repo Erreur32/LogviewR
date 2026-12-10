@@ -4,6 +4,7 @@
  * Handles plugin configuration, enabling/disabling, and stats retrieval
  */
 
+import { resolveClientIp } from '../utils/clientIp.js';
 import { Router } from 'express';
 import expressRateLimit from 'express-rate-limit';
 import * as fs from 'node:fs';
@@ -23,6 +24,7 @@ const router = Router();
 // Shared rate limiter for NPM detection + domain-map routes (read-only filesystem probes).
 // 30 req/min per IP is ample for the admin-panel flows and caps CodeQL "Missing rate limiting".
 const npmRouteRateLimit = expressRateLimit({
+    keyGenerator: (req) => resolveClientIp(req),
     windowMs: 60_000,
     max: 30,
     standardHeaders: true,

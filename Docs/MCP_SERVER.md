@@ -1,3 +1,5 @@
+🇫🇷 [Version française](MCP_SERVER.fr.md)
+
 # LogviewR MCP Server
 
 LogviewR ships its own [Model Context Protocol](https://modelcontextprotocol.io) server, letting an MCP-aware AI client (Claude Code, Claude Desktop, opencode, etc.) inspect fail2ban state, search logs, and, with explicit confirmation, ban/unban IPs or start/stop jails, directly against your LogviewR instance.
@@ -65,7 +67,7 @@ Add an entry to your client's MCP config pointing at this repo, running the `mcp
 ```
 
 - `cwd` must point at the LogviewR repo root (so it reads `data/dashboard.db` and `config/logviewr.conf`).
-- `LOGVIEWR_MCP_ACTOR` is optional — it's the string recorded as `actor` in the audit trail for every write action. Defaults to `unknown-mcp-agent` if unset.
+- `LOGVIEWR_MCP_ACTOR` is optional: it's the string recorded as `actor` in the audit trail for every write action. Defaults to `unknown-mcp-agent` if unset.
 - `LOGVIEWR_MCP_SCOPE` is `read` by default (unset = read-only). Set it to `read_write` only for a client that must ban/unban IPs or start/stop jails, write tools also need **"Autoriser les actions d'écriture"** turned on in Settings → MCP (see [Prompt injection and write actions](#prompt-injection-and-write-actions)).
 - Restart your MCP client after editing its config so it picks up the new server.
 
@@ -153,23 +155,23 @@ A working setup returns the same tool list as the stdio transport. `GET` and `DE
 
 - **TLS is mandatory beyond localhost.** Express itself never terminates TLS, if `/mcp` is reachable from outside the host it is running on, put a reverse proxy (Nginx/Caddy/Traefik) in front of it and only expose the proxy's HTTPS port. Sending a bearer token over plain HTTP across a network is equivalent to sending it in cleartext.
 - **Configure the IP allowlist.** Either from Settings → MCP → Vue d'ensemble, or the `MCP_HTTP_ALLOWED_IPS` environment variable (CSV of IPs/CIDRs, e.g. `MCP_HTTP_ALLOWED_IPS=192.168.1.50,10.0.0.0/24`), an infra-level floor that survives even if someone clears the DB-stored allowlist from the UI. The two are merged, not replaced.
-- **If `/mcp` sits behind a reverse proxy, set `MCP_TRUSTED_PROXY_IPS`.** LogviewR's Express app trusts `X-Forwarded-For` app-wide (needed for other routes), which by itself would let a remote caller spoof that header to forge the IP checked against the allowlist above. To prevent this, `/mcp` only honors `X-Forwarded-For` when the direct TCP peer is a known reverse proxy: `127.0.0.1`/`::1` are trusted by default (covers the common case of a proxy on the same host, e.g. `network_mode: host`), and `MCP_TRUSTED_PROXY_IPS` (CSV of IPs/CIDRs) extends that list for a proxy running elsewhere. A caller that isn't behind a trusted proxy has its own real socket address checked instead, so spoofing the header buys it nothing.
+- **If `/mcp` sits behind a reverse proxy, set `MCP_TRUSTED_PROXY_IPS`.** LogviewR's Express app trusts `X-Forwarded-For` app-wide (needed for other routes), which by itself would let a remote caller spoof that header to forge the IP checked against the allowlist above. To prevent this, `/mcp` only reads `X-Forwarded-For` when the direct TCP peer is a known reverse proxy: `127.0.0.1`/`::1` are trusted by default (covers the common case of a proxy on the same host, e.g. `network_mode: host`), and `MCP_TRUSTED_PROXY_IPS` (CSV of IPs/CIDRs) extends that list for a proxy running elsewhere. The header is then read from right to left (proxies append the address they saw) and the first hop that is not a trusted proxy is the client IP, so whatever a client puts in the left part of the header is ignored (`clientIpFromChain` in `server/utils/clientIp.ts`, shared with the rest of the app since v0.17.8). A caller that isn't behind a trusted proxy has its own real socket address checked instead, so spoofing the header buys it nothing.
 - **Browser `Origin` header is checked (DNS rebinding guard).** Browsers send `Origin` on every POST, native MCP clients never do, so any request carrying an `Origin` is rejected with `403` unless that origin is listed in `MCP_HTTP_ALLOWED_ORIGINS` (CSV, e.g. `https://agent.example.lan`). Comparing `Origin` to `Host` would not be enough: after a DNS rebinding both carry the attacker's hostname.
 - **Use read-only tokens by default.** Only grant `read_write` scope to agents that actually need to ban/unban IPs or start/stop jails, a compromised read-only token cannot touch fail2ban at all, `runGatedAction` rejects write tools for it before execution, even in dry-run mode.
-- **Set a realistic expiry.** 90 days is the default, pick something shorter for a token used in a one-off test. There is no way to create a non-expiring token by design.
+- **Set a realistic expiry.** 90 days is the default (365 maximum), pick something shorter for a token used in a one-off test. The `Illimité` checkbox (`neverExpires: true` in `POST /api/mcp/tokens`) creates a token that never expires: only a manual revocation disables it, so keep it for a trusted client.
 - **Rotate, don't reuse.** Revoke and recreate a token if you suspect it leaked (committed to a repo, pasted into a shared chat, etc.), the raw value cannot be retrieved again after creation, so a leaked token cannot be "checked" for compromise, only revoked.
 - **Watch the audit trail and security notifications.** Every rejected authentication attempt (bad token, expired token, disallowed IP) is logged via LogviewR's security notification service in addition to `mcp_action_audit`, repeated failures from one IP are a brute-force signal worth investigating.
 
 ## Admin panel (Settings → MCP)
 
-LogviewR's web UI has an **MCP tab** in Settings (admin only) with five sub-tabs:
+LogviewR's web UI has an **MCP tab** in Settings (admin only) with four sub-tabs:
 
 ### Vue d'ensemble (Overview)
-- **Toggle "Serveur MCP activé"** — writes the `mcp_enabled` flag. When off, *every* MCP tool call and resource read returns an explicit error ("MCP is disabled from the LogviewR admin panel") instead of running, nothing bypasses this, including read-only tools, on either transport.
-- **Statut** — last-seen heartbeat (updated on every successful call, from stdio or HTTP), so you can tell whether an agent is actually connected and active, not just whether a process is running (the web app has no visibility into the external stdio process itself).
+- **Toggle "Serveur MCP activé"**: writes the `mcp_enabled` flag. When off, *every* MCP tool call and resource read returns an explicit error ("MCP is disabled from the LogviewR admin panel") instead of running, nothing bypasses this, including read-only tools, on either transport.
+- **Statut**: last-seen heartbeat (updated on every successful call, from stdio or HTTP), so you can tell whether an agent is actually connected and active, not just whether a process is running (the web app has no visibility into the external stdio process itself).
 - **Actions d'écriture (fail2ban)**: the `mcp_write_enabled` kill switch (off by default) and the human approval mode, see [Prompt injection and write actions](#prompt-injection-and-write-actions).
-- **Statistiques** — total / success / error / rejected-unconfirmed counts, pulled from the audit trail.
-- **Accès distant HTTP** — the `mcp_http_enabled` toggle and IP allowlist field described above.
+- **Statistiques**: total / success / error / rejected-unconfirmed counts, pulled from the audit trail.
+- **Accès distant HTTP**: the `mcp_http_enabled` toggle and IP allowlist field described above.
 
 ### Approbations (Approvals)
 Human approval queue for write actions (`mcp_pending_actions`). Each pending request shows the tool, the exact parameters that will run, the requesting actor and its expiry (30 minutes), with **Approuver** / **Refuser** buttons. Weakening actions (unban, jail stop) are framed in red. The `reason` field is shown as untrusted, since the agent wrote it. A badge on the sub-tab shows the number of open requests, the list refreshes every 15 seconds. Below it, the history of decided requests (executed, failed, rejected, expired) with who decided and when.
@@ -205,14 +207,14 @@ To disable **only** the HTTP transport while leaving stdio and the local admin p
 
 | Tool | Description | Parameters |
 |---|---|---|
-| `f2b_list_jails` | List all configured fail2ban jails. | — |
+| `f2b_list_jails` | List all configured fail2ban jails. | none |
 | `f2b_jail_status` | Failed/banned counts and banned IPs for one jail. | `jail: string` |
-| `f2b_get_metrics` | Aggregated fail2ban metrics (jail counts, ban totals, trends). | — |
+| `f2b_get_metrics` | Aggregated fail2ban metrics (jail counts, ban totals, trends). | none |
 | `f2b_get_ban_history` | Durable ban history from LogviewR's own DB (survives fail2ban's DB purge). | `ip?`, `jail?`, `days?`, `limit?` (max 1000) |
 | `f2b_lookup_ip` | Geo/whois/reverse-DNS for an IP (cache-first, falls back to a live whois lookup). | `ip: string` |
 | `f2b_get_active_threats` | Currently active threat clusters (IP escalation / ASN campaigns). | `windowHours?` (max 168, default 6) |
-| `log_list_sources` | List configured log sources (plugin IDs, paths) — use to discover valid `pluginIds` before `log_search`. | — |
-| `log_search` | Search across configured log sources — mirrors the web UI's "search all logs". | `query: string`, `pluginIds?`, `caseSensitive?`, `useRegex?`, `maxResults?` (max 500) |
+| `log_list_sources` | List configured log sources (plugin IDs, paths); use it to discover valid `pluginIds` before `log_search`. | none |
+| `log_search` | Search across configured log sources, mirrors the web UI's "search all logs". | `query: string`, `pluginIds?`, `caseSensitive?`, `useRegex?`, `maxResults?` (max 500) |
 | `log_list_files` | List log files with their size, largest first (same source as `GET /api/log-viewer/plugins/:pluginId/files`, file contents are not read). Without `pluginId`, merges all enabled plugins. Returns `{ pluginId, path, type, size (bytes), modified (ISO 8601) }[]`. Unknown plugin: error. | `pluginId?`, `minSizeBytes?`, `limit?` (default 20, max 100) |
 | `favicon_get` | Favicons as data URIs (`data:image/...;base64,...`), fetched by LogviewR from each site itself, so LAN-only domains work. Same cache as the UI (7 days, misses retried after 1 day). Returns `{ favicons: { domain, dataUri | null, error? }[] }`. | `domains: string[]` (1 to 50) |
 
@@ -286,7 +288,7 @@ Two read-only MCP resources expose the same data as the tools above and the admi
 | URI | Description |
 |---|---|
 | `logviewr://mcp/audit/recent` | The 50 most recent `mcp_action_audit` entries (JSON). |
-| `logviewr://mcp/threats/{windowHours}` | Active threat clusters within the trailing `{windowHours}` hours (JSON template resource — e.g. `logviewr://mcp/threats/6`). |
+| `logviewr://mcp/threats/{windowHours}` | Active threat clusters within the trailing `{windowHours}` hours (JSON template resource, e.g. `logviewr://mcp/threats/6`). |
 
 ## Security notes
 

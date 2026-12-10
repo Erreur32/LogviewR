@@ -21,6 +21,7 @@ import {
 } from './mcpConfig.js';
 import { McpApiTokenRepository } from '../database/models/McpApiToken.js';
 import { isIpAllowed } from './ipAllowlist.js';
+import { clientIpFromChain } from '../utils/clientIp.js';
 import { runWithMcpContext } from './requestContext.js';
 import { securityNotificationService } from '../services/securityNotificationService.js';
 import { logger } from '../utils/logger.js';
@@ -33,10 +34,6 @@ function jsonRpcError(res: Response, status: number, code: number, message: stri
     res.status(status).json({ jsonrpc: '2.0', error: { code, message }, id: null });
 }
 
-function normalizeIp(ip: string): string {
-    return ip.replace(/^::ffff:/, '');
-}
-
 /**
  * Resolves the real client IP for /mcp without trusting the app-wide `trust proxy: true`
  * setting (server/index.ts), which lets any caller set X-Forwarded-For to whatever it wants.
@@ -46,16 +43,7 @@ function normalizeIp(ip: string): string {
  * address checked against the allowlist, spoofing the header buys it nothing.
  */
 function resolveClientIp(req: Request): string {
-    const directPeer = normalizeIp(req.socket.remoteAddress ?? 'unknown');
-
-    if (isIpAllowed(directPeer, getMcpTrustedProxyIps())) {
-        const forwardedFor = req.headers['x-forwarded-for'];
-        const raw = Array.isArray(forwardedFor) ? forwardedFor[0] : forwardedFor;
-        const first = raw?.split(',')[0]?.trim();
-        if (first) return normalizeIp(first);
-    }
-
-    return directPeer;
+    return clientIpFromChain(req.socket.remoteAddress ?? 'unknown', req.headers['x-forwarded-for'], getMcpTrustedProxyIps());
 }
 
 /**

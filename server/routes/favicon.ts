@@ -6,6 +6,7 @@
  * JSON + data URI (not a raw image) because <img> cannot send the Bearer token.
  */
 
+import { resolveClientIp } from '../utils/clientIp.js';
 import { Router } from 'express';
 import expressRateLimit from 'express-rate-limit';
 import { requireAuth } from '../middleware/authMiddleware.js';
@@ -15,6 +16,7 @@ import { getFavicon, normalizeDomain } from '../services/faviconService.js';
 const router = Router();
 
 const faviconRateLimit = expressRateLimit({
+    keyGenerator: (req) => resolveClientIp(req),
     windowMs: 60_000,
     max: 120,
     standardHeaders: true,

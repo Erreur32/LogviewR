@@ -4,8 +4,11 @@
  * Exports metrics in Prometheus and InfluxDB formats
  */
 
+import { resolveClientIp } from '../utils/clientIp.js';
 import { config } from '../config.js';
-import { Router } from 'express';
+import { Router, type Request, type Response, type NextFunction } from 'express';
+import expressRateLimit from 'express-rate-limit';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
     generatePrometheusMetrics,
     generateInfluxDBMetrics,
@@ -21,8 +24,61 @@ import { mqttService, DEFAULT_MQTT_CONFIG, type MqttConfig } from '../services/M
 
 const router = Router();
 
+/** Stored metrics export config, defaults when missing or unreadable. */
+function readMetricsConfig(): MetricsConfig {
+    const row = getDatabase().prepare('SELECT value FROM app_config WHERE key = ?').get('metrics_config') as { value: string } | undefined;
+    if (!row) return getDefaultMetricsConfig();
+    try {
+        return JSON.parse(row.value) as MetricsConfig;
+    } catch {
+        return getDefaultMetricsConfig();
+    }
+}
+
+export const SCRAPE_TOKEN_PREFIX = 'lvr_metrics_';
+
+function newScrapeToken(): string {
+    return SCRAPE_TOKEN_PREFIX + randomBytes(24).toString('base64url');
+}
+
+function sameToken(a: string, b: string): boolean {
+    const ba = Buffer.from(a);
+    const bb = Buffer.from(b);
+    return ba.length === bb.length && timingSafeEqual(ba, bb);
+}
+
+const prometheusRateLimit = expressRateLimit({
+    keyGenerator: (req) => resolveClientIp(req),
+    windowMs: 60_000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    validate: { trustProxy: false },
+});
+
+/**
+ * The Prometheus endpoint is never public: 404 while the export is off, then either the
+ * scrape token from Settings > Exporter or a normal LogviewR session.
+ */
+async function requireScrapeAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const cfg = readMetricsConfig();
+    if (!cfg.prometheus?.enabled) {
+        res.status(404).type('text/plain').send('Prometheus export is disabled\n');
+        return;
+    }
+    const header = req.headers.authorization ?? '';
+    const bearer = header.startsWith('Bearer ') ? header.slice(7) : '';
+    const expected = cfg.prometheus.token;
+    if (bearer.startsWith(SCRAPE_TOKEN_PREFIX)) {
+        if (expected && sameToken(bearer, expected)) { next(); return; }
+        res.status(401).type('text/plain').send('Invalid scrape token\n');
+        return;
+    }
+    await requireAuth(req, res, next);
+}
+
 // GET /api/metrics/prometheus - Export metrics in Prometheus format
-router.get('/prometheus', asyncHandler(async (_req, res) => {
+router.get('/prometheus', prometheusRateLimit, requireScrapeAuth, asyncHandler(async (_req, res) => {
     try {
         const metrics = await generatePrometheusMetrics();
         res.set('Content-Type', 'text/plain; version=0.0.4');
@@ -83,7 +139,8 @@ router.get('/prometheus/audit', requireAuth, requireAdmin, asyncHandler(async (r
         // Test 2: Check if endpoint is accessible (self-test)
         try {
             const testUrl = `http://localhost:${config.port}/api/metrics/prometheus`;
-            const response = await fetch(testUrl);
+            // The endpoint requires auth: reuse the admin's own session for the self-test
+            const response = await fetch(testUrl, { headers: { Authorization: req.headers.authorization ?? '' } });
             
             if (response.ok) {
                 const content = await response.text();
@@ -164,24 +221,9 @@ router.get('/influxdb', requireAuth, requireAdmin, asyncHandler(async (req: Auth
 // GET /api/metrics/config - Get metrics export configuration
 router.get('/config', requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
     try {
-        const db = getDatabase();
-        const stmt = db.prepare('SELECT value FROM app_config WHERE key = ?');
-        const row = stmt.get('metrics_config') as { value: string } | undefined;
-        
-        let config: MetricsConfig;
-        if (row) {
-            try {
-                config = JSON.parse(row.value);
-            } catch {
-                config = getDefaultMetricsConfig();
-            }
-        } else {
-            config = getDefaultMetricsConfig();
-        }
-        
         res.json({
             success: true,
-            result: config
+            result: readMetricsConfig()
         });
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to get metrics config';
@@ -198,7 +240,11 @@ router.post('/config', requireAuth, requireAdmin, asyncHandler(async (req: Authe
         if (!config.prometheus || !config.influxdb) {
             throw createError('Invalid configuration structure', 400, 'INVALID_CONFIG');
         }
-        
+        // Scrape token: generated when the export is on and none is set (empty = regenerate)
+        if (config.prometheus.enabled && !config.prometheus.token?.startsWith(SCRAPE_TOKEN_PREFIX)) {
+            config.prometheus.token = newScrapeToken();
+        }
+
         const db = getDatabase();
         
         // Ensure app_config table exists
@@ -226,7 +272,8 @@ router.post('/config', requireAuth, requireAdmin, asyncHandler(async (req: Authe
             req.user!.username,
             'metrics.updateConfig',
             'metrics',
-            { details: { config } }
+            // Never log credentials
+            { details: { config: { ...config, prometheus: { ...config.prometheus, token: undefined }, influxdb: { ...config.influxdb, password: undefined } } } }
         );
         
         res.json({

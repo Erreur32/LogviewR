@@ -13,6 +13,8 @@ import { logParserService } from './logParserService.js';
 import { logReaderService } from './logReaderService.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { authService } from './authService.js';
+import { pluginManager } from './pluginManager.js';
+import { allowedLogRoots, isLogSourcePlugin, isPathUnderRoots, LogPathDeniedError } from './logPathGuard.js';
 
 type ClientWebSocket = WsType & { 
     isAlive?: boolean;
@@ -183,6 +185,18 @@ class LogViewerWebSocketService {
                     type: 'error',
                     fileId,
                     message: 'Already subscribed to this file'
+                });
+                return;
+            }
+
+            // Same rule as the HTTP read routes: only files under the plugin's configured log directories
+            const plugin = pluginManager.getPlugin(pluginId);
+            if (!isLogSourcePlugin(plugin) || typeof filePath !== 'string'
+                || !isPathUnderRoots(filePath, allowedLogRoots(pluginId, plugin))) {
+                this.sendMessage(ws, {
+                    type: 'error',
+                    fileId,
+                    message: new LogPathDeniedError().message
                 });
                 return;
             }

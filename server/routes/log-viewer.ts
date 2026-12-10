@@ -19,7 +19,8 @@ import type { LogSourcePlugin } from '../plugins/base/LogSourcePluginInterface.j
 import { logger } from '../utils/logger.js';
 import { compileSafeRegex } from '../utils/safeRegex.js';
 import { AppConfigRepository } from '../database/models/AppConfig.js';
-import { requireAuth } from '../middleware/authMiddleware.js';
+import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
+import { allowedLogRoots, isPathUnderRoots, LogPathDeniedError } from '../services/logPathGuard.js';
 import { resolveClientIp } from '../utils/clientIp.js';
 import { generateRegexFromLogLine } from '../services/regexGeneratorService.js';
 import { APACHE_ACCESS_VHOST_COMBINED_REGEX } from '../plugins/apache/ApacheParser.js';
@@ -112,8 +113,11 @@ function validatePathSafe(p: string, allowedBase?: string): void {
 function getEffectiveBasePath(
     pluginId: string,
     plugin: LogSourcePlugin,
-    fromRequest: string | undefined
+    fromRequest: string | undefined,
+    req?: AuthenticatedRequest
 ): string {
+    // A custom base path lists any directory: only admins (plugin editor) may send one
+    if (req && req.user?.role !== 'admin') fromRequest = undefined;
     if (fromRequest && typeof fromRequest === 'string' && fromRequest.trim()) {
         const p = fromRequest.trim();
         validatePathSafe(p);
@@ -146,7 +150,7 @@ router.get('/plugins/:pluginId/files', async (req, res) => {
         }
 
         // Use base path from query, then from saved plugin config, then plugin default
-        const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath as string);
+        const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath as string, req);
         let requestedPatterns: string[] | undefined;
         if (patterns) {
             requestedPatterns = Array.isArray(patterns) ? patterns as string[] : [patterns as string];
@@ -199,7 +203,7 @@ router.post('/plugins/:pluginId/scan', async (req, res) => {
         }
 
         // Use base path from body, then from saved plugin config, then plugin default
-        const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath);
+        const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath, req);
         const actualPatterns = patterns || plugin.getDefaultFilePatterns();
 
         // Scan for log files
@@ -334,7 +338,7 @@ router.get('/sources', async (req, res) => {
  * POST /api/log-viewer/sources
  * Create a new log source
  */
-router.post('/sources', async (req, res) => {
+router.post('/sources', requireAdmin, async (req, res) => {
     try {
         const input = req.body;
         const source = LogSourceRepository.create(input);
@@ -375,7 +379,7 @@ router.get('/sources/:id', async (req, res) => {
  * PUT /api/log-viewer/sources/:id
  * Update a log source
  */
-router.put('/sources/:id', async (req, res) => {
+router.put('/sources/:id', requireAdmin, async (req, res) => {
     try {
         const { id } = req.params;
         const input = req.body;
@@ -399,7 +403,7 @@ router.put('/sources/:id', async (req, res) => {
  * DELETE /api/log-viewer/sources/:id
  * Delete a log source
  */
-router.delete('/sources/:id', async (req, res) => {
+router.delete('/sources/:id', requireAdmin, async (req, res) => {
     try {
         const { id } = req.params;
         const deleted = LogSourceRepository.delete(Number.parseInt(id, 10));
@@ -447,7 +451,7 @@ router.get('/files', async (req, res) => {
  * PUT /api/log-viewer/files/:id
  * Update a log file
  */
-router.put('/files/:id', async (req, res) => {
+router.put('/files/:id', requireAdmin, async (req, res) => {
     try {
         const { id } = req.params;
         const input = req.body;
@@ -471,7 +475,7 @@ router.put('/files/:id', async (req, res) => {
  * DELETE /api/log-viewer/files/:id
  * Delete a log file
  */
-router.delete('/files/:id', async (req, res) => {
+router.delete('/files/:id', requireAdmin, async (req, res) => {
     try {
         const { id } = req.params;
         const deleted = LogFileRepository.delete(Number.parseInt(id, 10));
@@ -525,6 +529,10 @@ router.post('/plugins/:pluginId/read-direct', async (req, res) => {
         if (!isLogSourcePlugin(plugin)) {
             logger.error('LogViewer', `[read-direct] Plugin ${pluginId} does not implement LogSourcePlugin`);
             return res.status(400).json({ error: `Plugin ${pluginId} does not implement LogSourcePlugin` });
+        }
+
+        if (!isPathUnderRoots(filePath as string, allowedLogRoots(pluginId, plugin))) {
+            return res.status(403).json({ error: new LogPathDeniedError().message });
         }
 
         logger.debug('LogViewer', `[read-direct] Starting to parse log file: ${filePath}`);
@@ -629,6 +637,10 @@ router.post('/plugins/:pluginId/read-raw', async (req, res) => {
             return res.status(400).json({ error: `Plugin ${pluginId} does not implement LogSourcePlugin` });
         }
 
+        if (!isPathUnderRoots(filePath as string, allowedLogRoots(pluginId, plugin))) {
+            return res.status(403).json({ error: new LogPathDeniedError().message });
+        }
+
         // Get readCompressed from plugin settings
         const pluginConfig = PluginConfigRepository.findByPluginId(pluginId);
         const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
@@ -697,7 +709,7 @@ router.get('/plugins/:pluginId/files-direct', async (req, res) => {
         const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
 
         // Use base path from query, then from saved plugin config, then plugin default (fixes Docker: LogViewer page does not send basePath)
-        const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath as string);
+        const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath as string, req);
         const actualPatterns = patterns
             ? (Array.isArray(patterns) ? patterns as string[] : [patterns as string])
             : plugin.getDefaultFilePatterns();
@@ -789,6 +801,11 @@ router.post('/error-summary/analyze-file', async (req, res) => {
             return;
         }
         validatePathSafe(filePath);
+        const plugin = pluginManager.getPlugin(pluginId);
+        if (!plugin || !isLogSourcePlugin(plugin) || !isPathUnderRoots(filePath, allowedLogRoots(pluginId, plugin))) {
+            res.status(403).json({ success: false, error: new LogPathDeniedError().message });
+            return;
+        }
         const pluginConfig = PluginConfigRepository.findByPluginId(pluginId);
         const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
         const { summary, error } = await analyzeSingleFile(pluginId, filePath, readCompressed);
@@ -2093,7 +2110,7 @@ router.get('/plugins/:pluginId/regex-config', async (req, res) => {
  * PUT /api/log-viewer/plugins/:pluginId/regex-config
  * Save custom regex configuration for a file
  */
-router.put('/plugins/:pluginId/regex-config', async (req, res) => {
+router.put('/plugins/:pluginId/regex-config', requireAdmin, async (req, res) => {
     try {
         const { pluginId } = req.params;
         const { filePath, logType, regex } = req.body;
@@ -2246,7 +2263,7 @@ router.get('/custom-regexes', async (req, res) => {
  * DELETE /api/log-viewer/plugins/:pluginId/regex-config
  * Delete a custom regex configuration for a file
  */
-router.delete('/plugins/:pluginId/regex-config', async (req, res) => {
+router.delete('/plugins/:pluginId/regex-config', requireAdmin, async (req, res) => {
     try {
         const { pluginId } = req.params;
         const { filePath } = req.query;
@@ -2341,6 +2358,11 @@ router.post('/plugins/:pluginId/detect-format', async (req, res) => {
         // Check if plugin implements LogSourcePlugin
         if (!isLogSourcePlugin(plugin)) {
             return res.status(400).json({ error: `Plugin ${pluginId} does not implement LogSourcePlugin` });
+        }
+
+        validatePathSafe(filePath);
+        if (!isPathUnderRoots(filePath, allowedLogRoots(pluginId, plugin))) {
+            return res.status(403).json({ error: new LogPathDeniedError().message });
         }
 
         // Import LogFormatDetector dynamically (only for host-system plugin)
@@ -2453,7 +2475,7 @@ router.get('/plugins/:pluginId/detected-files', async (req, res) => {
         const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
 
         // Use base path from query, then from saved plugin config, then plugin default
-        const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath as string);
+        const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath as string, req);
         const actualPatterns = plugin.getDefaultFilePatterns();
 
         // Get plugin config to check for manually added files

@@ -1,3 +1,5 @@
+🇫🇷 [Version française](LOG_ANALYTICS.fr.md)
+
 # LogAnalytics Page: Architecture
 
 ## Overview
@@ -7,7 +9,7 @@ This document describes the architecture and data flow of the **LogAnalytics** p
 ## Purpose
 
 - Provide a dedicated page for graphical log statistics (KPI, timeline, top panels)
-- Accessible via a footer button next to "Analytique"
+- Accessible via the "Stats Logs" footer button (icon only, next to the "LogviewR" dashboard button)
 - Scope configurable by plugin (NPM by default, extensible to Nginx, Apache)
 - No external dependencies; native React + backend aggregation
 
@@ -19,7 +21,7 @@ This document describes the architecture and data flow of the **LogAnalytics** p
 |------|------|
 | `src/pages/LogAnalyticsPage.tsx` | Main page: KPI cards, timeline histogram, top panels (URLs, IPs, status, UA, referrers) |
 | `src/types/analytics.ts` | TypeScript types for overview, timeseries, top items |
-| `src/components/layout/Footer.tsx` | "Stats Logs" button (icon-only, next to Analytique) |
+| `src/components/layout/Footer.tsx` | "Stats Logs" button (icon only, next to the "LogviewR" dashboard button) |
 | `src/App.tsx` | Routing for `currentPage === 'log-analytics'` |
 | `src/components/layout/Header.tsx` | Plugin icons and document title for the LogAnalytics page |
 
@@ -36,7 +38,7 @@ This document describes the architecture and data flow of the **LogAnalytics** p
 Footer button (Stats Logs)
     → setCurrentPage('log-analytics')
     → App.tsx renders LogAnalyticsPage
-    → Page fetches GET /api/log-viewer/analytics?pluginId=&from=&to=&bucket=&topLimit=
+    → Page fetches GET /api/log-viewer/analytics?pluginId=&from=&to=&bucket=&topLimit=&fileScope=&includeCompressed=&force=
     → logAnalyticsService.getAllAnalytics()
         → collectParsedEntries() for each plugin (npm, nginx, apache)
         → logParserService.parseLogFile() per access log file
@@ -56,8 +58,11 @@ Footer button (Stats Logs)
 | `pluginId` | string | Optional. Filter by plugin: `npm`, `nginx`, `apache`. Omit or `all` for all plugins. |
 | `from` | ISO date | Optional. Start of time window. |
 | `to` | ISO date | Optional. End of time window. |
-| `bucket` | `minute` \| `hour` | Optional. Timeseries bucket size. Default: `hour`. |
+| `bucket` | `minute` \| `hour` \| `day` | Optional. Timeseries bucket size. Default: `hour`. |
 | `topLimit` | number | Optional. Max items per top list. Default: 10, max: 50. |
+| `fileScope` | `latest` \| `all` | Optional. `latest` reads only the most recent file per plugin, `all` every access log file. Default: `all`. |
+| `includeCompressed` | `true` \| `1` | Optional. Also read rotated `.gz`/`.bz2`/`.xz` files, when the plugin has `readCompressed` enabled. Default: false. |
+| `force` | `true` \| `1` | Optional. Bypass the result cache and compute again (used by the refresh button). Default: false. |
 
 **Response:**
 

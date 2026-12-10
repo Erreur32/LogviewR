@@ -14,8 +14,9 @@ import { api } from '../api/client';
 interface MetricsConfig {
     prometheus: {
         enabled: boolean;
-        port?: number; // Port réel du serveur (3003 en dev, 3000 en prod)
+        port?: number; // Port réel du serveur (3005 en dev, 7500 en prod)
         path?: string;
+        token?: string; // Jeton de collecte (lvr_metrics_...), généré par le serveur à l'enregistrement
     };
     influxdb: {
         enabled: boolean;
@@ -29,10 +30,10 @@ interface MetricsConfig {
 
 export const ExporterSection: React.FC = () => {
     // Get default port based on environment
-    // In production (Docker), default port is 7505 (mapped from container port 3000)
+    // Dev backend listens on 3005, the compose files use PORT=7500 (network_mode: host)
     const getDefaultPort = () => {
         const isDev = import.meta.env.DEV;
-        return isDev ? 3003 : 7505; // Docker default port is 7505
+        return isDev ? 3005 : 7500;
     };
     
     const [config, setConfig] = useState<MetricsConfig>({
@@ -134,8 +135,10 @@ export const ExporterSection: React.FC = () => {
             const response = await api.post('/api/metrics/config', { config });
             if (response.success) {
                 setMessage({ type: 'success', text: t('exporter.saveSuccess') });
-                // Update initial config after save
-                setInitialConfig(JSON.parse(JSON.stringify(config)));
+                // The server may have generated the scrape token: keep its copy of the config
+                const saved = (response.result as { config?: MetricsConfig } | undefined)?.config ?? config;
+                setConfig(saved);
+                setInitialConfig(JSON.parse(JSON.stringify(saved)));
             } else {
                 setMessage({ type: 'error', text: response.error?.message || t('exporter.saveError') });
             }
@@ -146,8 +149,35 @@ export const ExporterSection: React.FC = () => {
         }
     };
 
-    const testPrometheus = () => {
-        window.open(prometheusUrl, '_blank');
+    // The endpoint needs the scrape token: fetch it with the token instead of opening a tab
+    const testPrometheus = async () => {
+        setMessage(null);
+        try {
+            const res = await fetch('/api/metrics/prometheus', {
+                headers: { Authorization: `Bearer ${config.prometheus.token ?? ''}` },
+            });
+            const text = await res.text();
+            if (res.ok) {
+                const count = text.split('\n').filter(line => line.trim() !== '' && !line.startsWith('#')).length;
+                setMessage({ type: 'success', text: t('exporter.testOk', { count }) });
+            } else {
+                setMessage({ type: 'error', text: t('exporter.testFailed', { status: res.status }) });
+            }
+        } catch (error) {
+            setMessage({ type: 'error', text: error instanceof Error ? error.message : t('exporter.testFailed', { status: 0 }) });
+        }
+    };
+
+    const copyToken = async () => {
+        if (!config.prometheus.token) return;
+        await navigator.clipboard.writeText(config.prometheus.token);
+        setMessage({ type: 'success', text: t('exporter.tokenCopied') });
+    };
+
+    // Empty token + save = the server issues a new one (the old one stops working)
+    const regenerateToken = () => {
+        setConfig({ ...config, prometheus: { ...config.prometheus, token: '' } });
+        setMessage({ type: 'success', text: t('exporter.tokenRegenerateHint') });
     };
 
     const auditPrometheus = async () => {
@@ -384,6 +414,36 @@ export const ExporterSection: React.FC = () => {
                             </div>
                         </SettingRow>
                         
+                        <SettingRow
+                            label={t('exporter.scrapeToken')}
+                            description={t('exporter.scrapeTokenDesc')}
+                        >
+                            <div className="flex items-center gap-2 w-full">
+                                <input
+                                    type="text"
+                                    value={config.prometheus.token || t('exporter.scrapeTokenPending')}
+                                    readOnly
+                                    className="flex-1 px-4 py-3 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-sm opacity-90 font-mono"
+                                    style={{ width: '100%', minWidth: '420px' }}
+                                />
+                                <button
+                                    onClick={copyToken}
+                                    disabled={!config.prometheus.token}
+                                    className="px-4 py-3 bg-gray-700 hover:bg-gray-600 rounded-lg text-white text-sm transition-colors flex-shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                    {t('exporter.copy')}
+                                </button>
+                                <button
+                                    onClick={regenerateToken}
+                                    disabled={!config.prometheus.token}
+                                    className="px-4 py-3 bg-gray-700 hover:bg-gray-600 rounded-lg text-white text-sm transition-colors flex-shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                    <RefreshCw size={14} className="inline mr-1" />
+                                    {t('exporter.regenerate')}
+                                </button>
+                            </div>
+                        </SettingRow>
+
                         {auditResult && (
                             <div className="mt-4 p-4 bg-gray-900/50 border border-gray-700 rounded-lg">
                                 <div className="flex items-center justify-between mb-3">
@@ -445,7 +505,10 @@ export const ExporterSection: React.FC = () => {
     scrape_interval: 30s
     static_configs:
       - targets: ['${window.location.hostname}:${config.prometheus.port || getDefaultPort()}']
-    metrics_path: '/api/metrics/prometheus'`}
+    metrics_path: '/api/metrics/prometheus'
+    authorization:
+      type: Bearer
+      credentials: '${config.prometheus.token || '<scrape token>'}'`}
                             </pre>
                             <p className="text-xs text-blue-400 mt-2">
                                 <strong>{t('exporter.prometheusNote', { port: config.prometheus.port || getDefaultPort() })}</strong>

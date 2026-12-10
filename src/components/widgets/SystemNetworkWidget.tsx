@@ -36,7 +36,7 @@ export const SystemNetworkWidget: React.FC = () => {
         try {
             setIsLoading(true);
             setError(null);
-            const response = await api.get<SystemNetworkData>('/api/system/server/network');
+            const response = await api.get<SystemNetworkData>('/api/system/network');
             if (response.success && response.result) {
                 setNetworkData(response.result);
             } else {

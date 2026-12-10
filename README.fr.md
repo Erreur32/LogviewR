@@ -315,11 +315,16 @@ create 640 root adm
 ### Guides
 
 - **[Fail2ban avec BanviewR](Docs/BANVIEWR.fr.md)** : passer à BanviewR en 4 étapes (installation, jeton, réglages, où retrouver chaque ancien onglet)
-- **[Serveur MCP](Docs/MCP_SERVER.md)** : piloter fail2ban et interroger les logs depuis un agent IA (Claude Code, Claude Desktop, etc.)
+- **[Serveur MCP](Docs/MCP_SERVER.fr.md)** : piloter fail2ban et interroger les logs depuis un agent IA (Claude Code, Claude Desktop, etc.)
   - ⚠️ Dans le mode de validation par défaut, les bans demandés par un agent passent sans validation humaine. Si vous accédez à votre serveur depuis l'extérieur, ajoutez votre IP publique à la liste de confiance (Paramètres > Analyse) ou passez le mode de validation MCP sur « toutes les écritures », sinon un agent manipulé pourrait bannir votre propre IP. Voir [Prompt injection and write actions](Docs/MCP_SERVER.md#prompt-injection-and-write-actions).
 - **[Index de l'API REST](Docs/API.fr.md)** : chaque groupe de routes avec son authentification et sa limite de requêtes, enveloppe des réponses, chemins WebSocket
+- **[Visionneuse de logs](Docs/LOG_VIEWER.fr.md)** : sources, filtres, suivi en direct, recherche dans tous les logs, regex personnalisées et générateur, résumé des erreurs
+- **[Sécurité](Docs/SECURITY.fr.md)** : blocage des connexions, journal d'audit, IP de confiance, reverse proxy, liste de durcissement
+- **[Notifications](Docs/NOTIFICATIONS.fr.md)** : webhooks (Discord, générique) et Telegram
+- **[Exports de métriques](Docs/EXPORTERS.fr.md)** : Prometheus (jeton de collecte), InfluxDB, MQTT / Home Assistant
+- **[Base de données](Docs/DATABASE.fr.md)** : emplacement des données, vacuum, santé, sauvegardes
 - **[Favicons des domaines](Docs/FAVICONS.fr.md)** : icônes récupérées par le serveur sur chaque site (domaines locaux compris, aucun service tiers), API et outil MCP
-- **[Log Analytics](Docs/LOG_ANALYTICS.md)** : architecture et flux de données du tableau de bord analytique
+- **[Log Analytics](Docs/LOG_ANALYTICS.fr.md)** : architecture et flux de données du tableau de bord analytique
 - **[Variables d'environnement](Docs/VARIABLES_ENVIRONNEMENT.fr.md)** : référence complète, par mode d'exécution
 - **[Fonctionnement de l'accès aux logs Docker](Docs/HOW_LOGS_ACCESS_WORKS.fr.md)** : explication du montage `/:/host:ro`
 - **[HOST_ROOT_PATH](Docs/HOST_ROOT_PATH.fr.md)** : accéder aux fichiers de l'hôte depuis le conteneur
