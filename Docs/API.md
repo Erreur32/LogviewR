@@ -202,6 +202,7 @@ Auth: `requireAuth` on the whole router, `requireAdmin` where noted. Rate limit:
 | GET | `/custom-regexes` | auth | All custom regexes |
 | POST | `/generate-regex` | auth | Generate a regex from a sample line |
 | POST | `/search-all` | auth | Search across all log files |
+| GET | `/domains?q=` | auth | Domains (NPM proxy hosts, Apache vhosts) matching `q`: aliases, resolved IP, NPM target, current log files |
 | GET | `/error-summary` | auth | Error summary across files |
 | GET | `/error-summary/progress` | auth | Progress of the error summary |
 | POST | `/error-summary/invalidate` | auth | Clear the error summary cache |

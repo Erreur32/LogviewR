@@ -583,6 +583,58 @@ function readDomainMap(dbPath: string): { map: Record<string, string>; names: Re
     }
 }
 
+export interface NpmProxyHost {
+    id: number;
+    /** Every domain of the host, lowercased, www. stripped; the first one is the primary */
+    domains: string[];
+    forwardScheme: string;
+    forwardHost: string;
+    forwardPort: number;
+    enabled: boolean;
+    sslForced: boolean;
+    hasCertificate: boolean;
+}
+
+/**
+ * Proxy hosts from NPM's own database (read-only), found from the NPM plugin's base path.
+ * Null when the NPM plugin has no base path or its database cannot be read.
+ */
+export function readNpmProxyHosts(): NpmProxyHost[] | null {
+    const cfg = PluginConfigRepository.findByPluginId('npm');
+    const basePath = (cfg?.settings as { basePath?: string } | undefined)?.basePath ?? '';
+    if (!basePath) return null;
+    const dbPath = locateNpmDatabase(basePath);
+    if (!dbPath) return null;
+    const db = new Database(dbPath, { readonly: true, fileMustExist: true });
+    try {
+        const rows = db.prepare(
+            'SELECT id, domain_names, forward_scheme, forward_host, forward_port, enabled, ssl_forced, certificate_id FROM proxy_host WHERE is_deleted=0'
+        ).all() as { id: number; domain_names: string; forward_scheme: string; forward_host: string; forward_port: number; enabled: number; ssl_forced: number; certificate_id: number }[];
+        const hosts: NpmProxyHost[] = [];
+        for (const row of rows) {
+            try {
+                const domains = [...new Set((JSON.parse(row.domain_names) as unknown[])
+                    .filter((n): n is string => typeof n === 'string' && n.length > 0)
+                    .map(n => n.replace(/^www\./, '').toLowerCase()))];
+                if (!domains.length) continue;
+                hosts.push({
+                    id: row.id,
+                    domains,
+                    forwardScheme: row.forward_scheme || 'http',
+                    forwardHost: row.forward_host || '',
+                    forwardPort: Number(row.forward_port) || 0,
+                    enabled: row.enabled === 1,
+                    sslForced: row.ssl_forced === 1,
+                    hasCertificate: Number(row.certificate_id) > 0,
+                });
+            } catch { /* bad JSON: skip row */ }
+        }
+        return hosts;
+    } finally {
+        db.close();
+    }
+}
+
 // GET /api/plugins/npm/domain-map — proxy_host id → primary domain for NPM log viewer
 // Uses NPM plugin's basePath to locate database.sqlite (basePath = /data/logs → /data/database.sqlite).
 // Returns: { map: { "1": "example.com", ... }, names: { "1": ["example.com", "alias.example.org"] }, source: 'sqlite' | 'none' }

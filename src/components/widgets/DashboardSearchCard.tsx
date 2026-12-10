@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { Search, Filter, ExternalLink, Loader2, Globe, X } from 'lucide-react';
 import { api } from '../../api/client';
 import { getPluginIcon } from '../../utils/pluginIcons';
+import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
 
 // KEEP IN SYNC with server/services/logSearchService.ts (LOG_SOURCE_PLUGINS)
 const LOG_SOURCE_PLUGIN_IDS = ['host-system', 'apache', 'npm', 'nginx', 'fail2ban'] as const;
@@ -40,6 +41,15 @@ export interface LogSearchResult {
     matchCountPerFile: LogSearchMatchCount[];
     matchesByPlugin: Record<string, LogSearchMatch[]>;
     pluginsSearched: string[];
+}
+
+/** Same shape as server/services/domainSearchService.ts DomainHit */
+export interface DomainHit {
+    domain: string;
+    aliases: string[];
+    ip: string | null;
+    npm?: { id: number; forward: string; enabled: boolean; ssl: boolean };
+    files: { pluginId: 'npm' | 'apache'; path: string; fileName: string; logType: 'access' | 'error' }[];
 }
 
 interface DashboardSearchCardProps {
@@ -73,6 +83,7 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
     const [includeCompressed, setIncludeCompressed] = useState(false);
     const [isSearching, setIsSearching] = useState(false);
     const [result, setResult] = useState<LogSearchResult | null>(null);
+    const [domains, setDomains] = useState<DomainHit[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [optionsExpanded, setOptionsExpanded] = useState(false);
     const [resolvedOsType, setResolvedOsType] = useState<string | undefined>(osType);
@@ -95,6 +106,13 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
         setIsSearching(true);
         setError(null);
         setResult(null);
+        setDomains([]);
+        // Domains (NPM proxy hosts, Apache vhosts) in parallel with the log search; never blocks it
+        if (!useRegex) {
+            api.get<{ domains: DomainHit[] }>(`/api/log-viewer/domains?q=${encodeURIComponent(query.trim())}`)
+                .then((res) => { if (res.success && res.result) setDomains(res.result.domains); })
+                .catch(() => { /* optional */ });
+        }
         try {
             const res = await api.post<LogSearchResult>('/api/log-viewer/search-all', {
                 query: query.trim(),
@@ -262,6 +280,47 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                     {error && (
                         <div className="py-2 px-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
                             {error}
+                        </div>
+                    )}
+                    {domains.length > 0 && (
+                        <div className="space-y-2">
+                            <p className="text-xs text-gray-500">{t('dashboard.searchDomains', { count: domains.length })}</p>
+                            <div className="grid gap-2 sm:grid-cols-2 max-h-72 overflow-y-auto">
+                                {domains.map((d) => (
+                                    <div key={d.domain} className="rounded-lg border border-theme-border bg-theme-primary p-2.5 space-y-1.5">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <DomainInitial domain={d.domain} size={16} />
+                                            <span className="font-mono text-sm text-gray-200 truncate" title={d.domain}>{d.domain}</span>
+                                            {d.npm && !d.npm.enabled && (
+                                                <span className="text-[10px] px-1.5 rounded bg-gray-700 text-gray-400">{t('dashboard.searchDomainDisabled')}</span>
+                                            )}
+                                            {d.npm?.ssl && <span className="text-[10px] px-1.5 rounded bg-emerald-500/15 text-emerald-400">SSL</span>}
+                                        </div>
+                                        {d.aliases.length > 0 && (
+                                            <p className="text-[11px] text-gray-500 truncate" title={d.aliases.join(', ')}>+ {d.aliases.join(', ')}</p>
+                                        )}
+                                        <div className="text-[11px] text-gray-400 space-y-0.5 font-mono">
+                                            <div>IP : {d.ip ?? <span className="text-gray-600">{t('dashboard.searchDomainNoIp')}</span>}</div>
+                                            {d.npm?.forward && <div>NPM → {d.npm.forward}</div>}
+                                        </div>
+                                        <div className="flex flex-wrap gap-1">
+                                            {d.files.length === 0 && <span className="text-[11px] text-gray-600">{t('dashboard.searchDomainNoLogs')}</span>}
+                                            {d.files.map((f) => (
+                                                <button
+                                                    key={f.path}
+                                                    type="button"
+                                                    onClick={() => onOpenFile(f.pluginId, f.path, f.logType)}
+                                                    title={f.path}
+                                                    className="flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border border-theme-border text-gray-300 hover:border-cyan-500/50 hover:text-cyan-300"
+                                                >
+                                                    <img src={getPluginIcon(f.pluginId)} alt="" className="w-3 h-3 opacity-80" />
+                                                    {f.pluginId === 'npm' ? 'NPM' : 'Apache'} {f.logType}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
                         </div>
                     )}
                     {result && (
