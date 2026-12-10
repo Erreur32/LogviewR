@@ -21,6 +21,7 @@ import { compileSafeRegex } from '../utils/safeRegex.js';
 import { AppConfigRepository } from '../database/models/AppConfig.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { allowedLogRoots, isPathUnderRoots, LogPathDeniedError } from '../services/logPathGuard.js';
+import { searchDomains } from '../services/domainSearchService.js';
 import { resolveClientIp } from '../utils/clientIp.js';
 import { generateRegexFromLogLine } from '../services/regexGeneratorService.js';
 import { APACHE_ACCESS_VHOST_COMBINED_REGEX } from '../plugins/apache/ApacheParser.js';
@@ -1712,6 +1713,21 @@ function isLogSourcePlugin(plugin: any): plugin is LogSourcePlugin {
  * GET /api/log-viewer/os-type
  * Get OS type for host-system plugin
  */
+/**
+ * GET /api/log-viewer/domains?q=theme
+ * Domains (NPM proxy hosts, Apache vhosts) matching q, with proxy target, resolved IP and
+ * their current log files. Used by the dashboard search card next to the log search.
+ */
+router.get('/domains', async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : '';
+    try {
+        res.json({ success: true, result: { domains: await searchDomains(q) } });
+    } catch (error) {
+        logger.error('LogViewer', 'Domain search failed:', error);
+        res.json({ success: true, result: { domains: [], error: 'Domain search failed' } });
+    }
+});
+
 router.get('/os-type', async (req, res) => {
     try {
         const { detectOS } = await import('../plugins/host-system/OSDetector.js');

@@ -206,6 +206,7 @@ Les routes `/api/log-viewer` demandent un JWT et sont limitées à 150 requêtes
 | POST | `/plugins/:pluginId/read-direct` | Lire et analyser un fichier (répertoires autorisés seulement, sinon 403) |
 | POST | `/plugins/:pluginId/read-raw` | Lire les lignes brutes (répertoires autorisés seulement, sinon 403) |
 | POST | `/search-all` | Recherche dans tous les logs |
+| GET | `/domains?q=` | Domaines contenant `q` (cadre de recherche du tableau de bord) |
 | GET | `/error-summary` | Résumé des erreurs (cache 60 s) |
 | POST | `/error-summary/invalidate` | Vider le cache |
 | POST | `/error-summary/analyze-file` | Analyser un gros fichier (répertoires autorisés seulement, sinon 403) |

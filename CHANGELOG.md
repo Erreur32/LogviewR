@@ -5,6 +5,18 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.12] - 2026-12-10
+
+### For users
+
+- **Dashboard search also finds domains:** type part of a name (e.g. `theme`) and the search card lists the matching NPM proxy hosts and Apache vhosts above the log results, each with its favicon, other names, resolved IP, NPM target (`http://host:port`), SSL and disabled badges, and one button per current log file (NPM / Apache, access / error) that opens it. Not shown in regex mode.
+
+### Technical
+
+- `GET /api/log-viewer/domains?q=` (auth, log-viewer rate limit): `server/services/domainSearchService.ts` (`searchDomains()`, `apacheVhost()`), max 20 hits, DNS lookup with a 1.5 s timeout.
+- `readNpmProxyHosts()` in `server/routes/plugins.ts`: proxy hosts read once from NPM's database (read-only).
+- Tests: `domainSearchService.test.ts`.
+
 ## [0.17.11] - 2026-12-10
 
 ### For users

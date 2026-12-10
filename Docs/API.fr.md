@@ -202,6 +202,7 @@ Accès : `requireAuth` sur tout le routeur, `requireAdmin` là où c'est indiqu�
 | GET | `/custom-regexes` | auth | Toutes les regex personnalisées |
 | POST | `/generate-regex` | auth | Générer une regex à partir d'une ligne d'exemple |
 | POST | `/search-all` | auth | Recherche dans tous les fichiers de logs |
+| GET | `/domains?q=` | auth | Domaines (proxy hosts NPM, vhosts Apache) contenant `q` : alias, IP résolue, cible NPM, fichiers de logs actuels |
 | GET | `/error-summary` | auth | Résumé des erreurs sur l'ensemble des fichiers |
 | GET | `/error-summary/progress` | auth | Avancement du résumé des erreurs |
 | POST | `/error-summary/invalidate` | auth | Vider le cache du résumé des erreurs |

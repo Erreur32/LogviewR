@@ -206,6 +206,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 | POST | `/plugins/:pluginId/read-direct` | Read and parse a file (allowed directories only, else 403) |
 | POST | `/plugins/:pluginId/read-raw` | Read raw lines (allowed directories only, else 403) |
 | POST | `/search-all` | Search across all logs |
+| GET | `/domains?q=` | Domains matching `q` (dashboard search card) |
 | GET | `/error-summary` | Error summary (cached 60 s) |
 | POST | `/error-summary/invalidate` | Clear the cache |
 | POST | `/error-summary/analyze-file` | Analyze one large file (allowed directories only, else 403) |
