@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import { compileSafeRegex } from './utils/safeRegex.js';
+import { requireHttps } from './middleware/requireHttps.js';
 import path from 'node:path';
 import http from 'node:http';
 import os from 'node:os';
@@ -94,38 +96,31 @@ function getCorsConfig() {
     if (corsConfigJson) {
       const corsConfig = JSON.parse(corsConfigJson);
       
-      // Process allowedOrigins - convert regex strings to RegExp objects
-      // Default to false (same-origin) if no allowedOrigins configured — never default to true (wildcard)
-      let origin: boolean | string[] | RegExp[] = corsConfig.allowedOrigins || false;
-      if (Array.isArray(origin)) {
-        const processedOrigin: (string | RegExp)[] = (origin as string[]).map((o: string): string | RegExp => {
-          // Check if it's a regex pattern (starts and ends with /)
-          if (typeof o === 'string' && o.startsWith('/') && o.endsWith('/')) {
-            try {
-              const pattern = o.slice(1, -1); // Remove leading and trailing /
-              return new RegExp(pattern);
-            } catch {
-              return o; // If regex is invalid, return as string
-            }
-          }
-          return o;
-        });
-        // Check if all are strings or all are RegExp
-        const allStrings = processedOrigin.every(item => typeof item === 'string');
-        const allRegExp = processedOrigin.every(item => item instanceof RegExp);
-        if (allStrings) {
-          origin = processedOrigin as string[];
-        } else if (allRegExp) {
-          origin = processedOrigin as RegExp[];
+      // allowedOrigins: exact origins ("https://app.example.fr") or /regex/ patterns. '*' is not
+      // accepted: a self-hosted dashboard never needs every website on the Internet to call it.
+      // Each request origin is checked against the list (no list = same-origin only).
+      const entries: unknown[] = Array.isArray(corsConfig.allowedOrigins) ? corsConfig.allowedOrigins : [];
+      if (corsConfig.allowedOrigins === '*' || entries.includes('*')) {
+        logger.warn('Server', "CORS: '*' is ignored, list the allowed origins explicitly");
+      }
+      const exact = new Set<string>();
+      const patterns: RegExp[] = [];
+      for (const entry of entries) {
+        if (typeof entry !== 'string' || entry === '*') continue;
+        if (entry.length > 2 && entry.startsWith('/') && entry.endsWith('/')) {
+          try { patterns.push(compileSafeRegex(entry.slice(1, -1))); } catch { /* invalid or unsafe pattern: skipped */ }
         } else {
-          // Mixed types - keep as is (will be treated as string[] | RegExp[])
-          origin = processedOrigin as string[] | RegExp[];
+          exact.add(entry);
         }
       }
-      
+      const isAllowedOrigin = (requestOrigin: string): boolean =>
+        exact.has(requestOrigin) || patterns.some((re) => re.test(requestOrigin));
+      const origin: cors.CorsOptions['origin'] = exact.size + patterns.length === 0
+        ? false
+        : (requestOrigin, callback) => callback(null, requestOrigin !== undefined && isAllowedOrigin(requestOrigin));
       return {
-        origin: (typeof origin === 'string' && origin === '*') ? true : origin,
-        credentials: corsConfig.allowCredentials !== undefined ? corsConfig.allowCredentials : true,
+        origin,
+        credentials: corsConfig.allowCredentials ?? true,
         methods: corsConfig.allowedMethods || ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
         allowedHeaders: corsConfig.allowedHeaders || ['Content-Type', 'Authorization', 'X-Requested-With']
       };
@@ -155,6 +150,9 @@ function getCorsConfig() {
 
 app.use(cors(getCorsConfig()));
 
+// REQUIRE_HTTPS=true: refuse plain HTTP (see middleware/requireHttps.ts)
+app.use(requireHttps);
+
 // Security headers — applied to every response
 app.use((_req, res, next) => {
     res.removeHeader('X-Powered-By');
@@ -167,8 +165,10 @@ app.use((_req, res, next) => {
     if (process.env.NODE_ENV === 'production') {
         res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
-    // CSP — restrict sources while allowing Leaflet tiles, GitHub API, and WebSocket connections
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://way.myoueb.fr; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://services.arcgisonline.com https://*.tile.openstreetmap.org; connect-src 'self' ws: wss: https://api.github.com https://way.myoueb.fr; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'");
+    // CSP: Leaflet tiles, GitHub API (About page) and WebSocket connections. No inline script:
+    // the built index.html only loads bundled modules, so an injected <script> cannot run.
+    // (way.myoueb.fr, the removed analytics script, is gone too.)
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://services.arcgisonline.com https://*.tile.openstreetmap.org; connect-src 'self' ws: wss: https://api.github.com; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
     next();
 });
 
@@ -439,12 +439,8 @@ function getHostMachineIP(): string | null {
   return null;
 }
 
-// Check JWT secret on startup and notify if default or auto-generated
-const defaultSecret = 'change-me-in-production-please-use-strong-secret';
-const jwtSecret = process.env.JWT_SECRET || defaultSecret;
-const jwtSecretIsDefault = !process.env.JWT_SECRET || jwtSecret === defaultSecret;
-
-if (jwtSecretIsDefault) {
+// Notify at startup when JWT_SECRET is too short (an unset one is replaced by a random stored secret)
+if (authService.isJwtSecretWeak()) {
   securityNotificationService.notifyJwtSecretWarning().catch(err => {
     logger.error('Security', 'Failed to send JWT secret warning notification:', err);
   });
@@ -529,7 +525,8 @@ server.listen(port, host, () => {
   
   if (isProduction) {
     // Production mode (Docker): check for configured domain first, then use host IP
-    const dashboardPort = process.env.DASHBOARD_PORT || '7500';
+    // network_mode: host serves on PORT; DASHBOARD_PORT only matters with a bridge `ports:` mapping
+    const dashboardPort = process.env.DASHBOARD_PORT || String(config.port);
     const publicUrl = getPublicUrl();
     
     if (publicUrl) {
@@ -537,43 +534,42 @@ server.listen(port, host, () => {
       frontendWebUrl = publicUrl;
       frontendLocalUrl = publicUrl;
       apiUrl = publicUrl;
-      wsUrl = publicUrl.replace(/^http/, 'ws') + '/ws/connection';
+      wsUrl = publicUrl.replace(/^http/, 'ws') + '/ws/log-viewer';
     } else if (hostIP) {
       // No domain configured: use host IP
       frontendWebUrl = `http://${hostIP}:${dashboardPort}`;
       frontendLocalUrl = frontendWebUrl;
       apiUrl = `http://${hostIP}:${dashboardPort}`;
-      wsUrl = `ws://${hostIP}:${dashboardPort}/ws/connection`;
+      wsUrl = `ws://${hostIP}:${dashboardPort}/ws/log-viewer`;
     } else {
       // Fallback: use container IP or localhost
       const fallbackIP = containerIP || 'localhost';
       frontendWebUrl = `http://${fallbackIP}:${dashboardPort}`;
       frontendLocalUrl = frontendWebUrl;
       apiUrl = `http://${fallbackIP}:${dashboardPort}`;
-      wsUrl = `ws://${fallbackIP}:${dashboardPort}/ws/connection`;
+      wsUrl = `ws://${fallbackIP}:${dashboardPort}/ws/log-viewer`;
     }
   } else if (isDockerDev) {
-    // Docker dev mode: use host ports from docker-compose.dev.yml (DASHBOARD_PORT and SERVER_PORT)
-    // These are the ports exposed on the host machine, not the container ports
-    const dashboardPort = process.env.DASHBOARD_PORT || '3777'; // Host port for frontend
-    const serverPort = process.env.SERVER_PORT || '3779'; // Host port for backend
+    // Docker dev mode: host ports of the Vite client (same default as vite.config.ts) and of the API
+    const dashboardPort = process.env.DASHBOARD_PORT || process.env.VITE_PORT || '5175';
+    const serverPort = process.env.SERVER_PORT || String(config.port);
     const networkIP = getNetworkIP();
     
     if (hostIP) {
       frontendWebUrl = `http://${hostIP}:${dashboardPort}`;
       frontendLocalUrl = `http://localhost:${dashboardPort}`;
       apiUrl = `http://${hostIP}:${serverPort}`;
-      wsUrl = `ws://${hostIP}:${serverPort}/ws/connection`;
+      wsUrl = `ws://${hostIP}:${serverPort}/ws/log-viewer`;
     } else if (networkIP) {
       frontendWebUrl = `http://${networkIP}:${dashboardPort}`;
       frontendLocalUrl = `http://localhost:${dashboardPort}`;
       apiUrl = `http://${networkIP}:${serverPort}`;
-      wsUrl = `ws://${networkIP}:${serverPort}/ws/connection`;
+      wsUrl = `ws://${networkIP}:${serverPort}/ws/log-viewer`;
     } else {
       frontendWebUrl = `http://localhost:${dashboardPort}`;
       frontendLocalUrl = frontendWebUrl;
       apiUrl = `http://localhost:${serverPort}`;
-      wsUrl = `ws://localhost:${serverPort}/ws/connection`;
+      wsUrl = `ws://localhost:${serverPort}/ws/log-viewer`;
     }
   } else {
     // NPM dev mode: frontend is on Vite dev server, backend on configured port
@@ -586,7 +582,7 @@ server.listen(port, host, () => {
     frontendLocalUrl = `http://localhost:${vitePort}`;
     frontendWebUrl = networkIP ? `http://${networkIP}:${vitePort}` : frontendLocalUrl;
     apiUrl = `http://localhost:${actualServerPort}`;
-    wsUrl = `ws://localhost:${actualServerPort}/ws/connection`;
+    wsUrl = `ws://localhost:${actualServerPort}/ws/log-viewer`;
   }
   
   // ANSI color codes for terminal output
@@ -620,7 +616,7 @@ server.listen(port, host, () => {
   };
 
   // Read app version from package.json
-  let appVersion = '0.17.10'; // Default fallback
+  let appVersion = '0.17.11'; // Default fallback
   try {
     const packageJsonPath = path.join(__dirname, '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));

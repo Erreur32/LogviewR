@@ -273,7 +273,7 @@ class SecurityNotificationService {
             type: 'jwt_secret_warning',
             severity: 'critical',
             title: 'Avertissement JWT Secret',
-            message: 'Le secret JWT par défaut est utilisé. Changez-le en production !'
+            message: 'JWT_SECRET fait moins de 32 caractères : remplacez-le (openssl rand -base64 32).'
         });
     }
 

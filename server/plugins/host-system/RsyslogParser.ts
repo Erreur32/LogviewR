@@ -164,7 +164,7 @@ export async function parseRsyslogConf(rsyslogPath: string): Promise<RsyslogLogF
         } catch (err) {
             // rsyslog.d directory doesn't exist or can't be read - this is normal, not an error
             // Only log in debug mode to avoid cluttering logs
-            if (process.env.DEBUG) {
+            if (process.env.DEBUG === 'true') {
                 console.debug(`[RsyslogParser] Could not read rsyslog.d directory:`, err);
             }
         }

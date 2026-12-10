@@ -5,6 +5,34 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.11] - 2026-12-10
+
+### For users
+
+- **Login:**
+  - Failing logins with the admin username no longer locks the admin out from the address they last signed in from (that address keeps its own IP lock).
+  - An unknown username and a wrong password get the same answer in the same time; "account disabled" is only shown when the password is right. The login form no longer tells which usernames exist.
+  - The "new address" login notification works again (it compared the address with itself).
+- **JWT secret warning:** shown only when `JWT_SECRET` is set to fewer than 32 characters. An unset secret is replaced by a strong random one, so the old "Default JWT secret detected" warning was a false alarm. The login screen warning now actually loads (the route needed a session the screen did not have yet).
+- The theme (global for every user) can only be changed by an admin, and its custom colors are checked.
+- Content-Security-Policy: no inline scripts, no more `way.myoueb.fr` (the removed analytics), `frame-ancestors 'none'`.
+- A fresh install no longer logs `no such table: app_config` errors at first start, and applies the database performance settings right away.
+- MCP: `mcp_pending_status` only shows the caller's own queued actions.
+- **`REQUIRE_HTTPS=true` now works:** plain HTTP page loads are redirected to `https://`, API calls get 403 `HTTPS_REQUIRED` (HTTPS = TLS, or `X-Forwarded-Proto: https` from a trusted proxy; local healthchecks pass). Before, it was only displayed.
+- `DASHBOARD_PORT` defaults: the startup banner follows `PORT` in production (was a fixed 7500) and the Vite port in Docker dev (was 3777); its WebSocket URL shows `/ws/log-viewer`.
+- CORS: an origin `*` is ignored (warning in the logs); list the allowed origins instead.
+
+### For developers
+
+- `authService.login()`: bcrypt compare against a cached dummy hash for unknown users, disabled checked after the password. `users.ts` reads `lastLoginIp` before login (lock exception, `isNewIp`).
+- `authService.isJwtSecretWeak()` (`MIN_JWT_SECRET_LENGTH = 32`, env secret only) used by `/api/system/security-status` (now public, rate limited), `/api/system/security` and the startup notification.
+- `settings.ts`: `POST /theme` admin only, `cleanCustomColors()`. `index.ts`: CSP without `'unsafe-inline'` in `script-src`; CORS `*` ignored.
+- Fail2ban plugin `/geo/:ip`, `/ip/:ip`, `/map/resolve/:ip` validate with `isIP()`.
+- `connection.ts`: perf config applied after the schema on a fresh DB. `DEBUG` read as `=== 'true'` everywhere.
+- MCP allowlist comment and docs: env and admin lists are a union (behavior unchanged).
+- `server/middleware/requireHttps.ts` (`classifyTransport()`), mounted before the routes; `getTrustedProxyIps()` exported from `clientIp.ts`. `express-rate-limit` on `/api/settings` (120/min).
+- Tests: login enumeration cases in `authSession.test.ts`, `requireHttps.test.ts`.
+
 ## [0.17.10] - 2026-12-10
 
 ### For users

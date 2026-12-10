@@ -5,6 +5,8 @@
  */
 
 import { Router } from 'express';
+import expressRateLimit from 'express-rate-limit';
+import { resolveClientIp } from '../utils/clientIp.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { asyncHandler, createError } from '../middleware/errorHandler.js';
 import { AppConfigRepository } from '../database/models/AppConfig.js';
@@ -19,6 +21,17 @@ import {
 import { invalidateErrorSummaryCache } from '../services/errorSummaryService.js';
 
 const router = Router();
+
+// Settings reads and writes: 120/min per client IP
+router.use(expressRateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => resolveClientIp(req),
+    validate: { trustProxy: false },
+    message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } },
+}));
 
 /**
  * GET /api/settings/theme
@@ -55,7 +68,22 @@ router.get('/theme', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
  * POST /api/settings/theme
  * Update theme configuration
  */
-router.post('/theme', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
+// Theme is global (every user sees it): admin only. Colors are checked so a value cannot carry
+// anything else into the CSS variables (url(...) to an outside host, extra declarations).
+const COLOR_RE = /^(#[0-9a-f]{3,8}|(rgb|hsl)a?\([0-9.,%\s/]+\)|[a-z]{3,20})$/i;
+const COLOR_KEY_RE = /^[a-zA-Z][a-zA-Z0-9-]{0,40}$/;
+function cleanCustomColors(input: unknown): Record<string, string> {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+    const out: Record<string, string> = {};
+    for (const [key, value] of Object.entries(input as Record<string, unknown>).slice(0, 64)) {
+        if (!COLOR_KEY_RE.test(key) || typeof value !== 'string') continue;
+        const color = value.trim();
+        if (color.length <= 64 && COLOR_RE.test(color)) out[key] = color;
+    }
+    return out;
+}
+
+router.post('/theme', requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
     try {
         const { theme, customColors, cardOpacity } = req.body;
 
@@ -74,9 +102,10 @@ router.post('/theme', requireAuth, asyncHandler(async (req: AuthenticatedRequest
             theme: theme || 'dark'
         };
 
-        // Add custom colors if provided and not empty
-        if (customColors && Object.keys(customColors).length > 0) {
-            themeConfig.customColors = customColors;
+        // Add custom colors if provided and not empty (invalid entries are dropped)
+        const colors = cleanCustomColors(customColors);
+        if (Object.keys(colors).length > 0) {
+            themeConfig.customColors = colors;
         }
 
         // Add card opacity if provided (0.1-1)

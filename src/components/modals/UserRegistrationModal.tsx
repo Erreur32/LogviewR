@@ -146,11 +146,11 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                             <AlertTriangle size={20} className="text-amber-400 mt-0.5 flex-shrink-0" />
                             <div className="flex-1">
                                 <h3 className="text-sm font-semibold text-amber-400 mb-2">
-                                    ⚠️ JWT_SECRET non configuré
+                                    ⚠️ JWT_SECRET trop court
                                 </h3>
                                 <p className="text-xs text-amber-300 mb-3">
-                                    Le secret JWT n'est pas configuré ou utilise la valeur par défaut. 
-                                    <strong className="text-amber-200"> C'est un risque de sécurité important !</strong>
+                                    JWT_SECRET fait moins de 32 caractères : un jeton de session pourrait être forgé.
+                                    <strong className="text-amber-200"> Remplacez-le par une valeur aléatoire.</strong>
                                 </p>
                                 <div className="bg-amber-950/50 border border-amber-800 rounded p-3 mb-3">
                                     <p className="text-xs font-semibold text-amber-200 mb-2">Comment corriger :</p>

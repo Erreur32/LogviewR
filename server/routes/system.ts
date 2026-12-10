@@ -74,7 +74,7 @@ router.get('/environment', environmentRateLimit, requireAuth, asyncHandler(async
   }
   
   // Read app version
-  let appVersion = '0.17.10';
+  let appVersion = '0.17.11';
   try {
     const packageJsonPath = path.join(__dirname, '..', '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));
@@ -125,34 +125,25 @@ function sysRateLimit(maxReq: number, windowMs: number) {
         next();
     };
 }
-router.get('/security-status', sysRateLimit(10, 60_000), requireAuth, asyncHandler(async (req, res) => {
-  const defaultSecrets = [
-    'change-me-in-production-please-use-strong-secret',
-    'dev_secret_change_in_production'
-  ];
-  const jwtSecret = process.env.JWT_SECRET || defaultSecrets[0];
-  const jwtSecretIsDefault = !process.env.JWT_SECRET || defaultSecrets.includes(jwtSecret);
-  
+// Public (the login and first-run screens call it before anyone is signed in), rate limited.
+// It only tells whether JWT_SECRET is weak; an unset secret is replaced by a random one, which is fine.
+router.get('/security-status', sysRateLimit(10, 60_000), asyncHandler(async (_req, res) => {
+  const jwtSecretIsDefault = authService.isJwtSecretWeak();
   res.json({
     success: true,
     result: {
       jwtSecretIsDefault,
-      message: jwtSecretIsDefault 
-        ? 'JWT_SECRET is not set or using default value. Please set a secure JWT_SECRET environment variable.'
-        : 'JWT_SECRET is properly configured.'
+      message: jwtSecretIsDefault
+        ? 'JWT_SECRET is too short. Set a random one: openssl rand -base64 32'
+        : 'JWT secret is strong (from JWT_SECRET, or generated and stored in the database).'
     }
   });
 }));
 
 // GET /api/system/security - Get security configuration and status
 router.get('/security', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
-  const defaultSecrets = [
-    'change-me-in-production-please-use-strong-secret',
-    'dev_secret_change_in_production'
-  ];
-  const jwtSecret = process.env.JWT_SECRET || defaultSecrets[0];
-  const jwtSecretIsDefault = !process.env.JWT_SECRET || defaultSecrets.includes(jwtSecret);
-  
+  const jwtSecretIsDefault = authService.isJwtSecretWeak();
+
   const config = bruteForceProtection.getConfig();
   
   // Get current session timeout from authService (reads from DB or env var)

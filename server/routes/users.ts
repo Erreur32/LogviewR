@@ -135,8 +135,14 @@ router.post('/login', rateLimit(10, 60_000), asyncHandler(async (req, res) => {
     // Get client IP address (handles Docker/proxy headers)
     const clientIp = getClientIp(req);
 
-    // Check brute force protection for username
-    if (bruteForceProtection.isBlocked(username)) {
+    // Read before login() updates it: last address this account signed in from
+    const knownUser = UserRepository.findByUsername(username);
+    const lastIp = knownUser?.lastLoginIp;
+
+    // Check brute force protection for username. The address the account last signed in from
+    // is not held back by a username lock (only by its own IP lock): otherwise anyone could keep
+    // the admin locked out just by failing logins with that username.
+    if (bruteForceProtection.isBlocked(username) && !(clientIp && lastIp && clientIp === lastIp)) {
         metricsCollector.recordAuthLogin('blocked');
         const remainingTime = bruteForceProtection.getRemainingLockoutTime(username);
         await securityNotificationService.notifyBlockedLogin(
@@ -177,9 +183,8 @@ router.post('/login', rateLimit(10, 60_000), asyncHandler(async (req, res) => {
             bruteForceProtection.recordSuccessfulAttempt(clientIp);
         }
 
-        // Check if this is a new IP address for this user
-        const user = UserRepository.findByUsername(username);
-        const isNewIp = user && user.lastLoginIp && user.lastLoginIp !== clientIp;
+        // New address for this user (compared with the one before this login)
+        const isNewIp = Boolean(lastIp) && lastIp !== clientIp;
 
         // Record metrics (aggregated, no username)
         metricsCollector.recordAuthLogin('success');
@@ -189,7 +194,7 @@ router.post('/login', rateLimit(10, 60_000), asyncHandler(async (req, res) => {
             result.user.id,
             result.user.username,
             clientIp,
-            isNewIp || false
+            isNewIp
         );
 
         // Log login

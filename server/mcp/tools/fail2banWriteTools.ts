@@ -15,6 +15,7 @@ import {
 } from '../writeActions.js';
 import { McpPendingActionRepository } from '../../database/models/McpPendingAction.js';
 import { jsonResult, errorResult, withMcpGuard } from '../mcpConfig.js';
+import { getMcpContext } from '../requestContext.js';
 
 const gateSchema = { confirm: z.boolean().optional(), dryRun: z.boolean().optional() };
 
@@ -54,7 +55,8 @@ export function registerFail2banWriteTools(server: McpServer): void {
         },
         withMcpGuard(async ({ id }) => {
             const action = McpPendingActionRepository.findById(id);
-            if (!action) return errorResult(`No pending action #${id}.`);
+            // Another token's queued action (its params, its outcome) is not this caller's business
+            if (!action || action.actor !== getMcpContext().actor) return errorResult(`No pending action #${id}.`);
             const { toolName, params, status, createdAt, expiresAt, decidedAt, resultMessage } = action;
             return jsonResult({ id, toolName, params, status, createdAt, expiresAt, decidedAt, resultMessage });
         })

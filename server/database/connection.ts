@@ -72,12 +72,15 @@ export function getDatabase(): Database.Database {
         // Apply basic WAL mode first (required before other configs)
         db.pragma('journal_mode = WAL');
         
-        // Apply performance configuration (will set other optimizations)
-        // Note: initializeDatabaseConfig will be called after schema initialization
-        try {
-            initializeDatabaseConfig();
-        } catch (error) {
-            logger.warn('Database', 'Failed to initialize database config (will retry after schema init):', error);
+        // Apply performance configuration (stored in app_config). On a fresh database the table
+        // does not exist yet: initializeDatabase() applies it once the schema is created.
+        const hasAppConfig = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_config'").get();
+        if (hasAppConfig) {
+            try {
+                initializeDatabaseConfig();
+            } catch (error) {
+                logger.warn('Database', 'Failed to initialize database config:', error);
+            }
         }
         
         if (dbPath !== ':memory:') {
@@ -527,5 +530,12 @@ export function initializeDatabase(): void {
     `);
 
     logger.success('Database', 'Schema initialized');
+
+    // Fresh database: the performance settings could not be applied when it was opened
+    try {
+        initializeDatabaseConfig();
+    } catch (error) {
+        logger.warn('Database', 'Failed to initialize database config:', error);
+    }
 }
 

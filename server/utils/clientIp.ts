@@ -17,7 +17,7 @@ function normalizeIp(ip: string): string {
     return ip.replace(/^::ffff:/, '');
 }
 
-function getTrustedProxyIps(): string[] {
+export function getTrustedProxyIps(): string[] {
     const fromEnv = process.env.TRUSTED_PROXY_IPS;
     const extra = fromEnv ? fromEnv.split(',').map((s) => s.trim()).filter(Boolean) : [];
     return [...new Set(['127.0.0.1', '::1', ...extra])];

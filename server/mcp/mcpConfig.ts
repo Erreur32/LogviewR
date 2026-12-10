@@ -94,7 +94,8 @@ export function getMcpHttpAllowedOrigins(): string[] {
 
 /**
  * CSV of IPs/CIDRs allowed to reach /mcp, merges the DB-stored allowlist (managed from the admin
- * panel) with the MCP_HTTP_ALLOWED_IPS env var (an infra-level floor that can't be relaxed via the UI).
+ * panel) with the MCP_HTTP_ALLOWED_IPS env var. It is a union: an address in either list is accepted,
+ * and the env entries cannot be removed from the UI (they do not restrict the admin list).
  * Empty/unset falls back to MCP_DEFAULT_PRIVATE_RANGES (see getEffectiveMcpHttpAllowedIps).
  */
 export function getMcpHttpAllowedIps(): string[] {
