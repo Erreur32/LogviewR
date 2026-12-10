@@ -2,122 +2,116 @@
 
 > 🇬🇧 [Read in English](./NGINX_WEBSOCKET_CONFIG.md)
 
-## Problème
+## 🐛 Problème
 
-En production avec nginx comme reverse proxy, les WebSockets peuvent échouer avec l'erreur :
-```
-WebSocket connection to 'wss://domain.com/ws/connection' failed: Invalid frame header
-```
+Derrière un reverse proxy nginx, les connexions WebSocket échouent avec l'erreur « Invalid frame header », car par défaut nginx ne transmet pas les headers `Upgrade` et `Connection` nécessaires à la négociation WebSocket.
 
-## Solution
+## ✅ Solution
 
-Nginx doit être configuré pour gérer l'upgrade WebSocket. Ajoutez cette configuration dans votre bloc `location` :
+### 1. Bloc principal `location /`
 
 ```nginx
 location / {
-    proxy_pass http://localhost:7505;
+    proxy_pass http://127.0.0.1:7500;
     proxy_http_version 1.1;
-    
-    # Headers pour WebSocket
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
-    
-    # Timeouts pour WebSocket (important)
-    proxy_read_timeout 86400;
-    proxy_send_timeout 86400;
-}
-
-# Configuration spécifique pour les WebSockets
-location /ws/ {
-    proxy_pass http://localhost:7505;
-    proxy_http_version 1.1;
-    
-    # Upgrade WebSocket
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    
-    # Headers standards
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    
-    # Timeouts longs pour WebSocket
-    proxy_read_timeout 86400;
-    proxy_send_timeout 86400;
-    proxy_connect_timeout 60s;
 }
 ```
 
-## Configuration complète exemple
+### 2. Bloc dédié `location /ws/` (obligatoire)
+
+```nginx
+location /ws/ {
+    proxy_pass http://127.0.0.1:7500;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 86400;
+}
+```
+
+**Headers essentiels** :
+- `proxy_set_header Upgrade $http_upgrade;` : transmet le header `Upgrade` qui demande le changement de protocole
+- `proxy_set_header Connection "upgrade";` : transmet le header `Connection: upgrade`
+- `proxy_read_timeout 86400;` : garde la connexion WebSocket ouverte (24 h)
+
+## 📋 Exemple complet : `logviewr.example.com`
 
 ```nginx
 server {
-    listen 80;
-    listen [::]:80;
-    server_name mwk.myoueb.fr;
-
-    # Redirection HTTPS
-    return 301 https://$server_name$request_uri;
-}
-
-server {
     listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name mwk.myoueb.fr;
+    server_name logviewr.example.com;
 
-    # Certificats SSL
-    ssl_certificate /path/to/cert.pem;
-    ssl_certificate_key /path/to/key.pem;
+    ssl_certificate /etc/letsencrypt/live/logviewr.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/logviewr.example.com/privkey.pem;
 
-    # Configuration WebSocket
     location / {
-        proxy_pass http://localhost:7505;
+        proxy_pass http://127.0.0.1:7500;
         proxy_http_version 1.1;
-        
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        
-        proxy_read_timeout 86400;
-        proxy_send_timeout 86400;
     }
 
-    # WebSocket spécifique
     location /ws/ {
-        proxy_pass http://localhost:7505;
+        proxy_pass http://127.0.0.1:7500;
         proxy_http_version 1.1;
-        
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        
         proxy_read_timeout 86400;
-        proxy_send_timeout 86400;
-        proxy_connect_timeout 60s;
+    }
+
+    listen 80;
+    if ($scheme = http) {
+        return 301 https://$host$request_uri;
     }
 }
 ```
 
-## Vérification
+## 🔍 Vérification
 
-1. Rechargez nginx : `sudo nginx -t && sudo systemctl reload nginx`
-2. Vérifiez les logs nginx : `sudo tail -f /var/log/nginx/error.log`
-3. Testez la connexion WebSocket depuis le navigateur
+### 1. Tester la configuration nginx
 
-## Notes importantes
+```bash
+nginx -t
+```
 
-- Les headers `Upgrade` et `Connection` sont **essentiels** pour WebSocket
-- Les timeouts longs (86400s = 24h) permettent aux WebSockets de rester ouverts
-- Le port `7505` correspond à `DASHBOARD_PORT` dans votre `docker-compose.yml`
+### 2. Recharger nginx
 
+```bash
+systemctl reload nginx
+# ou
+service nginx reload
+```
+
+### 3. Vérifier que le WebSocket se connecte
+
+Ouvrez la console du navigateur (F12) et vérifiez :
+```
+WebSocket connection to 'wss://logviewr.example.com/ws/logs' (et /ws/log-viewer) : doit être « open », pas « Invalid frame header »
+```
+
+### 4. Consulter les logs nginx
+
+```bash
+tail -f /var/log/nginx/error.log
+```
+
+## ⚠️ Notes importantes
+
+1. **`proxy_http_version 1.1` est obligatoire** : WebSocket exige HTTP/1.1 (pas 1.0)
+2. **Un bloc dédié `location /ws/` est obligatoire** : les headers ne peuvent pas être appliqués de façon conditionnelle dans un seul bloc `location /`
+3. **`proxy_read_timeout`** : à ajuster selon la durée pendant laquelle les connexions WebSocket inactives doivent rester ouvertes
+4. Si vous utilisez **Cloudflare** ou un autre CDN devant nginx, vérifiez que le support WebSocket y est aussi activé

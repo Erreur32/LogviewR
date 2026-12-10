@@ -10,21 +10,19 @@
 docker compose down
 ```
 
-### 2. Remove the volume (erases all data)
+### 2. Remove the data directory (erases all data)
 
 ⚠️ **WARNING**: This command deletes **ALL** data:
 - SQLite database (`dashboard.db`)
-- Freebox token (`freebox_token.json`)
 - All saved configuration
 
-```bash
-docker compose down -v
-```
+The data lives in `./data` (bind mount in `docker-compose.yml`), next to the compose file:
 
-Or to remove only the specific volume:
+Back it up first (it cannot be undone):
 
 ```bash
-docker volume rm viewerlog_data
+tar czf logviewr_backup_$(date +%Y%m%d_%H%M%S).tar.gz ./data
+rm -rf ./data
 ```
 
 ### 3. Pull the latest image from the registry
@@ -40,8 +38,7 @@ Make sure you have a `.env` file (optional but recommended):
 ```bash
 # Create a .env file with your variables
 cat > .env << EOF
-DASHBOARD_PORT=7505
-FREEBOX_HOST=mafreebox.freebox.fr
+PORT=7500
 JWT_SECRET=$(openssl rand -base64 32)
 EOF
 ```
@@ -57,7 +54,7 @@ docker compose up -d
 ### 6. Check the logs
 
 ```bash
-docker logs -f viewerlog
+docker logs -f logviewr
 ```
 
 ---
@@ -65,8 +62,10 @@ docker logs -f viewerlog
 ## 📋 Full commands (copy-paste)
 
 ```bash
-# 1. Stop and remove everything
-docker compose down -v
+# 1. Stop, back up the data, then remove it
+docker compose down
+tar czf logviewr_backup_$(date +%Y%m%d_%H%M%S).tar.gz ./data
+rm -rf ./data
 
 # 2. Pull the latest image
 docker compose pull
@@ -78,7 +77,7 @@ nano .env  # or your preferred editor
 docker compose up -d
 
 # 5. Watch the logs
-docker logs -f viewerlog
+docker logs -f logviewr
 ```
 
 ---
@@ -88,19 +87,19 @@ docker logs -f viewerlog
 ### Check that the container is running
 
 ```bash
-docker ps | grep viewerlog
+docker ps | grep logviewr
 ```
 
-### Check the volumes
+### Check the data directory
 
 ```bash
-docker volume ls | grep viewerlog
+ls -la ./data
 ```
 
 ### Check dashboard access
 
 ```bash
-curl http://localhost:7505/api/health
+curl http://127.0.0.1:7500/api/health
 ```
 
 ---
@@ -109,12 +108,10 @@ curl http://localhost:7505/api/health
 
 1. **JWT_SECRET**: After a reset, all users will need to log in again (previous JWT tokens will be invalid)
 
-2. **Freebox token**: You'll need to reconfigure Freebox authentication (create a new app_token)
+2. **Database**: All data (users, plugins, configuration) will be lost
 
-3. **Database**: All data (users, plugins, configuration) will be lost
-
-4. **Backup**: If you want to back up before wiping everything:
+3. **Backup**: If you want to back up before wiping everything:
    ```bash
-   # Back up the volume
-   docker run --rm -v viewerlog_data:/data -v $(pwd):/backup alpine tar czf /backup/viewerlog_backup_$(date +%Y%m%d_%H%M%S).tar.gz /data
+   # Back up the data directory
+   tar czf logviewr_backup_$(date +%Y%m%d_%H%M%S).tar.gz ./data
    ```

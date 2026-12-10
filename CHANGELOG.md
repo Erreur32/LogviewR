@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MCP: new read-only tool `favicon_get` (up to 50 domains per call), so dashboards such as MyServices can reuse the same icons.
 - Prometheus and InfluxDB exports: network download/upload were always missing. The exporter called a route that does not exist (`/api/system/server/network`) and read the wrong fields; it now reads `/api/system/network`.
 - Documentation: README install and docker-compose sections match the real files (`network_mode: host`, port 7500, no more "standard bridge" mode); new [API index](Docs/API.md); environment variable reference rewritten (correct dev ports 5175/3005, about 20 variables added, Freebox removed); BanviewR guide updated for 0.17.3 to 0.17.6; Log Analytics doc covers the daily rollup and the real 100-file limit.
+- Documentation clean-up: docs about removed features (UniFi plugin, `docker-compose.dev.yml`, MynetworK theme sync) moved to `Docs/archive/`; UniFi, Freebox and MynetworK leftovers removed from the troubleshooting, reset, Nginx WebSocket and HOST_ROOT_PATH guides (real WebSocket paths `/ws/logs` and `/ws/log-viewer`); internal release notes removed from the README.
 
 ### For developers
 

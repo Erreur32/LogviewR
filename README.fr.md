@@ -321,13 +321,11 @@ create 640 root adm
 - **[Favicons des domaines](Docs/FAVICONS.fr.md)** : icônes récupérées par le serveur sur chaque site (domaines locaux compris, aucun service tiers), API et outil MCP
 - **[Log Analytics](Docs/LOG_ANALYTICS.md)** : architecture et flux de données du tableau de bord analytique
 - **[Variables d'environnement](Docs/VARIABLES_ENVIRONNEMENT.fr.md)** : référence complète, par mode d'exécution
-- **[Configuration UniFi Controller](Docs/CONFIGURATION_UNIFI.fr.md)** : configurer le plugin UniFi
 - **[Fonctionnement de l'accès aux logs Docker](Docs/HOW_LOGS_ACCESS_WORKS.fr.md)** : explication du montage `/:/host:ro`
 - **[HOST_ROOT_PATH](Docs/HOST_ROOT_PATH.fr.md)** : accéder aux fichiers de l'hôte depuis le conteneur
 
 ### Docker
 
-- **[Comparatif des fichiers docker-compose](Docs/DOCKER_COMPOSE_COMPARISON.fr.md)** : quel fichier utiliser et quand
 - **[Tester Docker en local](Docs/TEST_LOCAL_DOCKER.fr.md)** : simuler la production avant de déployer
 - **[Réinitialiser une production](Docs/RESET_DOCKER_PROD.fr.md)** : procédure de remise à zéro
 

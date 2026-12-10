@@ -42,15 +42,15 @@ location /ws/ {
 - `proxy_set_header Connection "upgrade";` — forwards the `Connection: upgrade` header
 - `proxy_read_timeout 86400;` — keeps the WebSocket connection open (24h)
 
-## 📋 Full example — `mwk.myoueb.fr`
+## 📋 Full example: `logviewr.example.com`
 
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name mwk.myoueb.fr;
+    server_name logviewr.example.com;
 
-    ssl_certificate /etc/letsencrypt/live/mwk.myoueb.fr/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/mwk.myoueb.fr/privkey.pem;
+    ssl_certificate /etc/letsencrypt/live/logviewr.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/logviewr.example.com/privkey.pem;
 
     location / {
         proxy_pass http://127.0.0.1:7500;
@@ -100,7 +100,7 @@ service nginx reload
 
 Open the browser console (F12) and check for:
 ```
-WebSocket connection to 'wss://mwk.myoueb.fr/ws/...' — should show "open", not "Invalid frame header"
+WebSocket connection to 'wss://logviewr.example.com/ws/logs' (and /ws/log-viewer): should show "open", not "Invalid frame header"
 ```
 
 ### 4. Check nginx logs

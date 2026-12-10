@@ -10,21 +10,19 @@
 docker compose down
 ```
 
-### 2. Supprimer le volume (efface toutes les données)
+### 2. Supprimer le dossier de données (efface toutes les données)
 
 ⚠️ **ATTENTION** : Cette commande supprime **TOUTES** les données :
 - Base de données SQLite (`dashboard.db`)
-- Token Freebox (`freebox_token.json`)
 - Toutes les configurations sauvegardées
 
-```bash
-docker compose down -v
-```
+Les données sont dans `./data` (montage bind dans `docker-compose.yml`), à côté du fichier compose :
 
-Ou pour supprimer uniquement le volume spécifique :
+Sauvegardez-le d'abord (c'est irréversible) :
 
 ```bash
-docker volume rm viewerlog_data
+tar czf logviewr_backup_$(date +%Y%m%d_%H%M%S).tar.gz ./data
+rm -rf ./data
 ```
 
 ### 3. Récupérer la dernière image depuis le registry
@@ -40,8 +38,7 @@ Assurez-vous d'avoir un fichier `.env` (optionnel mais recommandé) :
 ```bash
 # Créer un fichier .env avec vos variables
 cat > .env << EOF
-DASHBOARD_PORT=7505
-FREEBOX_HOST=mafreebox.freebox.fr
+PORT=7500
 JWT_SECRET=$(openssl rand -base64 32)
 EOF
 ```
@@ -57,7 +54,7 @@ docker compose up -d
 ### 6. Vérifier les logs
 
 ```bash
-docker logs -f viewerlog
+docker logs -f logviewr
 ```
 
 ---
@@ -65,8 +62,10 @@ docker logs -f viewerlog
 ## 📋 Commandes complètes (copier-coller)
 
 ```bash
-# 1. Arrêter et supprimer tout
-docker compose down -v
+# 1. Arrêter, sauvegarder les données, puis les supprimer
+docker compose down
+tar czf logviewr_backup_$(date +%Y%m%d_%H%M%S).tar.gz ./data
+rm -rf ./data
 
 # 2. Récupérer la dernière image
 docker compose pull
@@ -78,7 +77,7 @@ nano .env  # ou votre éditeur préféré
 docker compose up -d
 
 # 5. Voir les logs
-docker logs -f viewerlog
+docker logs -f logviewr
 ```
 
 ---
@@ -88,19 +87,19 @@ docker logs -f viewerlog
 ### Vérifier que le conteneur tourne
 
 ```bash
-docker ps | grep viewerlog
+docker ps | grep logviewr
 ```
 
-### Vérifier les volumes
+### Vérifier le dossier de données
 
 ```bash
-docker volume ls | grep viewerlog
+ls -la ./data
 ```
 
 ### Vérifier l'accès au dashboard
 
 ```bash
-curl http://localhost:7505/api/health
+curl http://127.0.0.1:7500/api/health
 ```
 
 ---
@@ -109,13 +108,11 @@ curl http://localhost:7505/api/health
 
 1. **JWT_SECRET** : Après réinitialisation, tous les utilisateurs devront se reconnecter (les tokens JWT précédents seront invalides)
 
-2. **Token Freebox** : Vous devrez reconfigurer l'authentification Freebox (créer un nouvel app_token)
+2. **Base de données** : Toutes les données (utilisateurs, plugins, configurations) seront perdues
 
-3. **Base de données** : Toutes les données (utilisateurs, plugins, configurations) seront perdues
-
-4. **Backup** : Si vous voulez sauvegarder avant de tout effacer :
+3. **Backup** : Si vous voulez sauvegarder avant de tout effacer :
    ```bash
-   # Sauvegarder le volume
-   docker run --rm -v viewerlog_data:/data -v $(pwd):/backup alpine tar czf /backup/viewerlog_backup_$(date +%Y%m%d_%H%M%S).tar.gz /data
+   # Sauvegarder le dossier de données
+   tar czf logviewr_backup_$(date +%Y%m%d_%H%M%S).tar.gz ./data
    ```
 

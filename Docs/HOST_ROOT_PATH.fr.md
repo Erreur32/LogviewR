@@ -19,12 +19,12 @@ La variable d'environnement `HOST_ROOT_PATH` est utilisée pour accéder aux fic
 - **Nécessite** : Montage `/:/host:ro` ou montages spécifiques (`/proc:/host/proc:ro`, `/sys:/host/sys:ro`)
 
 ### 3. Accès aux logs (`HostSystemLogPlugin.ts`)
-- Accède aux logs du host via `/host/logs` (qui pointe vers `/var/log` du host)
-- **Nécessite** : Montage `/var/log:/host/logs:ro`
+- Accède aux logs du host via `/host/logs`, un lien symbolique vers `/host/var/log` créé par `docker-entrypoint.sh` (repli direct sur `/host/var/log` sinon)
+- **Nécessite** : Montage `/:/host:ro` (aucun montage `/var/log` séparé n'est nécessaire)
 
 ## 📦 Configuration dans docker-compose
 
-### Production (`docker-compose.yml`)
+### Production (`docker-compose.yml`, identique dans `docker-compose.fail2ban.yml`)
 ```yaml
 environment:
   HOST_ROOT_PATH: ${HOST_ROOT_PATH:-/host}
@@ -33,24 +33,11 @@ volumes:
   - /:/host:ro                    # ✅ Monté - Détection OS host fonctionne
   - /proc:/host/proc:ro
   - /sys:/host/sys:ro
-  - /var/log:/host/logs:ro
 ```
 **Résultat** : Détection OS du host ✅
 
-### Développement (`docker-compose.dev.yml`)
-```yaml
-environment:
-  HOST_ROOT_PATH: ${HOST_ROOT_PATH:-/host}
-
-volumes:
-  # - /:/host:ro                  # ❌ Commenté - Problèmes de permissions
-  - /proc:/host/proc:ro
-  - /sys:/host/sys:ro
-  - /var/log:/host/logs:ro
-```
-**Résultat** : Détection OS du conteneur (Alpine) ⚠️
-
-### Local (`docker-compose.local.yml`)
+### Build local (`docker-compose.local.yml`)
+Construit l'image en local pour les tests (conteneur `logviewr-local`, port `5175`) avec les mêmes montages hôte qu'en production.
 ```yaml
 environment:
   HOST_ROOT_PATH: ${HOST_ROOT_PATH:-/host}
@@ -59,7 +46,6 @@ volumes:
   - /:/host:ro                    # ✅ Monté - Détection OS host fonctionne
   - /proc:/host/proc:ro
   - /sys:/host/sys:ro
-  - /var/log:/host/logs:ro
 ```
 **Résultat** : Détection OS du host ✅
 
@@ -88,9 +74,8 @@ Si on retire la variable d'environnement :
 - ✅ Valeur par défaut `/host` fonctionne si le montage est présent
 - ✅ Pas de problème si le montage n'est pas présent (fallback vers `/etc/os-release` du conteneur)
 
-## 📝 Note sur docker-compose.dev.yml
+## 📝 Note sur docker-compose.local.yml
 
-Dans `docker-compose.dev.yml`, le montage `/:/host:ro` est commenté pour éviter les problèmes de permissions. Dans ce cas :
+`docker-compose.local.yml` monte `/:/host:ro` comme la production : la détection OS du host fonctionne donc aussi avec un build local. Dans un fichier compose personnalisé sans ce montage :
 - La détection OS utilisera `/etc/os-release` du conteneur Alpine
-- C'est acceptable pour le développement
-- Pour tester la détection OS du host, décommentez `/:/host:ro`
+- Les métriques système et les logs du host ne seront pas disponibles
