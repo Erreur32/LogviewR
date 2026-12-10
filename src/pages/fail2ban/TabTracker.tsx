@@ -5,7 +5,7 @@ import { card, cardH, F2bTooltip } from './helpers';
 import { List, Shield } from 'lucide-react';
 import type { TrackerEntry } from './types';
 import { GeoInfo } from './types';
-import { FlagImg } from './FlagImg';
+import { FlagImg } from '../../components/ui/FlagImg';
 import { getAppLanguage } from '../../i18n';
 import { getCached as getCachedRaw, setCached } from './cacheUtils';
 

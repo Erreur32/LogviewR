@@ -110,7 +110,7 @@ export async function runBanviewrMigration(): Promise<MigrateResult> {
 }
 
 /** i18n key (banviewr.settings.hint.*) saying what to do for a BanviewR / client error code */
-const HINTS = new Set(['UNREACHABLE', 'TIMEOUT', 'INVALID_RESPONSE', 'UNAUTHORIZED', 'FORBIDDEN', 'NO_TOKEN', 'VALIDATION', 'RATE_LIMITED']);
+const HINTS = new Set(['UNREACHABLE', 'TIMEOUT', 'INVALID_RESPONSE', 'UNAUTHORIZED', 'FORBIDDEN', 'NO_TOKEN', 'VALIDATION', 'RATE_LIMITED', 'BAD_TOKEN']);
 export function banviewrHintKey(code: string | undefined): string {
   if (code && HINTS.has(code)) return code;
   if (code?.startsWith('HTTP_')) return 'INVALID_RESPONSE';

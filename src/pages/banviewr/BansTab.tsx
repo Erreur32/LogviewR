@@ -5,7 +5,7 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
-import { Card, GeoCell, searchClass, selectClass, IpButton, LoadState, RefreshButton, UnreachableNotice, formatDate, formatDuration, useBanviewrRead } from './common';
+import { Card, GeoCell, JailLabel, searchClass, selectClass, IpButton, LoadState, RefreshButton, UnreachableNotice, formatDate, formatDuration, useBanviewrRead } from './common';
 import type { LocatedBan, ThreatRow, UnreachableHost } from './types';
 
 const Filter: React.FC<{ value: string; onChange: (v: string) => void }> = ({ value, onChange }) => {
@@ -46,7 +46,7 @@ export const BanTable: React.FC<{ bans: LocatedBan[]; onOpenIp?: (ip: string) =>
                 <IpButton ip={b.ip} onOpen={onOpenIp} />
                 {b.safe && <span className="ml-1.5 text-[10px] px-1 rounded bg-amber-500/15 text-amber-300" title={t('banviewr.safeRange')}>{b.safe}</span>}
               </td>
-              <td className="py-1.5 pr-3 font-mono text-xs">{b.jail}</td>
+              <td className="py-1.5 pr-3 text-xs"><JailLabel jail={b.jail} /></td>
               <td className="py-1.5 pr-3 whitespace-nowrap text-xs">{formatDate(b.bannedAt, i18n.language)}</td>
               <td className="py-1.5 pr-3 text-xs">{formatDuration(b.bantime, t('banviewr.permanent'), i18n.language)}</td>
               {showFailures && <td className="py-1.5 pr-3 text-right tabular-nums">{b.failures}</td>}
@@ -142,7 +142,7 @@ export const ThreatsTab: React.FC<{ onOpenIp: (ip: string) => void }> = ({ onOpe
                 <tr key={r.ip} className="border-t border-theme">
                   <td className="py-1.5 pr-3"><IpButton ip={r.ip} onOpen={onOpenIp} /></td>
                   <td className="py-1.5 pr-3 text-right tabular-nums text-red-300">{r.bans}</td>
-                  <td className="py-1.5 pr-3 font-mono text-xs">{r.jails.join(', ')}</td>
+                  <td className="py-1.5 pr-3 text-xs"><span className="flex flex-wrap gap-x-2 gap-y-1">{r.jails.map((j) => <JailLabel key={j} jail={j} />)}</span></td>
                   <td className="py-1.5 pr-3 text-xs whitespace-nowrap">{formatDate(r.firstBanAt, i18n.language)}</td>
                   <td className="py-1.5 pr-3 text-xs whitespace-nowrap">{formatDate(r.lastBanAt, i18n.language)}</td>
                   <td className="py-1.5 text-xs"><GeoCell geo={r.geo} /></td>

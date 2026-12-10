@@ -5,6 +5,20 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.6] - 2026-12-10
+
+### For users
+
+- BanviewR page (`/fail2ban`): country flags are real images in every list (active bans, history, threats, top countries, top addresses, IP panel). Emoji flags showed as two letters on Windows.
+- BanviewR page: each machine has its own color. In the multi-host view, jails show a colored badge with the machine name (active bans, history, threats, top jails, jails table), so bans of each server stand out.
+- BanviewR settings: saving a token that is not a BanviewR API token (it must start with `bvr_`) is refused with a clear message. Before, a wrong value (a password, or the short prefix shown in BanviewR's token list) was saved and every read failed with "Authentication required".
+
+### For developers
+
+- `FlagImg` moved from `src/pages/fail2ban/` to `src/components/ui/FlagImg.tsx` (kept when the Fail2ban plugin is removed in v0.18.0).
+- `src/pages/banviewr/common.tsx`: `CountryFlag`, `JailLabel` (splits `<host>/<jail>`), `buildHostColors()` + `HostColorsProvider` (colors by host id order, hash fallback before the host list loads); `flagEmoji()` removed.
+- `POST /api/banviewr/config` answers `{ ok: false, code: 'BAD_TOKEN' }` when the token fails `isBanviewrToken()` (`bvr_` + at least 20 base64url characters). i18n: `banviewr.settings.hint.BAD_TOKEN`.
+
 ## [0.17.5] - 2026-12-09
 
 ### For users

@@ -20,7 +20,7 @@ import { api } from '../../api/client';
 import { usePolling } from '../../hooks/usePolling';
 import { card, cardH, F2bTooltip } from './helpers';
 import { Map as MapIcon, SlidersHorizontal, Zap, RotateCcw } from 'lucide-react';
-import { FlagImg } from './FlagImg';
+import { FlagImg } from '../../components/ui/FlagImg';
 import { useNotificationStore } from '../../stores/notificationStore';
 
 // ── Types ─────────────────────────────────────────────────────────────────────

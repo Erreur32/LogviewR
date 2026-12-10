@@ -27,6 +27,7 @@ import {
     getIpSummary,
     isBanviewrError,
     isBanviewrReady,
+    isBanviewrToken,
     normalizeBanviewrUrl,
     redactForClients,
     saveBanviewrConfig,
@@ -80,6 +81,12 @@ router.post('/config', requireAdmin, autoLog('banviewr', 'update-config'), async
     const token = typeof body.token === 'string' ? body.token.trim() : undefined;
     if (token !== undefined && token.length > 512) {
         res.json({ success: true, result: { ok: false, code: 'VALIDATION', error: 'Token too long' } });
+        return;
+    }
+    // BanviewR API tokens always start with bvr_: anything else (a password, the short prefix
+    // shown in its token list) would be saved, then refused on every read
+    if (token && !isBanviewrToken(token)) {
+        res.json({ success: true, result: { ok: false, code: 'BAD_TOKEN', error: 'Not a BanviewR API token (it must start with bvr_)' } });
         return;
     }
     const saved = saveBanviewrConfig({

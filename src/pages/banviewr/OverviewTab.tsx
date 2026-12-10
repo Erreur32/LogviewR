@@ -4,7 +4,7 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Card, GeoCell, IpButton, LoadState, RefreshButton, StatTile, flagEmoji, useBanviewrRead } from './common';
+import { Card, CountryFlag, GeoCell, IpButton, JailLabel, LoadState, RefreshButton, StatTile, useBanviewrRead } from './common';
 import type { BanStats, HostRow, JailRow, UnreachableHost } from './types';
 import { BanTimeline, timelineStep } from './BanTimeline';
 
@@ -77,10 +77,10 @@ export const OverviewTab: React.FC<{ hosts: HostRow[]; onOpenIp: (ip: string) =>
       {s && (
         <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-4 gap-4">
           <Card title={t('banviewr.overview.topJails')}>
-            <BarList empty={empty} rows={s.topJails.slice(0, 10).map((j) => ({ key: j.jail, label: j.jail, value: j.bans }))} />
+            <BarList empty={empty} rows={s.topJails.slice(0, 10).map((j) => ({ key: j.jail, label: <JailLabel jail={j.jail} />, value: j.bans }))} />
           </Card>
           <Card title={t('banviewr.overview.countries')}>
-            <BarList empty={empty} rows={s.countries.slice(0, 10).map((c) => ({ key: c.country, label: `${flagEmoji(c.country)} ${c.country}`, value: c.bans }))} />
+            <BarList empty={empty} rows={s.countries.slice(0, 10).map((c) => ({ key: c.country, label: <CountryFlag country={c.country} />, value: c.bans }))} />
           </Card>
           <Card title={t('banviewr.overview.orgs')}>
             <BarList empty={empty} rows={s.orgs.slice(0, 10).map((o) => ({ key: o.org, label: o.org, value: o.bans }))} />
@@ -119,7 +119,7 @@ export const OverviewTab: React.FC<{ hosts: HostRow[]; onOpenIp: (ip: string) =>
               <tbody>
                 {jails.data.jails.map((j) => (
                   <tr key={`${j.hostId ?? ''}-${j.name}`} className="border-t border-theme">
-                    <td className="py-1.5 pr-3 font-mono">{j.name}</td>
+                    <td className="py-1.5 pr-3"><JailLabel jail={j.name} /></td>
                     <td className="py-1.5 pr-3">
                       <span className={`text-xs px-1.5 py-0.5 rounded ${j.running ? 'bg-emerald-500/15 text-emerald-300' : 'bg-gray-500/15 text-gray-400'}`}>
                         {j.running ? t('banviewr.jail.running') : t('banviewr.jail.stopped')}

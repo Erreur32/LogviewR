@@ -19,6 +19,7 @@ const {
     getBanviewrConfig,
     getIpSummary,
     isBanviewrError,
+    isBanviewrToken,
     normalizeBanviewrUrl,
     redactForClients,
     saveBanviewrConfig,
@@ -94,6 +95,18 @@ describe('banviewrClient allow-list', () => {
         assert.notEqual(validateBanviewrUrl('http://user:pass@banviewr.lan'), null);
         assert.notEqual(validateBanviewrUrl('not a url'), null);
         assert.equal(normalizeBanviewrUrl(' https://banviewr.lan/api/ '), 'https://banviewr.lan');
+    });
+});
+
+describe('isBanviewrToken', () => {
+    it('accepts a full bvr_ token', () => {
+        assert.equal(isBanviewrToken('bvr_' + 'aB3-_x'.repeat(7) + 'q'), true);
+    });
+    it('refuses a password, the short list prefix and an empty value', () => {
+        assert.equal(isBanviewrToken('MyPassw0rd-2026!xy'), false);
+        assert.equal(isBanviewrToken('bvr_aB3x9z'), false);
+        assert.equal(isBanviewrToken(''), false);
+        assert.equal(isBanviewrToken('bvr_' + 'a'.repeat(30) + ' b'), false);
     });
 });
 

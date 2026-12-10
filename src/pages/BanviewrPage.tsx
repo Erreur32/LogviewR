@@ -6,14 +6,14 @@
  * configuration is not shown (it can hold keys): both live in BanviewR, reached by links.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Loader2, Settings as SettingsIcon, ShieldCheck } from 'lucide-react';
 import { useBanviewrStore, banviewrLink } from '../stores/banviewrStore';
 import { useUserAuthStore } from '../stores';
 import { BanviewrSetupGuide } from '../components/BanviewrSetupGuide';
-import { HostPicker, LoadState, useBanviewrRead } from './banviewr/common';
+import { HostColorsProvider, HostPicker, LoadState, buildHostColors, useBanviewrRead } from './banviewr/common';
 import { OverviewTab } from './banviewr/OverviewTab';
 import { ActiveBansTab, HistoryTab, ThreatsTab } from './banviewr/BansTab';
 import { BlocklistsTab, Fail2banLogTab, FirewallTab } from './banviewr/HostTabs';
@@ -54,7 +54,8 @@ export const BanviewrPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
   const ready = status?.configured ?? false;
   const hosts = useBanviewrRead<{ hosts: HostRow[] }>(ready ? '/hosts' : null, {}, 60_000);
-  const hostList = hosts.data?.hosts ?? [];
+  const hostList = useMemo(() => hosts.data?.hosts ?? [], [hosts.data]);
+  const hostColors = useMemo(() => buildHostColors(hostList), [hostList]);
 
   useEffect(() => {
     if (hostId === null && hostList.length > 0) setHostId((hostList.find((h) => h.primary) ?? hostList[0]).id);
@@ -85,6 +86,7 @@ export const BanviewrPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const showHostPicker = HOST_TABS.has(tab);
 
   return (
+    <HostColorsProvider value={hostColors}>
     <div className="flex flex-col h-full">
       <div className="flex flex-wrap items-center gap-3 px-4 md:px-6 py-3 border-b border-theme bg-theme-primary">
         <button type="button" onClick={onBack} className="p-1.5 rounded-lg hover:bg-theme-tertiary" title={t('banviewr.back')}><ArrowLeft size={18} /></button>
@@ -131,5 +133,6 @@ export const BanviewrPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
       {openIp && <IpPanel ip={openIp} baseUrl={status.url} onClose={() => setOpenIp(null)} />}
     </div>
+    </HostColorsProvider>
   );
 };
