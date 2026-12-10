@@ -5,6 +5,12 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.13] - 2026-12-10
+
+### Technical
+
+- CodeQL fixes found on `main` after v0.17.11: the Fail2ban geolocation routes (`/map/resolve/:ip`, `/geo/:ip`, `/ip/:ip`) check the characters of the IP again before `isIP()` (js/request-forgery); `GET` and `POST /api/system/security` are rate limited (js/missing-rate-limiting).
+
 ## [0.17.12] - 2026-12-10
 
 ### For users

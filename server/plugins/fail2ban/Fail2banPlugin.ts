@@ -2155,6 +2155,8 @@ export class Fail2banPlugin extends BasePlugin {
         router.get('/map/resolve/:ip', requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const ip = req.params.ip;
+            // Character check first (recognized as a sanitizer by CodeQL), then a real IP parse
+            if (!/^[\d:.a-fA-F]{2,45}$/.test(ip)) throw createError('Invalid IP', 400, 'BAD_PARAM');
             if (isIP(ip) === 0) throw createError('Invalid IP', 400, 'BAD_PARAM');
             const TTL = 30 * 86400;
             const now = Math.floor(Date.now() / 1000);
@@ -2835,6 +2837,8 @@ export class Fail2banPlugin extends BasePlugin {
         router.get('/ip/:ip', requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const ip = String(req.params.ip);
+            // Character check first (recognized as a sanitizer by CodeQL), then a real IP parse
+            if (!/^[\d:.a-fA-F]{2,45}$/.test(ip)) throw createError('Invalid IP', 400, 'BAD_PARAM');
             if (isIP(ip) === 0) throw createError('Invalid IP', 400, 'BAD_PARAM');
 
             const db    = getDatabase();
@@ -3117,6 +3121,8 @@ export class Fail2banPlugin extends BasePlugin {
         router.get('/geo/:ip', requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const ip = req.params.ip;
+            // Character check first (recognized as a sanitizer by CodeQL), then a real IP parse
+            if (!/^[\d:.a-fA-F]{2,45}$/.test(ip)) throw createError('Invalid IP', 400, 'BAD_PARAM');
             if (isIP(ip) === 0) throw createError('Invalid IP', 400, 'BAD_PARAM');
             try {
                 const r = await globalThis.fetch(`https://free.freeipapi.com/api/json/${ip}`, { signal: AbortSignal.timeout(5000) });

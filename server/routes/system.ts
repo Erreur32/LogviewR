@@ -74,7 +74,7 @@ router.get('/environment', environmentRateLimit, requireAuth, asyncHandler(async
   }
   
   // Read app version
-  let appVersion = '0.17.12';
+  let appVersion = '0.17.13';
   try {
     const packageJsonPath = path.join(__dirname, '..', '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));
@@ -141,7 +141,7 @@ router.get('/security-status', sysRateLimit(10, 60_000), asyncHandler(async (_re
 }));
 
 // GET /api/system/security - Get security configuration and status
-router.get('/security', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
+router.get('/security', sysRateLimit(60, 60_000), requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
   const jwtSecretIsDefault = authService.isJwtSecretWeak();
 
   const config = bruteForceProtection.getConfig();
@@ -172,7 +172,7 @@ router.get('/security', requireAuth, asyncHandler(async (req: AuthenticatedReque
 }));
 
 // POST /api/system/security - Update security configuration
-router.post('/security', requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
+router.post('/security', sysRateLimit(20, 60_000), requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
   const { maxLoginAttempts, lockoutDuration, sessionTimeoutHours } = req.body;
 
   // Update brute force protection config
