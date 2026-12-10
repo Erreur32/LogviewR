@@ -10,8 +10,8 @@ import * as fs from 'node:fs';
 import * as https from 'node:https';
 import * as http from 'node:http';
 import * as path from 'node:path';
-import * as os from 'node:os';
 import { logger } from '../../utils/logger.js';
+import { priv } from './privExec.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -198,11 +198,6 @@ export interface BlocklistStatus {
     sourceUrl?: string;     // Link to the blocklist project/repo
 }
 
-/** Returns [cmd, args] — prepends sudo when not running as root. */
-function priv(cmd: string, args: string[]): [string, string[]] {
-    const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-    return isRoot ? [cmd, args] : ['sudo', ['-n', cmd, ...args]];
-}
 
 /** Download a URL following one redirect. Returns the full body as string. */
 function downloadUrl(url: string, timeoutMs: number): Promise<string> {
@@ -444,7 +439,6 @@ export class BlocklistService {
         status.updating = true;
         this._saveStatus();
 
-        let tmpFile: string | null = null;
 
         try {
             // 1. Download
@@ -527,14 +521,13 @@ export class BlocklistService {
                 logger.info('BlocklistService', `${list.name}: created ${list.ipsetName}-new (${ipsetType}, hashsize=${hashsize}, maxelem=${list.maxelem})`);
             }
 
-            // 4c. Write restore script (add-only lines) to tmp file
-            tmpFile = path.join(os.tmpdir(), `${list.ipsetName}-restore-${Date.now()}.txt`);
-            fs.writeFileSync(tmpFile, script, 'utf8');
-
-            // 4d. ipset restore — fills -new set
+            // 4c-4d. ipset restore fills the -new set; the script (add-only lines) goes through stdin,
+            // never a file path: the root wrapper refuses `ipset -file`
             {
-                const [c, a] = priv('ipset', ['restore', '-f', tmpFile]);
-                await execFileAsync(c, a, { timeout: 60_000, maxBuffer: 16 * 1024 * 1024 });
+                const [c, a] = priv('ipset', ['restore']);
+                const restore = execFileAsync(c, a, { timeout: 60_000, maxBuffer: 16 * 1024 * 1024 });
+                restore.child.stdin?.end(script);
+                await restore;
             }
 
             // 4e. Swap new set into production
@@ -551,10 +544,6 @@ export class BlocklistService {
                 // Ignore
             }
 
-            // 4g. Remove tmp file
-            try { fs.unlinkSync(tmpFile); } catch { /* ignore */ }
-            tmpFile = null;
-
             // 5. Update status
             status.updating = false;
             status.lastUpdate = new Date().toISOString();
@@ -568,11 +557,6 @@ export class BlocklistService {
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             logger.error('BlocklistService', `${list.name}: refresh failed — ${msg}`);
-
-            // Cleanup tmp file on error
-            if (tmpFile) {
-                try { fs.unlinkSync(tmpFile); } catch { /* ignore */ }
-            }
 
             // Cleanup orphaned -new temp set so it doesn't clutter ipset list
             try {

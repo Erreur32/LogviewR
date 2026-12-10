@@ -42,14 +42,19 @@ WORKDIR /app
 # apk upgrade zlib : security fix not yet in the node:22-alpine base layer (1.3.2-r1, SNYK-ALPINE324-ZLIB-20541555)
 RUN apk add --no-cache su-exec iptables ipset nftables sudo fail2ban tzdata \
     && apk upgrade --no-cache zlib
-# Allow the node user to run network tools as root (needed when app runs as non-root
-# but the host kernel's nf_tables backend requires UID 0 even with NET_ADMIN cap).
-RUN echo "node ALL=(root) NOPASSWD: /usr/sbin/iptables, /usr/sbin/iptables-save, /usr/sbin/iptables-restore, /usr/sbin/ipset, /usr/sbin/nft" \
-    > /etc/sudoers.d/logviewr-nettools \
+# The node user may run network tools as root (the host kernel's nf_tables backend requires
+# UID 0 even with NET_ADMIN), but only through logviewr-net: a root-owned wrapper that lets
+# through the commands LogviewR uses and refuses iptables --modprobe, ipset -file, nft -f
+# (each of them would give a root shell or root file access).
+COPY docker/logviewr-net /usr/local/sbin/logviewr-net
+RUN chown root:root /usr/local/sbin/logviewr-net && chmod 0755 /usr/local/sbin/logviewr-net \
+    && echo "node ALL=(root) NOPASSWD: /usr/local/sbin/logviewr-net" > /etc/sudoers.d/logviewr-nettools \
     && chmod 0440 /etc/sudoers.d/logviewr-nettools
 
 # Créer le répertoire data avec les bonnes permissions
-RUN mkdir -p /app/data && chown -R node:node /app
+# Only data/ (database, backups) and config/ (exported logviewr.conf) are writable by node:
+# the application code stays root-owned, so a compromised process cannot rewrite it.
+RUN mkdir -p /app/data /app/config && chown node:node /app/data /app/config
 
 # 🔒 Retirer npm/npx/corepack de l'image finale : inutilisés au runtime (CMD lance tsx
 # directement) et npm embarque ses propres dépendances (tar, sigstore, brace-expansion)
@@ -70,20 +75,20 @@ ENTRYPOINT ["/app/docker-entrypoint.sh"]
 # 🎯 Copier node_modules compilés depuis le stage build (binaires natifs déjà compilés)
 # Cela évite de recompiler better-sqlite3 dans l'image finale
 # Les binaires sont compilés pour l'architecture cible dans le stage build
-COPY --chown=node:node --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/node_modules ./node_modules
 
 # Copier package.json pour référence (nécessaire pour certaines dépendances)
-COPY --chown=node:node package*.json ./
+COPY package*.json ./
 
 # Frontend buildé
-COPY --chown=node:node --from=builder /app/dist ./dist
+COPY --from=builder /app/dist ./dist
 
 # Backend TypeScript (exécuté par tsx)
-COPY --chown=node:node --from=builder /app/server ./server
-COPY --chown=node:node --from=builder /app/tsconfig.json ./
+COPY --from=builder /app/server ./server
+COPY --from=builder /app/tsconfig.json ./
 
 # CHANGELOG.md for Administration > Info tab (GET /api/info/changelog)
-COPY --chown=node:node --from=builder /app/CHANGELOG.md ./
+COPY --from=builder /app/CHANGELOG.md ./
 
 ENV NODE_ENV=production
 ENV PORT=3000

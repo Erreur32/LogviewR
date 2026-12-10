@@ -5,6 +5,24 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.10] - 2026-12-10
+
+### For users
+
+- **Docker image hardening:**
+  - The `node` user can only run one root helper, `logviewr-net`, which allows the firewall commands LogviewR uses and refuses the options that would give root access (`iptables --modprobe`, `ipset -file`, `nft -f`). Before, sudo allowed `iptables`, `ipset`, `nft`, `iptables-save` and `iptables-restore` with any argument.
+  - The application code in the image belongs to root and cannot be modified by the running app; only `/app/data` and `/app/config` are writable.
+  - `/app/data` (database, backups) is private to the app: directories 750, files 640, `umask 027` (was 755/644).
+- Log file search: NPM files match every domain of their proxy host (typing `rss` finds a host whose secondary name is `rss.example.fr`). Apache files show and match the other domains of the NPM proxy host serving the same vhost.
+
+### For developers
+
+- `docker/logviewr-net` (POSIX sh wrapper, copied to `/usr/local/sbin`), sudoers reduced to it; `server/plugins/fail2ban/privExec.ts`: shared `priv()` (root: direct; wrapper present: `sudo -n logviewr-net`; else `sudo -n <cmd>`), replacing three local copies and two inline sudo calls.
+- Blocklist refresh feeds `ipset restore` through stdin instead of a temp file (`-f`).
+- Dockerfile: `COPY` without `--chown` (root-owned code), `mkdir /app/data /app/config` owned by node; entrypoint chmod 750/640 and `umask 027`.
+- `GET /api/plugins/npm/domain-map` also returns `names` (id to every domain of the host). `LogFileSelector`: `apacheVhost()`, `fileDomains()`, NPM alias index.
+- Tests: `logviewrNet.test.ts` (runs the real wrapper against fake binaries). Image built and checked locally: health 200, wrapper allows the used commands, refuses `--modprobe` and direct `sudo iptables`, `/app/server` not writable.
+
 ## [0.17.9] - 2026-12-10
 
 ### For users

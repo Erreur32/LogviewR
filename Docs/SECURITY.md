@@ -189,6 +189,16 @@ Changes in v0.17.8 (full list per route in [API.md](API.md)):
 
 The Prometheus scrape token and the InfluxDB password are not written to the action log.
 
+## Docker image hardening
+
+Since v0.17.10:
+
+- **One sudo rule.** The `node` user may run only `/usr/local/sbin/logviewr-net` as root (`/etc/sudoers.d/logviewr-nettools`). This root-owned wrapper lets through the firewall commands LogviewR uses (`iptables`, `ipset` list/add/del/test/create/destroy/swap/flush/save/restore, `iptables-save`, `iptables-restore`, `nft list ruleset`) and refuses the options that would give root access: `iptables --modprobe` / `-M` (runs any program), `ipset -file` (reads or writes any file), `nft -f`, and any argument to `iptables-save`, `iptables-restore`, `ipset save`/`restore` (rules go through stdin). Before, the rule allowed these five binaries with any argument.
+- **Read-only code.** `/app` (server code, `node_modules`, built UI) belongs to root; only `/app/data` and `/app/config` are writable by `node`, so a compromised process cannot rewrite the application.
+- **Private data.** `/app/data` is reset to directories `750` and files `640` at each start, and the app runs with `umask 027`: the database (password hashes, JWT secret, plugin credentials) is no longer readable by other users of the container.
+
+`no-new-privileges` stays off: it would block sudo, and with it the firewall tabs.
+
 ## Hardening checklist
 
 - [ ] Set your own `JWT_SECRET` in `.env` (`openssl rand -base64 32`); the **Default JWT secret detected** warning must be gone.

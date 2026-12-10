@@ -557,19 +557,27 @@ function locateNpmDatabase(basePath: string): string | null {
     return null;
 }
 
-/** Read proxy_host rows from the NPM DB and build an { id → primary domain } map. */
-function readDomainMap(dbPath: string): Record<string, string> {
+/**
+ * Read proxy_host rows from the NPM DB: { id → primary domain } for the badge, and
+ * { id → every domain of the host } so a search also finds a host by its other names.
+ */
+function readDomainMap(dbPath: string): { map: Record<string, string>; names: Record<string, string[]> } {
     const db = new Database(dbPath, { readonly: true, fileMustExist: true });
     try {
         const rows = db.prepare('SELECT id, domain_names FROM proxy_host WHERE is_deleted=0').all() as { id: number; domain_names: string }[];
         const map: Record<string, string> = {};
+        const names: Record<string, string[]> = {};
         for (const row of rows) {
             try {
-                const names: string[] = JSON.parse(row.domain_names);
-                if (names.length) map[String(row.id)] = names[0].replace(/^www\./, '').toLowerCase();
+                const list = (JSON.parse(row.domain_names) as unknown[])
+                    .filter((n): n is string => typeof n === 'string' && n.length > 0)
+                    .map(n => n.replace(/^www\./, '').toLowerCase());
+                if (!list.length) continue;
+                map[String(row.id)] = list[0];
+                names[String(row.id)] = [...new Set(list)];
             } catch { /* bad JSON — skip row */ }
         }
-        return map;
+        return { map, names };
     } finally {
         db.close();
     }
@@ -577,7 +585,7 @@ function readDomainMap(dbPath: string): Record<string, string> {
 
 // GET /api/plugins/npm/domain-map — proxy_host id → primary domain for NPM log viewer
 // Uses NPM plugin's basePath to locate database.sqlite (basePath = /data/logs → /data/database.sqlite).
-// Returns: { map: { "1": "example.com", ... }, source: 'sqlite' | 'none' }
+// Returns: { map: { "1": "example.com", ... }, names: { "1": ["example.com", "alias.example.org"] }, source: 'sqlite' | 'none' }
 router.get('/npm/domain-map', npmRouteRateLimit, requireAuth, asyncHandler(async (_req: AuthenticatedRequest, res) => {
     const npmPlugin = pluginManager.getPlugin('npm');
     const cfg = npmPlugin ? PluginConfigRepository.findByPluginId('npm') : null;
@@ -592,7 +600,7 @@ router.get('/npm/domain-map', npmRouteRateLimit, requireAuth, asyncHandler(async
     }
 
     try {
-        res.json({ success: true, result: { map: readDomainMap(dbPath), source: 'sqlite' } });
+        res.json({ success: true, result: { ...readDomainMap(dbPath), source: 'sqlite' } });
     } catch (err) {
         res.json({ success: true, result: { map: {}, source: 'none', reason: `Erreur lecture DB : ${err instanceof Error ? err.message : 'unknown'}` } });
     }

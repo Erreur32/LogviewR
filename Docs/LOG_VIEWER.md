@@ -46,6 +46,13 @@ Header buttons, left to right, once a file is open:
 | Refresh icon (**Reload logs from current file**) | Read the file again |
 | Mode toggle (**Switch to raw mode (plain text)** / **Switch to parsed mode (structured columns)**) | Raw text or parsed columns |
 
+The search box of the file picker matches the file path and, since v0.17.10, the domains behind it:
+
+- **NPM:** `proxy-host-<id>_*.log` files match every domain of that proxy host (not only the first one shown in the badge), so typing `rss` finds the host serving `rss.example.fr` even when it is a secondary name.
+- **Apache:** the vhost in the file name (`access.rss.example.fr.log`, `bzb.lan_access.log`) matches as before; when an NPM proxy host also serves that vhost, its other domains are shown in a cyan badge next to the file and match too.
+
+Both read the proxy host list from NPM's own database (`GET /api/plugins/npm/domain-map`); without a configured NPM plugin, only the file path is searched.
+
 ### Filters
 
 The filter bar above the table works on the lines already loaded. Its labels are French only in this version:

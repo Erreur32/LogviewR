@@ -7,16 +7,12 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import * as fs from 'node:fs';
+import { priv } from './privExec.js';
 import * as path from 'node:path';
 
 const execFileAsync = promisify(execFile);
 const EXEC_TIMEOUT = 10_000;
 
-/** Returns [cmd, args] — prepends sudo when not running as root. */
-function priv(cmd: string, args: string[]): [string, string[]] {
-    const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-    return isRoot ? [cmd, args] : ['sudo', [cmd, ...args]];
-}
 
 export interface IptResult { ok: boolean; output: string; error?: string }
 export interface BackupEntry { filename: string; size: number; ts: number }

@@ -9,6 +9,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import * as fs from 'node:fs';
+import { priv } from './privExec.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -25,11 +26,6 @@ function findF2bClient(): string {
 }
 const F2B_CLIENT = findF2bClient();
 
-/** Prepend sudo when not running as root (same pattern as IptablesService). */
-function priv(cmd: string, args: string[]): [string, string[]] {
-    const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-    return isRoot ? [cmd, args] : ['sudo', ['-n', cmd, ...args]];
-}
 
 export interface F2bJailStatus {
     jail: string;
