@@ -35,7 +35,7 @@ const PRESET_TIMEZONES = [
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onLogout, onSettingsClick, onAdminClick, onUsersClick }) => {
   const { t } = useTranslation();
-  const { user: currentUser, checkAuth } = useUserAuthStore();
+  const { user: currentUser, checkAuth, setToken } = useUserAuthStore();
 
   // ── Profile state ────────────────────────────────────────────────────────
   const [username, setUsername]                   = useState('');
@@ -114,6 +114,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onLogout, onSe
         setSuccessMessage('Profil mis à jour avec succès');
         setOldPassword(''); setNewPassword(''); setConfirmPassword('');
         setShowPasswordFields(false);
+        const fresh = (response.result as { token?: string } | undefined)?.token;
+        if (fresh) setToken(fresh);
         await checkAuth();
       } else {
         setError(response.error?.message || 'Échec de la mise à jour');

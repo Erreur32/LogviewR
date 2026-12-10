@@ -13,6 +13,8 @@
 
 import * as http from 'node:http';
 import * as https from 'node:https';
+import * as dns from 'node:dns';
+import * as net from 'node:net';
 
 const TIMEOUT_MS = 3000;
 const MAX_ICON_BYTES = 200 * 1024;
@@ -73,6 +75,40 @@ export function extractIconHrefs(html: string): string[] {
 
 const CLIENTS: Record<string, typeof http | typeof https> = { 'http:': http, 'https:': https };
 
+/**
+ * Addresses a favicon fetch must never reach, whatever the domain resolves to:
+ * the host itself (loopback, unspecified), link-local (cloud metadata 169.254.169.254)
+ * and multicast. LAN ranges stay allowed: fetching LAN sites is the point of the feature.
+ */
+export function isBlockedAddress(ip: string): boolean {
+    let addr = ip.toLowerCase();
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(addr);
+    if (mapped) addr = mapped[1];
+    if (net.isIPv4(addr)) {
+        const [a, b] = addr.split('.').map(Number);
+        return a === 0 || a === 127 || (a === 169 && b === 254) || a >= 224;
+    }
+    if (net.isIPv6(addr)) {
+        return addr === '::' || addr === '::1' || /^fe[89ab]/.test(addr) || addr.startsWith('ff')
+            || addr.startsWith('::ffff:'); // hex-form mapped IPv4: refuse rather than decode
+    }
+    return true;
+}
+
+/** DNS lookup used for every connection: checked at connect time, so DNS rebinding cannot slip past it. */
+const guardedLookup: net.LookupFunction = (hostname, options, callback) => {
+    dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
+        if (err) { callback(err, '', 4); return; }
+        const list = addresses as dns.LookupAddress[];
+        if (list.length === 0 || list.some(a => isBlockedAddress(a.address))) {
+            callback(Object.assign(new Error(`favicon: ${hostname} resolves to a blocked address`), { code: 'EBLOCKED' }), '', 4);
+            return;
+        }
+        if (options.all) (callback as unknown as (e: null, a: dns.LookupAddress[]) => void)(null, list);
+        else callback(null, list[0].address, list[0].family);
+    });
+};
+
 export interface FetchResult { status: number; contentType: string; body: Buffer; finalUrl?: URL; }
 
 /** GET one URL, following same-base-domain redirects; null on error, timeout or oversize. */
@@ -88,6 +124,7 @@ function fetchUrl(url: URL, domain: string, maxBytes: number, redirects = 0): Pr
         const req = lib.request(url, {
             method: 'GET',
             timeout: TIMEOUT_MS,
+            lookup: guardedLookup,
             headers: { 'User-Agent': 'LogviewR-favicon/1.0', Accept: '*/*' },
         }, res => {
             const status = res.statusCode ?? 0;

@@ -70,6 +70,7 @@ This feature makes the LogviewR server open URLs, so it is kept narrow:
 - authenticated users only, rate limited;
 - hostname only: the path (`/`, `/favicon.ico`, or an icon link of the same site), port and method (GET) are fixed by the server;
 - redirects and icon links to another base domain, or to a non-default port, are ignored;
+- the resolved address is checked at connect time (v0.17.9): a domain that resolves to the LogviewR host itself (loopback), a link-local address (such as the cloud metadata `169.254.169.254`) or multicast is refused, so DNS rebinding cannot reach them either; LAN addresses stay allowed;
 - only images are returned, never the HTML page or another response body;
 - an SVG icon comes back as a `data:image/svg+xml` URI: show it with `<img src>` (scripts never run there), never inline it into the page HTML.
 

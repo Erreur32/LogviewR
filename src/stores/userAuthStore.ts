@@ -40,6 +40,8 @@ interface UserAuthState {
     logout: () => void;
     checkAuth: () => Promise<void>;
     getToken: () => string | null;
+    /** Replace the stored token (the server issues a new one after a password change) */
+    setToken: (token: string) => void;
     clearError: () => void;
 }
 
@@ -197,6 +199,11 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
 
     getToken: () => {
         return get().token || getStoredToken();
+    },
+
+    setToken: (token: string) => {
+        setStoredToken(token);
+        set({ token });
     },
 
     clearError: () => {

@@ -74,7 +74,7 @@ router.post('/import', requireAuth, requireAdmin, asyncHandler(async (req: Authe
             // File path provided — validate it stays within the allowed config directory
             const requestedPath = path.resolve(req.body.filePath as string);
             const allowedDir = path.dirname(path.resolve(getConfigFilePath()));
-            if (!requestedPath.startsWith(allowedDir) || (req.body.filePath as string).includes('..')) {
+            if (!requestedPath.startsWith(allowedDir + path.sep) || (req.body.filePath as string).includes('..')) {
                 throw createError('Invalid file path', 400, 'INVALID_PATH');
             }
             filePath = requestedPath;

@@ -6,7 +6,6 @@
 
 import { Request, Response, NextFunction } from 'express';
 import { authService } from '../services/authService.js';
-import { UserRepository } from '../database/models/User.js';
 
 export interface AuthenticatedRequest extends Request {
     user?: {
@@ -41,36 +40,15 @@ export const requireAuth = async (
 
         const token = authHeader.substring(7); // Remove 'Bearer ' prefix
 
-        // Verify token
-        const payload = await authService.verifyToken(token);
-
-        // Verify user still exists and is enabled
-        const user = UserRepository.findById(payload.userId);
-        if (!user || !user.enabled) {
-            res.status(401).json({
-                success: false,
-                error: {
-                    code: 'USER_DISABLED',
-                    message: 'User account is disabled'
-                }
-            });
-            return;
-        }
-
-        // Add user info to request
-        req.user = {
-            userId: payload.userId,
-            username: payload.username,
-            role: payload.role as 'admin' | 'user' | 'viewer'
-        };
-
+        // Token + account state (exists, enabled, same password); role from the DB
+        req.user = await authService.authenticateSession(token);
         next();
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Authentication failed';
         res.status(401).json({
             success: false,
             error: {
-                code: 'AUTH_FAILED',
+                code: message === 'User account is disabled' ? 'USER_DISABLED' : 'AUTH_FAILED',
                 message
             }
         });
@@ -123,17 +101,7 @@ export const optionalAuth = async (
     try {
         const authHeader = req.headers.authorization;
         if (authHeader && authHeader.startsWith('Bearer ')) {
-            const token = authHeader.substring(7);
-            const payload = await authService.verifyToken(token);
-            const user = UserRepository.findById(payload.userId);
-            
-            if (user && user.enabled) {
-                req.user = {
-                    userId: payload.userId,
-                    username: payload.username,
-                    role: payload.role as 'admin' | 'user' | 'viewer'
-                };
-            }
+            req.user = await authService.authenticateSession(authHeader.substring(7));
         }
     } catch {
         // Ignore errors for optional auth

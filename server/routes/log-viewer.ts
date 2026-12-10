@@ -279,6 +279,12 @@ router.get('/files/:fileId/logs', async (req, res) => {
             return res.status(404).json({ error: `Log source not found: ${logFile.sourceId}` });
         }
 
+        // The stored path still has to sit under the plugin's log directories (rows can be stale or tampered)
+        const sourcePlugin = pluginManager.getPlugin(source.pluginId);
+        if (!sourcePlugin || !isLogSourcePlugin(sourcePlugin) || !isPathUnderRoots(logFile.filePath, allowedLogRoots(source.pluginId, sourcePlugin))) {
+            return res.status(403).json({ error: new LogPathDeniedError().message });
+        }
+
         // Get readCompressed from plugin settings
         const pluginConfig = PluginConfigRepository.findByPluginId(source.pluginId);
         const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
@@ -1091,6 +1097,9 @@ router.get('/files/:id/stats', async (req, res) => {
         const plugin = pluginManager.getPlugin(source.pluginId);
         if (!plugin || !isLogSourcePlugin(plugin)) {
             return res.status(400).json({ error: `Plugin ${source.pluginId} not found or does not implement LogSourcePlugin` });
+        }
+        if (!isPathUnderRoots(logFile.filePath, allowedLogRoots(source.pluginId, plugin))) {
+            return res.status(403).json({ error: new LogPathDeniedError().message });
         }
 
         // Get readCompressed setting from plugin configuration

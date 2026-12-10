@@ -72,6 +72,12 @@ With the defaults, someone tries 5 wrong passwords for `admin` from `203.0.113.7
 
 Logging out revokes the token on the server side.
 
+Since v0.17.9 every request also checks the account behind the token: the role is read from the database (a demotion applies at once), and a token stops working when its account is disabled or deleted, or when its password changes (the session that changed the password gets a fresh token; every other session is logged out). Open WebSockets re-check this every 30 seconds.
+
+## Account creation
+
+On a fresh install the first account created becomes admin. Since v0.17.9 registration then **closes**: `POST /api/users/register` answers 403 `REGISTRATION_CLOSED` as soon as one account exists, and only an admin can add accounts (**Settings → Security → Users**). Before, anyone reaching the login page could create a `user` account and read logs.
+
 ## JWT secret
 
 Login tokens are signed with `JWT_SECRET`.
@@ -175,6 +181,10 @@ Changes in v0.17.8 (full list per route in [API.md](API.md)):
 | Log viewer file reads (`read-direct`, `read-raw`, `error-summary/analyze-file`, `detect-format`, WebSocket `subscribe`) | Only files under the plugin's configured log directories, else HTTP 403 "This file is outside the log directories configured for this plugin". See [LOG_VIEWER.md](LOG_VIEWER.md). |
 | Log viewer writes (sources, file entries, custom regex) | Admin only. A `basePath` sent with a file list or scan is only honoured for admins. |
 | `POST /api/updates/config` | Admin only. |
+| `POST /api/users/register` (v0.17.9) | Only while no account exists (first admin); 403 `REGISTRATION_CLOSED` afterwards. |
+| Fail2ban plugin raw reads (v0.17.9): `filters/:name`, `actions/:name`, `config`, `config/parsed`, `db-export`, backup and snapshot lists and downloads, `backup/full` | Admin only: these files can hold credentials (API keys in actions). |
+| `GET /api/plugins`, `/api/plugins/:id` (v0.17.9) | Credential settings (keys ending in pass, password, secret, token, apiKey, such as `npmMysqlPass`) are only sent to admins. |
+| `/ws/logs` (v0.17.9) | Admin only, like `GET /api/debug/logs`. |
 | Every non-GET route of the deprecated Fail2ban plugin (`/api/plugins/fail2ban/*`) | Admin only (ban/unban, jails, filters, actions, config, ipset, iptables, blocklists, backups, restores, `db-import`). `db-import` also keeps only the real columns of each table and quotes them. |
 
 The Prometheus scrape token and the InfluxDB password are not written to the action log.
@@ -182,7 +192,7 @@ The Prometheus scrape token and the InfluxDB password are not written to the act
 ## Hardening checklist
 
 - [ ] Set your own `JWT_SECRET` in `.env` (`openssl rand -base64 32`); the **Default JWT secret detected** warning must be gone.
-- [ ] Create the admin account right after the first start: the first account registered becomes admin, the next ones are plain users.
+- [ ] Create the admin account right after the first start: the first account registered becomes admin, then registration closes (since v0.17.9) and only an admin can add accounts.
 - [ ] Put LogviewR behind a reverse proxy with HTTPS; do not publish port 7500 on the Internet.
 - [ ] Firewall port 7500 (`PORT`) so that only the proxy (or localhost) can reach it, since `network_mode: host` binds every interface.
 - [ ] Make the proxy set `X-Forwarded-For` (`$proxy_add_x_forwarded_for` or `$remote_addr`); it is read right to left, through trusted proxies only.

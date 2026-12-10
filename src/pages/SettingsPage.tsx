@@ -1567,7 +1567,7 @@ const GeneralNetworkSection: React.FC = () => {
 // User Profile Section Component (for Administration > General tab)
 const UserProfileSection: React.FC = () => {
   const { t } = useTranslation();
-  const { user: currentUser, checkAuth } = useUserAuthStore();
+  const { user: currentUser, checkAuth, setToken } = useUserAuthStore();
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [oldPassword, setOldPassword] = useState('');
@@ -1735,6 +1735,9 @@ const UserProfileSection: React.FC = () => {
         setShowOldPassword(false);
         setShowNewPassword(false);
         setShowConfirmPassword(false);
+        // A password change invalidates the old token: keep the fresh one
+        const fresh = (response.result as { token?: string } | undefined)?.token;
+        if (fresh) setToken(fresh);
         // Refresh user data
         await checkAuth();
       } else {

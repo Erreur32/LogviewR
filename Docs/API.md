@@ -4,6 +4,8 @@ This page lists every HTTP route of the LogviewR server, grouped by mount path. 
 
 🇫🇷 [Version française](API.fr.md)
 
+> **Changes in 0.17.9.** Registration only creates the first admin, then answers 403. Every authenticated request re-reads the account (role from the DB; disabled, deleted or password-changed accounts lose their tokens); `PUT /api/users/:id` returns a fresh `token` after an own password change. Fail2ban plugin raw reads (`filters/:name`, `actions/:name`, `config`, `config/parsed`, `db-export`, backups, `backup/full`) are admin only. `GET /api/plugins[/:id]` hides credential settings from non-admins. `/ws/logs` is admin only. `GET /files/:fileId/logs` and `/files/:id/stats` apply the log directory check. `/api/users/check` no longer returns `userCount`.
+
 > **Changes in 0.17.8.** `GET /api/system/server`, `/network` and `/server/docker` now need auth; `GET /api/system/environment` needs auth (30/min). `GET /api/metrics/prometheus` gives 404 while the export is off, otherwise needs the scrape token (`Bearer lvr_metrics_...`) or a session JWT, 60/min: **existing scrapers must add the token** ([EXPORTERS.md](EXPORTERS.md#scrape-token)). Log viewer reads by path only accept files under the plugin's configured log directories (403 otherwise). Admin only now: log viewer writes to sources, file entries and custom regexes, `POST /api/updates/config`, and every non-GET route of the Fail2ban plugin. `POST /api/system/security` checks its bounds (400). The client IP is read from `X-Forwarded-For` right to left, through trusted proxies only ([SECURITY.md](SECURITY.md#client-ip-and-trusted_proxy_ips)).
 
 ## Basics
@@ -101,7 +103,7 @@ Rate limit: in-memory limiter per IP and route, values in the table (requests pe
 | Method | Path | Auth | Limit | Purpose |
 |---|---|---|---|---|
 | GET | `/check` | none | 20 | Whether a first user exists (setup screen) |
-| POST | `/register` | none | 5 | Create an account (first user becomes admin) |
+| POST | `/register` | none | 5 | Create the first account (admin); 403 `REGISTRATION_CLOSED` once one exists (v0.17.9) |
 | POST | `/login` | none | 10 | Log in, returns `{ token, user }` |
 | POST | `/logout` | auth | | Log out (audit entry) |
 | GET | `/me` | auth | 30 | Current user |

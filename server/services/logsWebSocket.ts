@@ -10,8 +10,9 @@ import { URL } from 'node:url';
 import { logger } from '../utils/logger.js';
 import { logBuffer } from '../utils/logBuffer.js';
 import { authService } from './authService.js';
+import { recheckSocketSession } from '../utils/wsSession.js';
 
-type ClientWebSocket = WsType & { isAlive?: boolean; msgCount?: number; msgWindowStart?: number };
+type ClientWebSocket = WsType & { isAlive?: boolean; msgCount?: number; msgWindowStart?: number; sessionToken?: string };
 
 class LogsWebSocketService {
   private wss: WebSocketServer | null = null;
@@ -42,14 +43,19 @@ class LogsWebSocketService {
         return;
       }
       try {
-        await authService.verifyToken(token);
+        // Same rule as GET /api/debug/logs: the application log buffer is admin-only
+        const user = await authService.authenticateSession(token);
+        if (user.role !== 'admin') {
+          ws.close(4403, 'Admin access required');
+          return;
+        }
+        ws.sessionToken = token;
       } catch {
         ws.close(4401, 'Invalid or expired token');
         return;
       }
 
       logger.info('LogsWS', `Authenticated client connected from: ${req.socket.remoteAddress}`);
-      logger.debug('LogsWS', `Connection URL: ${req.url}, Headers:`, req.headers);
       ws.isAlive = true;
 
       // Send recent logs immediately (limited to 50 to prevent memory issues)
@@ -134,6 +140,7 @@ class LogsWebSocketService {
         }
         client.isAlive = false;
         client.ping();
+        recheckSocketSession(client, true);
       });
     }, 30000);
 

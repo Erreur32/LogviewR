@@ -53,8 +53,16 @@ function ipv6ToBigInt(ip: string): bigint | null {
     return result;
 }
 
+const V4_MAPPED_PREFIX = 0xffffn << 32n;
+
+/** Strips the IPv4-mapped IPv6 form, dotted (::ffff:1.2.3.4) or hex (::ffff:102:304), down to plain IPv4. */
 function normalize(ip: string): string {
-    return ip.trim().replace(/^::ffff:/i, '');
+    const clean = ip.trim().replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, '');
+    if (!clean.includes(':')) return clean;
+    const big = ipv6ToBigInt(clean);
+    if (big === null || (big >> 32n) << 32n !== V4_MAPPED_PREFIX) return clean;
+    const v4 = Number(big & 0xffffffffn);
+    return [24, 16, 8, 0].map((shift) => (v4 >>> shift) & 0xff).join('.');
 }
 
 /** Returns true if `ip` matches `entry`, where entry is a bare IP or a CIDR range (IPv4 or IPv6). */

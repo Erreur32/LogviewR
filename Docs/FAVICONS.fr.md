@@ -70,6 +70,7 @@ Cette fonction fait ouvrir des URL au serveur LogviewR. Elle reste donc très li
 - utilisateurs authentifiés seulement, nombre de requêtes limité ;
 - seul le nom d'hôte est fourni : le chemin (`/`, `/favicon.ico` ou un lien d'icône du même site), le port et la méthode (GET) sont fixés par le serveur ;
 - les redirections et les liens d'icône vers un autre domaine de base, ou vers un port non standard, sont ignorés ;
+- l'adresse résolue est vérifiée au moment de la connexion (v0.17.9) : un domaine qui pointe vers la machine LogviewR elle-même (loopback), une adresse lien local (comme `169.254.169.254`, les métadonnées cloud) ou multicast est refusé, même par DNS rebinding ; les adresses du réseau local restent autorisées ;
 - seules des images sont renvoyées, jamais la page HTML ni une autre réponse ;
 - une icône SVG revient en URI `data:image/svg+xml` : l'afficher avec `<img src>` (aucun script n'y tourne), jamais l'insérer dans le HTML de la page.
 
