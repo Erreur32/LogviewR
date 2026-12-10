@@ -173,7 +173,12 @@ export function LogFileSelector({
         let result = files;
         const q = (fileSearchQuery || '').trim().toLowerCase();
         if (q) {
-            result = result.filter(f => f.path.toLowerCase().includes(q));
+            // NPM files are named proxy-host-<id>_*.log: also match the domain shown in the badge
+            result = result.filter(f => {
+                if (f.path.toLowerCase().includes(q)) return true;
+                const domain = pluginId === 'npm' ? getNpmDomain(f.path.split('/').pop() ?? '') : null;
+                return domain?.toLowerCase().includes(q) ?? false;
+            });
         }
         if (showOnlyNonGzWithData) {
             result = result.filter(f => {
@@ -184,7 +189,7 @@ export function LogFileSelector({
             });
         }
         return result;
-    }, [files, fileSearchQuery, showOnlyNonGzWithData]);
+    }, [files, fileSearchQuery, showOnlyNonGzWithData, pluginId, npmDomainMap]);
 
     // Separate readable and unreadable files, and filter out compressed files unless readCompressed is enabled
     const filteredFiles = useMemo(() => {

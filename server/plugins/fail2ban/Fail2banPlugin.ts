@@ -23,7 +23,8 @@ import { parseJailIniFile, parseJailConfigs } from './jailConfigParser.js';
 import { auditFirewallCoherence } from './FirewallAuditService.js';
 import { Fail2banSyncService } from '../../services/fail2banSyncService.js';
 import { asyncHandler, createError } from '../../middleware/errorHandler.js';
-import { requireAuth } from '../../middleware/authMiddleware.js';
+import { requireAuth, requireAdmin } from '../../middleware/authMiddleware.js';
+import { resolveClientIp } from '../../utils/clientIp.js';
 import expressRateLimit from 'express-rate-limit';
 import { getDatabase } from '../../database/connection.js';
 import * as fs from 'node:fs';
@@ -761,21 +762,22 @@ export class Fail2banPlugin extends BasePlugin {
         const router = Router();
 
         // ── Rate limiter for all fail2ban plugin routes (per IP) ─────────────
-        const _f2bRl = new Map<string, { count: number; resetAt: number }>();
+        // 300 req/min per IP across all fail2ban routes, keyed on the spoof-resistant client IP
+        router.use(expressRateLimit({
+            windowMs: 60_000,
+            max: 300,
+            standardHeaders: true,
+            legacyHeaders: false,
+            keyGenerator: (req) => resolveClientIp(req),
+            validate: { trustProxy: false },
+            message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } },
+        }));
+
+        // Every write of this legacy plugin (ban/unban, jail and config files, ipset/iptables,
+        // backups, restores, imports) is admin-only. Reads keep their own requireAuth.
         router.use((req, res, next) => {
-            const ip = (req.ip ?? req.socket.remoteAddress ?? 'unknown').replace(/^::ffff:/, '');
-            const now = Date.now();
-            let entry = _f2bRl.get(ip);
-            if (!entry || now > entry.resetAt) {
-                _f2bRl.set(ip, { count: 1, resetAt: now + 60_000 });
-                return next();
-            }
-            entry.count++;
-            if (entry.count > 300) { // 300 req/min per IP across all fail2ban routes
-                res.status(429).json({ success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } });
-                return;
-            }
-            next();
+            if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') { next(); return; }
+            void requireAuth(req, res, () => requireAdmin(req, res, next));
         });
 
         // GET /api/plugins/fail2ban/check
@@ -3338,8 +3340,7 @@ export class Fail2banPlugin extends BasePlugin {
             const { id, enabled, force } = req.body as { id?: string; enabled?: boolean; force?: boolean };
             if (!id || enabled === undefined) return res.json({ success: true, result: { ok: false, error: 'Paramètres manquants' } });
             // Extract real client IP for self-ban guard (strip ::ffff: IPv4-mapped prefix)
-            const rawIp = req.ip ?? req.socket.remoteAddress ?? '';
-            const callerIp = rawIp.replace(/^::ffff:/, '');
+            const callerIp = resolveClientIp(req);
             const r = enabled
                 ? await this.blocklistService?.enable(id, callerIp, force) ?? { ok: false, error: 'service non initialisé' }
                 : await this.blocklistService?.disable(id) ?? { ok: false, error: 'service non initialisé' };
@@ -3519,10 +3520,15 @@ export class Fail2banPlugin extends BasePlugin {
                 for (const t of F2B_TABLES) {
                     const rows = payload.tables?.[t];
                     if (!rows || !Array.isArray(rows) || rows.length === 0) { skipped.push(t); continue; }
+                    // Column names come from the uploaded file: keep only the table's real columns
+                    // (PRAGMA table_info) and quote them, so a crafted key cannot inject SQL.
+                    const known = new Set((db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map(c => c.name));
+                    const cols = Object.keys(rows[0] as object).filter(c => known.has(c));
+                    if (cols.length === 0) { skipped.push(t); continue; }
                     if (mode === 'replace') db.prepare(`DELETE FROM ${t}`).run();
-                    const cols = Object.keys(rows[0] as object);
                     const placeholders = cols.map(() => '?').join(', ');
-                    const stmt = db.prepare(`INSERT OR REPLACE INTO ${t} (${cols.join(', ')}) VALUES (${placeholders})`);
+                    const quoted = cols.map(c => `"${c.replaceAll('"', '""')}"`).join(', ');
+                    const stmt = db.prepare(`INSERT OR REPLACE INTO ${t} (${quoted}) VALUES (${placeholders})`);
                     let count = 0;
                     for (const row of rows) {
                         stmt.run(cols.map(c => (row as Record<string, unknown>)[c]));

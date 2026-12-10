@@ -7,7 +7,7 @@
 
 <img src="LogviewR_banner.svg" alt="LogviewR" width="512" height="256" />
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.17.7-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.17.8-111827?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-DEVELOPMENT-374151?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
@@ -318,6 +318,11 @@ create 640 root adm
 - **[MCP Server](Docs/MCP_SERVER.md)** - control fail2ban and query logs from an AI agent (Claude Code, Claude Desktop, etc.)
   - ⚠️ With the default approval mode, agent bans run without human approval. If you reach your server from outside, add your public IP to the trusted list (Settings > Analysis) or set the MCP approval mode to "all writes", otherwise a manipulated agent could ban your own IP. See [Prompt injection and write actions](Docs/MCP_SERVER.md#prompt-injection-and-write-actions).
 - **[REST API index](Docs/API.md)** - every route group with its auth and rate limit, response envelope, WebSocket paths
+- **[Log viewer](Docs/LOG_VIEWER.md)** - sources, filters, live tail, search across all logs, custom regex and generator, error summary
+- **[Security](Docs/SECURITY.md)** - login lockout, audit log, trusted IPs, reverse proxy, hardening checklist
+- **[Notifications](Docs/NOTIFICATIONS.md)** - webhooks (Discord, generic) and Telegram
+- **[Metrics exporters](Docs/EXPORTERS.md)** - Prometheus (scrape token), InfluxDB, MQTT / Home Assistant
+- **[Database](Docs/DATABASE.md)** - where the data lives, vacuum, health, backups
 - **[Domain favicons](Docs/FAVICONS.md)** - icons fetched by the server from each site (LAN domains included, no third-party service), API and MCP tool
 - **[Log Analytics](Docs/LOG_ANALYTICS.md)** - architecture and data flow of the analytics dashboard
 - **[Environment variables](Docs/VARIABLES_ENVIRONNEMENT.md)** - full reference, per execution mode

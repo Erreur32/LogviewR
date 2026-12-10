@@ -5,6 +5,32 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.8] - 2026-12-10
+
+### For users
+
+- **Breaking, Prometheus:** `/api/metrics/prometheus` is no longer public. It answers 404 while the export is off, and otherwise needs the new **scrape token** (Settings > Metrics > Prometheus: copy it, or regenerate it) or a LogviewR session. Add to your `scrape_configs`: `authorization: { type: Bearer, credentials: '<scrape token>' }`. The **Test** button now uses the token. See [Docs/EXPORTERS.md](Docs/EXPORTERS.md).
+- Security hardening (the Fail2ban plugin stays available for the migration to BanviewR):
+  - The log viewer only reads files under the log directories configured for each plugin (base path, `/var/log`, files listed in its settings), over HTTP and over the live WebSocket. Before, any logged-in user could read any file the container can see.
+  - Admin only: log sources, file and regex settings, the update-check settings, and every write of the legacy Fail2ban plugin (ban/unban, jails, config files, ipset/iptables, backups, restores, imports). Other users keep read access.
+  - Server info (CPU, memory, disks, network, Docker) and the environment/version route need a login.
+  - The login lockout and every per-IP limit read the client address safely: a forged `X-Forwarded-For` can no longer dodge the lockout or lock someone else out.
+  - Fail2ban database import: SQL injection through crafted column names fixed.
+  - Login lockout settings are checked on the server (3 to 10 attempts, 5 to 60 minutes).
+- New guides (English and French): [log viewer](Docs/LOG_VIEWER.md), [security](Docs/SECURITY.md), [notifications](Docs/NOTIFICATIONS.md), [metrics exporters](Docs/EXPORTERS.md), [database](Docs/DATABASE.md); French versions of the MCP and Log Analytics guides.
+- Log file picker (NPM): the search box also matches the domain shown next to each `proxy-host-<id>` file. Before, searching a domain found nothing, since NPM file names only carry the proxy host number (Apache file names already contain the vhost).
+- Settings > Database shows the real database file (`/app/data/dashboard.db`); the Metrics tab shows the real default ports (3005 in dev, 7500 in Docker).
+
+### For developers
+
+- `server/services/logPathGuard.ts`: `allowedLogRoots()`, `isPathUnderRoots()` (maps `/host` back, never allows `/`), `isLogSourcePlugin()`; used by `read-direct`, `read-raw`, `error-summary/analyze-file`, `detect-format` and `LogViewerWebSocket.handleSubscribe`. `getEffectiveBasePath()` ignores a request basePath for non-admins.
+- `systemServer.ts`: `collectSystemInfo()` / `collectNetworkInfo()` exported; routes behind `requireAuth`; `metricsService` and `MqttService` call them directly (a loopback HTTP call cannot prove it is internal with `network_mode: host` and a local reverse proxy).
+- `metrics.ts`: `requireScrapeAuth` (404 when off, `lvr_metrics_` token compared with `timingSafeEqual`, else `requireAuth`), 60/min rate limit, token generated on save, token and InfluxDB password dropped from the action log; audit self-test forwards the admin's session.
+- `clientIp.ts`: `clientIpFromChain()` walks `X-Forwarded-For` right to left through trusted proxies; used by `resolveClientIp`, the MCP HTTP auth, `getClientIp` (now a wrapper) and every per-IP rate limiter (`keyGenerator`), so nothing keys on `req.ip` any more.
+- Fail2ban plugin: router-level `requireAuth` + `requireAdmin` on every non-GET route; `/db-import` filters columns with `PRAGMA table_info` and quotes identifiers.
+- `express-rate-limit` (keyed on `resolveClientIp`) on `/api/system/*` server routes (240/min), `/api/updates/*` (60/min), `/api/system/environment` (30/min); the Fail2ban plugin's hand-written limiter is replaced by `express-rate-limit` (300/min).
+- `useLogViewerWebSocket`: dev backend port 3005 (was 3004). Tests: `clientIp.test.ts`, `logPathGuard.test.ts`.
+
 ## [0.17.7] - 2026-12-10
 
 ### For users

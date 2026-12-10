@@ -4,6 +4,7 @@
  * Handles retrieval of activity logs
  */
 
+import { resolveClientIp } from '../utils/clientIp.js';
 import { Router } from 'express';
 import expressRateLimit from 'express-rate-limit';
 import { loggingService } from '../services/loggingService.js';
@@ -14,6 +15,7 @@ import { autoLog } from '../middleware/loggingMiddleware.js';
 const router = Router();
 
 const logsRateLimit = expressRateLimit({
+    keyGenerator: (req) => resolveClientIp(req),
     windowMs: 60_000,
     max: 30,
     standardHeaders: true,

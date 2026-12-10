@@ -23,15 +23,24 @@ function getTrustedProxyIps(): string[] {
     return [...new Set(['127.0.0.1', '::1', ...extra])];
 }
 
-export function resolveClientIp(req: Request): string {
-    const directPeer = normalizeIp(req.socket.remoteAddress ?? 'unknown');
-
-    if (isIpAllowed(directPeer, getTrustedProxyIps())) {
-        const forwardedFor = req.headers['x-forwarded-for'];
-        const raw = Array.isArray(forwardedFor) ? forwardedFor[0] : forwardedFor;
-        const first = raw?.split(',')[0]?.trim();
-        if (first) return normalizeIp(first);
+/**
+ * Client IP from the socket peer and X-Forwarded-For. Proxies such as nginx and NPM append
+ * the address they saw ($proxy_add_x_forwarded_for), so the left part of the header is
+ * whatever the client sent. Walk from the right and stop at the first hop that is not a
+ * trusted proxy: that is the real client, and a forged left part is ignored.
+ */
+export function clientIpFromChain(directPeer: string, forwardedFor: string | string[] | undefined, trustedProxies: string[]): string {
+    let current = normalizeIp(directPeer || 'unknown');
+    if (!isIpAllowed(current, trustedProxies)) return current;
+    const raw = Array.isArray(forwardedFor) ? forwardedFor.join(',') : (forwardedFor ?? '');
+    const hops = raw.split(',').map((h) => normalizeIp(h.trim())).filter(Boolean);
+    for (let i = hops.length - 1; i >= 0; i--) {
+        current = hops[i];
+        if (!isIpAllowed(current, trustedProxies)) return current;
     }
+    return current;
+}
 
-    return directPeer;
+export function resolveClientIp(req: Request): string {
+    return clientIpFromChain(req.socket.remoteAddress ?? 'unknown', req.headers['x-forwarded-for'], getTrustedProxyIps());
 }

@@ -6,6 +6,9 @@
  */
 
 import express from 'express';
+import expressRateLimit from 'express-rate-limit';
+import { resolveClientIp } from '../utils/clientIp.js';
+import { requireAuth } from '../middleware/authMiddleware.js';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
@@ -32,6 +35,16 @@ const debugLog = (...args: any[]) => {
 };
 
 const router = express.Router();
+
+// Dashboard widgets poll these routes every few seconds
+router.use(expressRateLimit({
+    windowMs: 60_000,
+    max: 240,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => resolveClientIp(req),
+    validate: { trustProxy: false },
+}));
 
 /**
  * Detect if running in Docker
@@ -734,8 +747,9 @@ const getDiskUsage = async (): Promise<{ total: number; free: number; used: numb
  * GET /api/system/server
  * Get server system information
  */
-router.get('/server', async (_req, res) => {
-  try {
+/** System info (CPU, RAM, disks...), shared by the route and the metrics/MQTT exporters. */
+export async function collectSystemInfo() {
+  {
     const cpuUsage = await getCpuUsage();
     const ramUsage = {
       total: os.totalmem(),
@@ -851,10 +865,13 @@ router.get('/server', async (_req, res) => {
       }))
     };
     
-    res.json({
-      success: true,
-      result: systemInfo
-    });
+    return systemInfo;
+  }
+}
+
+router.get('/server', requireAuth, async (_req, res) => {
+  try {
+    res.json({ success: true, result: await collectSystemInfo() });
   } catch (error) {
     console.error('[SystemServer] Error getting system info:', error);
     res.status(500).json({
@@ -993,24 +1010,22 @@ const getNetworkStats = async (): Promise<{ rxBytes: number; txBytes: number } |
 };
 
 /**
- * GET /api/system/server/network
+ * GET /api/system/network
  * Get system network traffic statistics from host machine
  */
-router.get('/network', async (_req, res) => {
-  try {
+/** Network speeds + history, shared by the route and the metrics exporters. */
+export async function collectNetworkInfo() {
+  {
     const currentStats = await getNetworkStats();
     const now = Date.now();
     
     if (!currentStats) {
       // Return empty data if stats unavailable (but still return success)
       console.log('[Network] No network stats available, returning empty data');
-      return res.json({
-        success: true,
-        result: {
-          current: { download: 0, upload: 0 },
-          history: networkHistory.slice(-MAX_HISTORY)
-        }
-      });
+      return {
+        current: { download: 0, upload: 0 },
+        history: networkHistory.slice(-MAX_HISTORY)
+      };
     }
     
     let downloadSpeed = 0;
@@ -1062,10 +1077,13 @@ router.get('/network', async (_req, res) => {
       history: networkHistory.slice(-MAX_HISTORY)
     };
     
-    res.json({
-      success: true,
-      result: networkData
-    });
+    return networkData;
+  }
+}
+
+router.get('/network', requireAuth, async (_req, res) => {
+  try {
+    res.json({ success: true, result: await collectNetworkInfo() });
   } catch (error) {
     console.error('[SystemServer] Error getting network data:', error);
     // Return empty data instead of error to prevent frontend crashes
@@ -1083,7 +1101,7 @@ router.get('/network', async (_req, res) => {
  * GET /api/system/server/docker
  * Get Docker-specific information and statistics
  */
-router.get('/server/docker', async (_req, res) => {
+router.get('/server/docker', requireAuth, async (_req, res) => {
   try {
     const dockerInfo = {
       isDocker: isDocker(),

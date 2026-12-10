@@ -8,8 +8,8 @@
  * keeping payload volume minimal (no sensitive data, no raw logs).
  */
 
-import { config } from '../config.js';
 import cron from 'node-cron';
+import { collectSystemInfo } from '../routes/systemServer.js';
 import { AppConfigRepository } from '../database/models/AppConfig.js';
 import { getDatabase } from '../database/connection.js';
 import { getF2banMetrics } from './metricsService.js';
@@ -366,13 +366,11 @@ class MqttService {
 
     private async _fetchCpuMem(): Promise<{ cpuUsage: number; memoryUsedMb: number }> {
         try {
-            const r = await fetch(`http://localhost:${config.port}/api/system/server`);
-            if (!r.ok) return { cpuUsage: 0, memoryUsedMb: 0 };
-            const d = await r.json() as { success: boolean; result: Record<string, unknown> };
-            if (!d.success || !d.result) return { cpuUsage: 0, memoryUsedMb: 0 };
-            const mem = d.result['memory'] as { used?: number } | undefined;
+            // Direct call: the HTTP route requires auth
+            const info = await collectSystemInfo();
+            const mem = info.memory as { used?: number } | undefined;
             return {
-                cpuUsage: MqttService._parseCpuUsage(d.result['cpu']),
+                cpuUsage: MqttService._parseCpuUsage(info.cpu),
                 memoryUsedMb: mem?.used ? Math.round(mem.used / 1024 / 1024) : 0,
             };
         } catch { return { cpuUsage: 0, memoryUsedMb: 0 }; }

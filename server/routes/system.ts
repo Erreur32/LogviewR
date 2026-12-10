@@ -1,4 +1,6 @@
+import { resolveClientIp } from '../utils/clientIp.js';
 import { Router } from 'express';
+import expressRateLimit from 'express-rate-limit';
 import { asyncHandler, createError } from '../middleware/errorHandler.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { authService } from '../services/authService.js';
@@ -12,7 +14,17 @@ import os from 'node:os';
 const router = Router();
 
 // GET /api/system/environment - Get environment information (NPM, Docker dev, Docker prod)
-router.get('/environment', asyncHandler(async (_req, res) => {
+// Auth required: version and container details are not shown to anonymous visitors
+const environmentRateLimit = expressRateLimit({
+    windowMs: 60_000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => resolveClientIp(req),
+    validate: { trustProxy: false },
+});
+
+router.get('/environment', environmentRateLimit, requireAuth, asyncHandler(async (_req, res) => {
   const isProduction = process.env.NODE_ENV === 'production';
   
   // Check if running in Docker
@@ -62,7 +74,7 @@ router.get('/environment', asyncHandler(async (_req, res) => {
   }
   
   // Read app version
-  let appVersion = '0.17.7';
+  let appVersion = '0.17.8';
   try {
     const packageJsonPath = path.join(__dirname, '..', '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));
@@ -103,7 +115,7 @@ router.get('/environment', asyncHandler(async (_req, res) => {
 const _sysRl = new Map<string, { count: number; resetAt: number }>();
 function sysRateLimit(maxReq: number, windowMs: number) {
     return (req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => {
-        const ip = (req.ip ?? req.socket.remoteAddress ?? 'unknown').replace(/^::ffff:/, '');
+        const ip = resolveClientIp(req);
         const now = Date.now();
         const key = `${req.path}:${ip}`;
         let entry = _sysRl.get(key);
@@ -175,10 +187,17 @@ router.post('/security', requireAuth, requireAdmin, asyncHandler(async (req: Aut
   // Update brute force protection config
   if (maxLoginAttempts !== undefined || lockoutDuration !== undefined) {
     const currentConfig = bruteForceProtection.getConfig();
-    bruteForceProtection.setConfig({
-      maxAttempts: maxLoginAttempts !== undefined ? Number.parseInt(maxLoginAttempts) : currentConfig.maxAttempts,
-      lockoutDuration: lockoutDuration !== undefined ? Number.parseInt(lockoutDuration) : currentConfig.lockoutDuration
-    });
+    const maxAttempts = maxLoginAttempts !== undefined ? Number.parseInt(maxLoginAttempts) : currentConfig.maxAttempts;
+    const lockoutMinutes = lockoutDuration !== undefined ? Number.parseInt(lockoutDuration) : currentConfig.lockoutDuration;
+    // Same bounds as the UI: 0 or NaN would disable the lockout
+    if (!Number.isInteger(maxAttempts) || maxAttempts < 3 || maxAttempts > 10
+      || !Number.isInteger(lockoutMinutes) || lockoutMinutes < 5 || lockoutMinutes > 60) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Login attempts must be 3 to 10 and lockout duration 5 to 60 minutes' }
+      });
+    }
+    bruteForceProtection.setConfig({ maxAttempts, lockoutDuration: lockoutMinutes });
 
     // Notify about security settings change
     if (req.user) {

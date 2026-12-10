@@ -78,20 +78,20 @@ export const useLogViewerWebSocket = () => {
             if (isIpAccess) {
                 // Accessing via IP: determine backend port based on frontend port
                 // Docker dev: frontend port 3777 → backend port 3779
-                // npm dev via IP: frontend port 5175 → backend port 3004
+                // npm dev via IP: frontend port 5175 → backend port 3005
                 let backendPort: string;
                 if (port === '3777' || port === '3666') {
                     // Docker dev
                     backendPort = '3779';
                 } else {
-                    // npm dev via IP (or other) - use default backend port 3004
-                    backendPort = '3004';
+                    // npm dev via IP (or other) - use default backend port 3005
+                    backendPort = '3005';
                 }
                 // Connect directly to backend port to bypass Vite proxy
                 wsUrl = `${protocol}//${host}:${backendPort}/ws/log-viewer`;
             } else {
                 // Accessing via localhost: use proxy via current host
-                // Proxy will route to backend port 3004
+                // Proxy will route to backend port 3005
                 wsUrl = `${protocol}//${window.location.host}/ws/log-viewer`;
             }
         } else {

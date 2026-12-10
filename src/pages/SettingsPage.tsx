@@ -3094,7 +3094,7 @@ const BackupSection: React.FC<{
           </p>
           <div className="flex items-center gap-2 px-2 py-1.5 bg-gray-900/60 rounded border border-gray-700/50">
             <Server size={11} className="text-gray-500 shrink-0" />
-            <code className="text-xs text-gray-400 font-mono">/data/logviewr.db</code>
+            <code className="text-xs text-gray-400 font-mono">/app/data/dashboard.db</code>
             <span className="text-xs text-gray-600 ml-auto">{t('database.backups.dockerVolume')}</span>
           </div>
         </div>

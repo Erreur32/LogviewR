@@ -236,8 +236,6 @@ const App: React.FC = () => {
     };
     window.addEventListener('auth:session-expired', handleSessionExpired);
 
-    // Fetch environment info on mount
-    fetchEnvironmentInfo();
 
     return () => {
       window.removeEventListener('themechange', handleThemeChange);
@@ -258,6 +256,8 @@ const App: React.FC = () => {
           console.debug('[Theme] Failed to load custom colors after auth:', err);
         }
       });
+      // Version label + container name: authenticated route since v0.17.8
+      void fetchEnvironmentInfo();
     }
   }, [isUserAuthenticated]);
 

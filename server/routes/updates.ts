@@ -5,7 +5,9 @@
  */
 
 import express from 'express';
-import { requireAuth, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
+import expressRateLimit from 'express-rate-limit';
+import { resolveClientIp } from '../utils/clientIp.js';
+import { requireAuth, type AuthenticatedRequest, requireAdmin } from '../middleware/authMiddleware.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { getDatabase } from '../database/connection.js';
 import { readFileSync } from 'node:fs';
@@ -17,6 +19,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const router = express.Router();
+
+router.use(expressRateLimit({
+    windowMs: 60_000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => resolveClientIp(req),
+    validate: { trustProxy: false },
+}));
 
 // Get current version from package.json
 function getCurrentVersion(): string {
@@ -633,7 +644,7 @@ router.get('/config', requireAuth, asyncHandler(async (req: AuthenticatedRequest
  * POST /api/updates/config
  * Update update check configuration
  */
-router.post('/config', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
+router.post('/config', requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
   const { enabled, frequency } = req.body;
 
   if (typeof enabled !== 'boolean') {
