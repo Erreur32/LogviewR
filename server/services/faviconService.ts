@@ -8,7 +8,7 @@
  * Fetch is deliberately narrow: hostname only (no IP literal, no port, no path),
  * GET only, redirects and <link rel="icon"> targets must stay on the same base
  * domain (last two labels), image/* responses only, size and time capped.
- * Self-signed certificates are accepted: local services often use one.
+ * Certificates are verified; a host whose certificate fails is retried over http.
  */
 
 import * as http from 'node:http';
@@ -71,6 +71,8 @@ export function extractIconHrefs(html: string): string[] {
     return [...icons, ...touch];
 }
 
+const CLIENTS: Record<string, typeof http | typeof https> = { 'http:': http, 'https:': https };
+
 export interface FetchResult { status: number; contentType: string; body: Buffer; finalUrl?: URL; }
 
 /** GET one URL, following same-base-domain redirects; null on error, timeout or oversize. */
@@ -80,13 +82,12 @@ function fetchUrl(url: URL, domain: string, maxBytes: number, redirects = 0): Pr
             resolve(null);
             return;
         }
-        const lib = url.protocol === 'https:' ? https : url.protocol === 'http:' ? http : null;
+        const lib = CLIENTS[url.protocol];
         if (!lib) { resolve(null); return; }
 
         const req = lib.request(url, {
             method: 'GET',
             timeout: TIMEOUT_MS,
-            rejectUnauthorized: false,
             headers: { 'User-Agent': 'LogviewR-favicon/1.0', Accept: '*/*' },
         }, res => {
             const status = res.statusCode ?? 0;
@@ -95,7 +96,7 @@ function fetchUrl(url: URL, domain: string, maxBytes: number, redirects = 0): Pr
                 if (redirects >= MAX_REDIRECTS) { resolve(null); return; }
                 let next: URL;
                 try { next = new URL(res.headers.location, url); } catch { resolve(null); return; }
-                fetchUrl(next, domain, maxBytes, redirects + 1).then(resolve);
+                fetchUrl(next, domain, maxBytes, redirects + 1).then(resolve, () => resolve(null));
                 return;
             }
             const chunks: Buffer[] = [];
@@ -132,7 +133,7 @@ function sniffImageType(body: Buffer): string | null {
 
 /** Turn a response into a data URI, or null if it is not a usable image. */
 export function toImageDataUri(r: FetchResult | null): string | null {
-    if (!r || r.status !== 200 || r.body.length === 0) return null;
+    if (r?.status !== 200 || r.body.length === 0) return null;
     const sniffed = sniffImageType(r.body);
     // SVG is never sniffed: it is only accepted when declared, and rendered via <img> (no script)
     const type = sniffed ?? (r.contentType === 'image/svg+xml' ? 'image/svg+xml' : null);
@@ -140,20 +141,27 @@ export function toImageDataUri(r: FetchResult | null): string | null {
     return `data:${type};base64,${r.body.toString('base64')}`;
 }
 
+/** First usable icon declared by an HTML page, or null. */
+async function iconFromPage(page: FetchResult, base: URL, domain: string): Promise<string | null> {
+    if (page.status !== 200 || !page.contentType.includes('html')) return null;
+    for (const href of extractIconHrefs(page.body.toString('utf8'))) {
+        let iconUrl: URL;
+        try { iconUrl = new URL(href, page.finalUrl ?? base); } catch { continue; }
+        const uri = toImageDataUri(await fetchUrl(iconUrl, domain, MAX_ICON_BYTES));
+        if (uri) return uri;
+    }
+    return null;
+}
+
 async function resolveFavicon(domain: string): Promise<string> {
+    // https first; http also covers hosts whose certificate does not verify (self-signed)
     for (const scheme of ['https', 'http'] as const) {
         const base = new URL(`${scheme}://${domain}/`);
 
         // 1. Icons declared by the home page (usually the best quality)
         const page = await fetchUrl(base, domain, MAX_HTML_BYTES);
-        if (page && page.status === 200 && page.contentType.includes('html')) {
-            for (const href of extractIconHrefs(page.body.toString('utf8'))) {
-                let iconUrl: URL;
-                try { iconUrl = new URL(href, page.finalUrl ?? base); } catch { continue; }
-                const uri = toImageDataUri(await fetchUrl(iconUrl, domain, MAX_ICON_BYTES));
-                if (uri) return uri;
-            }
-        }
+        const declared = page ? await iconFromPage(page, base, domain) : null;
+        if (declared) return declared;
 
         // 2. Conventional /favicon.ico
         const uri = toImageDataUri(await fetchUrl(new URL('/favicon.ico', base), domain, MAX_ICON_BYTES));
@@ -190,7 +198,7 @@ export async function getFavicon(domain: string): Promise<string> {
     if (hit && hit.expires > Date.now()) return hit.dataUri;
 
     const pending = inFlight.get(domain);
-    if (pending) return pending;
+    if (pending !== undefined) return pending;
 
     const p = resolveFavicon(domain)
         .catch(() => '')

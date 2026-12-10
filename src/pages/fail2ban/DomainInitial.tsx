@@ -52,7 +52,7 @@ export const DomainInitial: React.FC<{ domain: string; size?: number }> = ({ dom
         let cancelled = false;
         setSrc(null);
         setFailed(false);
-        loadFavicon(domain).then(uri => { if (!cancelled) setSrc(uri); });
+        void loadFavicon(domain).then(uri => { if (!cancelled) setSrc(uri); });
         return () => { cancelled = true; };
     }, [domain]);
 

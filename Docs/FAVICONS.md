@@ -18,7 +18,7 @@ For each domain, in order, stopping at the first usable image:
 
 1. `https://<domain>/`: icons declared in the home page (`<link rel="icon">`, `rel="shortcut icon"`, then `apple-touch-icon`).
 2. `https://<domain>/favicon.ico`.
-3. The same two steps over `http://` when the site did not answer over https.
+3. The same two steps over `http://` when the site did not answer over https (or its certificate did not verify).
 
 Rules:
 
@@ -28,7 +28,7 @@ Rules:
 | Max icon size / home page size | 200 KB / 256 KB |
 | Redirects | 3 at most, within the same base domain only (last two labels: `home32.example.fr` may redirect to `nextcloud.lan.example.fr`) |
 | Accepted formats | ICO, PNG, JPEG, GIF, WebP (checked from the file content), SVG when declared `image/svg+xml` |
-| TLS | self-signed certificates accepted (only a public icon is downloaded, no credentials are sent) |
+| TLS | certificates are verified; a site whose certificate fails (self-signed) is retried over `http://` |
 | Cache (server memory) | 7 days when an icon was found, 1 day when none was; 1000 domains and 20 MB max (oldest dropped first); emptied on restart |
 
 The browser keeps one request per domain per page load, shared by every icon on the page.

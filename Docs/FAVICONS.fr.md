@@ -18,7 +18,7 @@ Pour chaque domaine, dans cet ordre, en s'arrêtant à la première image utilis
 
 1. `https://<domaine>/` : icônes déclarées dans la page d'accueil (`<link rel="icon">`, `rel="shortcut icon"`, puis `apple-touch-icon`).
 2. `https://<domaine>/favicon.ico`.
-3. Les deux mêmes étapes en `http://` si le site n'a pas répondu en https.
+3. Les deux mêmes étapes en `http://` si le site n'a pas répondu en https (ou si son certificat n'a pas été validé).
 
 Règles :
 
@@ -28,7 +28,7 @@ Règles :
 | Taille max de l'icône / de la page d'accueil | 200 Ko / 256 Ko |
 | Redirections | 3 au plus, dans le même domaine de base seulement (deux derniers labels : `home32.example.fr` peut rediriger vers `nextcloud.lan.example.fr`) |
 | Formats acceptés | ICO, PNG, JPEG, GIF, WebP (vérifiés sur le contenu du fichier), SVG s'il est déclaré `image/svg+xml` |
-| TLS | certificats auto-signés acceptés (seule une icône publique est téléchargée, aucun identifiant n'est envoyé) |
+| TLS | certificats vérifiés ; un site dont le certificat échoue (auto-signé) est retenté en `http://` |
 | Cache (mémoire du serveur) | 7 jours si une icône a été trouvée, 1 jour sinon ; 1000 domaines et 20 Mo au plus (les plus anciens partent d'abord) ; vidé au redémarrage |
 
 Le navigateur fait une seule requête par domaine et par chargement de page, partagée par toutes les icônes de la page.
