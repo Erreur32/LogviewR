@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { registerFail2banReadTools } from './tools/fail2banReadTools.js';
 import { registerFail2banWriteTools } from './tools/fail2banWriteTools.js';
+import { registerFaviconTools } from './tools/faviconTools.js';
 import { registerLogFileTools } from './tools/logFileTools.js';
 import { registerLogSearchTools } from './tools/logSearchTools.js';
 import { registerMcpResources } from './resources.js';
@@ -40,6 +41,7 @@ export function buildLogviewrMcpServer(): McpServer {
     registerFail2banWriteTools(server);
     registerLogSearchTools(server);
     registerLogFileTools(server);
+    registerFaviconTools(server);
     registerMcpResources(server);
     return server;
 }

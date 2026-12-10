@@ -1,0 +1,85 @@
+/**
+ * Tests for faviconService: domain validation, same-site check, <link rel="icon">
+ * parsing, image sniffing, and the cached miss for an unreachable domain.
+ *
+ * Uses Node.js built-in test runner (node:test + node:assert).
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+    clearFaviconCache,
+    extractIconHrefs,
+    getFavicon,
+    isSameSite,
+    normalizeDomain,
+    toImageDataUri,
+} from '../faviconService.js';
+
+const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+describe('normalizeDomain', () => {
+    it('accepts plain and LAN hostnames, lowercases, drops the trailing dot', () => {
+        assert.equal(normalizeDomain('NAS.Home.'), 'nas.home');
+        assert.equal(normalizeDomain('grafana.lan'), 'grafana.lan');
+        assert.equal(normalizeDomain('localhost'), 'localhost');
+    });
+
+    it('rejects ports, paths, schemes, IP literals and junk', () => {
+        for (const bad of ['host:8080', 'host/path', 'http://host', '192.168.1.10', '::1', 'a..b', '-a.com', '', 'a b']) {
+            assert.equal(normalizeDomain(bad), null, bad);
+        }
+    });
+});
+
+describe('isSameSite', () => {
+    it('allows hosts of the same base domain only', () => {
+        assert.ok(isSameSite('nas.home', 'nas.home'));
+        assert.ok(isSameSite('cdn.nas.home', 'nas.home'));
+        assert.ok(isSameSite('nextcloud.lan.example.fr', 'home32.example.fr'));
+        assert.ok(!isSameSite('example.com', 'home32.example.fr'));
+        assert.ok(!isSameSite('evilnas.home', 'nas.home'));
+        assert.ok(!isSameSite('169.254.169.254', 'nas.home'));
+    });
+});
+
+describe('extractIconHrefs', () => {
+    it('returns rel=icon links before apple-touch-icon, ignores other links', () => {
+        const html = `
+            <link rel="stylesheet" href="/a.css">
+            <link rel="apple-touch-icon" href="/touch.png">
+            <link href='/fav.svg' rel='icon' type='image/svg+xml'>
+            <LINK REL="shortcut icon" HREF=/legacy.ico>`;
+        assert.deepEqual(extractIconHrefs(html), ['/fav.svg', '/legacy.ico', '/touch.png']);
+    });
+});
+
+describe('toImageDataUri', () => {
+    it('sniffs PNG even with a vague content type', () => {
+        const uri = toImageDataUri({ status: 200, contentType: 'application/octet-stream', body: png });
+        assert.equal(uri, `data:image/png;base64,${png.toString('base64')}`);
+    });
+
+    it('accepts SVG only when declared', () => {
+        const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+        assert.ok(toImageDataUri({ status: 200, contentType: 'image/svg+xml', body: svg })?.startsWith('data:image/svg+xml;base64,'));
+        assert.equal(toImageDataUri({ status: 200, contentType: 'text/html', body: svg }), null);
+    });
+
+    it('rejects HTML error pages, empty bodies and non-200', () => {
+        assert.equal(toImageDataUri({ status: 200, contentType: 'text/html', body: Buffer.from('<html>404</html>') }), null);
+        assert.equal(toImageDataUri({ status: 200, contentType: 'image/png', body: Buffer.alloc(0) }), null);
+        assert.equal(toImageDataUri({ status: 404, contentType: 'image/png', body: png }), null);
+        assert.equal(toImageDataUri(null), null);
+    });
+});
+
+describe('getFavicon', () => {
+    it('returns an empty string for an unreachable domain and caches the miss', async () => {
+        clearFaviconCache();
+        assert.equal(await getFavicon('nothing-here.invalid'), '');
+        const t0 = Date.now();
+        assert.equal(await getFavicon('nothing-here.invalid'), '');
+        assert.ok(Date.now() - t0 < 50, 'second call should hit the cache');
+    });
+});

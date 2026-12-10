@@ -4,6 +4,7 @@
  * Provides Swagger/OpenAPI documentation for the API
  */
 
+import { config } from '../config.js';
 import { Router } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/authMiddleware.js';
 
@@ -86,7 +87,7 @@ router.get('/openapi.json', requireAuth, requireAdmin, (_req, res) => {
     },
     servers: [
       {
-        url: `http://localhost:${process.env.PORT || 3003}`,
+        url: `http://localhost:${config.port}`,
         description: 'Development server'
       }
     ],
@@ -254,6 +255,22 @@ router.get('/openapi.json', requireAuth, requireAdmin, (_req, res) => {
           }
         }
       },
+      '/api/favicon/{domain}': {
+        get: {
+          summary: 'Get a domain favicon',
+          description: 'Fetched by the LogviewR server from the site itself (home page <link rel="icon">, apple-touch-icon, then /favicon.ico; https then http; self-signed certificates accepted), so LAN-only domains work and no third-party favicon service is called. Returned as a data URI (an <img> cannot send the Bearer token). Cached in memory: 7 days when found, 1 day when not. Rate limit: 120 requests/min.',
+          tags: ['Favicons'],
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: 'domain', in: 'path', required: true, schema: { type: 'string', example: 'nas.home' }, description: 'Plain hostname: no scheme, port, path or IP literal' }
+          ],
+          responses: {
+            '200': {
+              description: '{ success: true, result: { ok: true, domain, dataUri } } with dataUri null when the site has no usable icon; { ok: false, error: "Invalid domain" } for a bad hostname'
+            }
+          }
+        }
+      },
       '/api/users': {
         get: {
           summary: 'Get all users',
@@ -290,7 +307,7 @@ router.get('/openapi.json', requireAuth, requireAdmin, (_req, res) => {
           }
         }
       },
-      '/api/system/server/network': {
+      '/api/system/network': {
         get: {
           summary: 'Get network stats',
           description: 'Returns network traffic statistics',
@@ -323,6 +340,10 @@ router.get('/openapi.json', requireAuth, requireAdmin, (_req, res) => {
       {
         name: 'System',
         description: 'System information endpoints'
+      },
+      {
+        name: 'Favicons',
+        description: 'Domain favicons fetched by the server from each site (LAN domains included)'
       }
     ]
   };

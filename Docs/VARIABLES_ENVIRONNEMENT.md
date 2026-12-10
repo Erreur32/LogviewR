@@ -1,291 +1,103 @@
-# Environment Variables - Complete Guide
+# Environment Variables
 
 > 🇫🇷 [Lire en français](./VARIABLES_ENVIRONNEMENT.fr.md)
 
-**Date**: $(date)
-**Goal**: Explain where environment variables come from depending on the run mode
-
----
-
-## 🔍 Where do the `${DASHBOARD_PORT:-3000}` values in Docker Compose come from?
-
-### Priority order (Docker Compose)
-
-Docker Compose reads environment variables in this order (highest to lowest priority):
-
-1. **Shell environment variables** (exported before the command)
-   ```bash
-   export DASHBOARD_PORT=4000
-   docker-compose -f docker-compose.dev.yml up
-   ```
-
-2. **`.env` file** (at the project root, next to `docker-compose.yml`)
-   ```bash
-   # .env file
-   DASHBOARD_PORT=4000
-   SERVER_PORT=3004
-   ```
-   Docker Compose automatically reads this file if it exists.
-
-3. **`--env-file` flag** (custom file)
-   ```bash
-   docker-compose -f docker-compose.dev.yml --env-file .env.local up
-   ```
-
-4. **Default values** in `docker-compose.yml` (`${VAR:-default}` syntax)
-   ```yaml
-   ports:
-     - "${DASHBOARD_PORT:-3000}:${DASHBOARD_PORT:-3000}"
-   ```
-   If `DASHBOARD_PORT` isn't set, `3000` is used by default.
-
----
-
-## 📋 Run modes
-
-### Mode 1: `npm run dev` (Local development - WITHOUT Docker)
-
-**Command**:
-```bash
-npm run dev
-```
-
-**What happens**:
-- Runs `concurrently "npm run dev:server" "npm run dev:client"`
-- **Backend**: `npm run dev:server` → `tsx watch server/index.ts`
-- **Frontend**: `npm run dev:client` → `vite`
-
-**Environment variables**:
-- ✅ Automatically reads the `.env` file (via `dotenv/config` in `server/index.ts`)
-- ✅ Shell variables (`export PORT=3003`)
-- ✅ Default values in the code
-
-**Configuration used**:
-- ❌ **Does NOT use** `docker-compose.dev.yml`
-- ✅ Uses the configuration files directly:
-  - `vite.config.ts` for the frontend
-  - `server/config.ts` for the backend
-  - System environment variables
-
-**Default ports**:
-- Frontend (Vite): `5173` (set in `vite.config.ts`)
-- Backend: `3003` (set in `server/config.ts`)
-
-**Example configuration**:
-```bash
-# .env file (at the root)
-PORT=3003
-SERVER_PORT=3003
-VITE_PORT=5173
-JWT_SECRET=dev_secret
-```
-
----
-
-### Mode 2: `docker-compose -f docker-compose.dev.yml` (Docker development)
-
-**Command**:
-```bash
-docker-compose -f docker-compose.dev.yml up --build
-```
-
-**What happens**:
-- Runs a Docker container with hot reload
-- Mounts the source code into the container
-- Runs `npm run dev` **inside the container**
-
-**Environment variables**:
-- ✅ Variables defined in `docker-compose.dev.yml` (`environment:` section)
-- ✅ Shell variables (exported before the command)
-- ✅ `.env` file (if present at the root)
-- ✅ `--env-file` flag (if used)
-
-**Configuration used**:
-- ✅ **Uses** `docker-compose.dev.yml`
-- ✅ Variables are passed to the container via the `environment:` section
-- ✅ The code inside the container also reads `.env` (if mounted)
-
-**Default ports**:
-- Frontend (Vite): `3000` (mapped from the container)
-- Backend: `3003` (mapped from the container)
-
-**Example configuration**:
-```bash
-# .env file (optional, for overrides)
-DASHBOARD_PORT=3000
-SERVER_PORT=3003
-JWT_SECRET=dev_secret
-```
-
----
-
-## 🔄 Mode comparison
-
-| Aspect | `npm run dev` | `docker-compose -f docker-compose.dev.yml` |
-|--------|---------------|--------------------------------------------|
-| **Environment** | Host machine (direct Node.js) | Docker container |
-| **Configuration** | `vite.config.ts` + `server/config.ts` | `docker-compose.dev.yml` + configs |
-| **Variables** | `.env` + shell + defaults | `.env` + shell + `docker-compose.dev.yml` |
-| **Frontend port** | `5173` (Vite default) | `3000` (set in docker-compose) |
-| **Backend port** | `3003` (config.ts default) | `3003` (set in docker-compose) |
-| **Hot Reload** | ✅ Yes | ✅ Yes (via volume mount) |
-| **Isolation** | ❌ No (uses local node_modules) | ✅ Yes (isolated container) |
-
----
-
-## 📝 Configuration files
-
-### 1. `.env` (Optional - at the root)
-
-This file is read by:
-- ✅ Docker Compose (automatically)
-- ✅ `npm run dev` (via `dotenv/config` in `server/index.ts`)
-- ✅ Vite (if configured, but not by default)
-
-**Example**:
-```bash
-# .env
-PORT=3003
-SERVER_PORT=3003
-VITE_PORT=5173
-DASHBOARD_PORT=3000
-JWT_SECRET=dev_secret_change_me
-FREEBOX_HOST=mafreebox.freebox.fr
-```
-
-### 2. `docker-compose.dev.yml`
-
-Defines variables for the Docker container:
-```yaml
-environment:
-  - PORT=${SERVER_PORT:-3003}
-  - SERVER_PORT=${SERVER_PORT:-3003}
-  - VITE_PORT=${DASHBOARD_PORT:-3000}
-```
-
-### 3. `vite.config.ts`
-
-Vite (frontend) configuration:
-```typescript
-port: parseInt(process.env.VITE_PORT || '5173', 10),
-proxy: {
-  '/api': {
-    target: `http://localhost:${process.env.SERVER_PORT || process.env.PORT || '3003'}`,
-  }
-}
-```
-
-### 4. `server/config.ts`
-
-Backend configuration:
-```typescript
-port: parseInt(
-  process.env.PORT || 
-  process.env.SERVER_PORT || 
-  (process.env.NODE_ENV === 'production' ? '3000' : '3003'), 
-  10
-),
-```
-
----
-
-## 🎯 Answers to common questions
-
-### Question 1: Where does `${DASHBOARD_PORT:-3000}` come from?
-
-**Answer**: Docker Compose looks for the variable in this order:
-1. Shell environment variable: `export DASHBOARD_PORT=4000`
-2. `.env` file at the root: `DASHBOARD_PORT=4000`
-3. `--env-file` flag: `docker-compose --env-file .env.local`
-4. Default value: `3000` (in `${DASHBOARD_PORT:-3000}`)
-
-**The `.env` file isn't required**, but if it exists, Docker Compose reads it automatically.
-
-### Question 2: Does `npm run dev` use `docker-compose.dev.yml`?
-
-**Answer**: **NO** ❌
-
-- `npm run dev`: Runs Node.js/Vite directly on the host machine, **without Docker**
-- `docker-compose -f docker-compose.dev.yml`: Runs inside a Docker container
-
-**These are two different modes**:
-- **Local mode** (`npm run dev`): Faster, uses local node_modules
-- **Docker mode** (`docker-compose.dev.yml`): More isolated, reproduces the production environment
-
----
-
-## 🔧 Practical examples
-
-### Example 1: Local development (`npm run dev`)
-
-```bash
-# 1. Create a .env file (optional)
-cat > .env << EOF
-PORT=3003
-SERVER_PORT=3003
-VITE_PORT=5173
-JWT_SECRET=dev_secret
-EOF
-
-# 2. Run in local dev mode
-npm run dev
-
-# Frontend: http://localhost:5173
-# Backend: http://localhost:3003
-```
-
-### Example 2: Docker development (`docker-compose.dev.yml`)
-
-```bash
-# 1. Create a .env file (optional)
-cat > .env << EOF
-DASHBOARD_PORT=3000
-SERVER_PORT=3003
-JWT_SECRET=dev_secret
-EOF
-
-# 2. Run with Docker
-docker-compose -f docker-compose.dev.yml up --build
-
-# Frontend: http://localhost:3000
-# Backend: http://localhost:3003
-```
-
-### Example 3: Override with shell variables
-
-```bash
-# Override ports via shell variables
-DASHBOARD_PORT=4000 SERVER_PORT=3004 docker-compose -f docker-compose.dev.yml up
-
-# Frontend: http://localhost:4000
-# Backend: http://localhost:3004
-```
-
----
-
-## ⚠️ Points of attention
-
-1. **`.env` file**:
-   - ✅ Automatically read by Docker Compose
-   - ✅ Automatically read by `npm run dev` (via dotenv)
-   - ⚠️ Must **NEVER** be committed to Git (added to `.gitignore`)
-
-2. **Variables in `docker-compose.dev.yml`**:
-   - Variables in the `environment:` section are passed **to the container**
-   - The container can also read a `.env` file mounted as a volume
-
-3. **Priority order**:
-   - Shell variables > `.env` > default values
-   - In `docker-compose.yml`, `environment:` variables take priority over shell ones
-
----
-
-## 📚 References
-
-- [Docker Compose - Environment Variables](https://docs.docker.com/compose/environment-variables/)
-- [dotenv - npm](https://www.npmjs.com/package/dotenv)
-- [Vite - Environment Variables](https://vitejs.dev/guide/env-and-mode.html)
-
----
-
-**Document automatically generated to clarify environment variable handling**
+LogviewR reads its environment variables from the process (`process.env`) at startup. In Docker, they come from the `environment:` block of the compose file, which itself substitutes `${VAR:-default}` from your shell or from a `.env` file next to the compose file. Most settings (public URL, JWT lifetime, MCP, BanviewR, plugins) can also be changed from the web UI and are stored in SQLite; when a variable and a UI value both exist, the table says which one wins. Defaults below are the ones in the code, not in the compose files (those are listed in [Which compose file sets what](#which-compose-file-sets-what)).
+
+## Server and network
+
+| Variable | Default | Effect |
+|---|---|---|
+| `PORT` | `3000` if `NODE_ENV=production`, else `3005` (`server/config.ts`). The Docker image sets `3000`. | Port the Express server (API, WebSocket, built frontend) listens on, bound to `0.0.0.0`. In dev, Vite also proxies `/api` and `/ws` to it. |
+| `NODE_ENV` | unset (`npm run dev:server` sets `development`, `npm start` and the Docker image set `production`) | `production`: serves the built frontend from `dist/`, same-origin CORS only, HSTS header, debug logs off by default. Anything else: dev CORS list (localhost/192.168.x.x on 5175 and 3000, any 127.0.0.1 port), debug logs on. |
+| `TZ` | `Europe/Paris` in the compose files | Process time zone (standard Node behavior) and the `timezone=` value written in the `[app]` section when LogviewR exports `logviewr.conf`. |
+| `PUBLIC_URL` | none | Public URL (e.g. `https://logs.example.com`) used in the startup banner and generated links. The value saved in Administration wins over this variable. |
+| `DASHBOARD_URL` | none | Legacy alias of `PUBLIC_URL`, read only when `PUBLIC_URL` is unset. |
+| `DASHBOARD_PORT` | `7500` (production banner), `3777` (Docker dev banner), `5175` (Vite HMR client port) | Display only: port shown in the startup banner URLs when no public URL is set, and in dev the port the browser uses for Vite HMR. It does not change the listening port (use `PORT`). |
+| `SERVER_PORT` | `3779` (Docker dev banner) | Display only in the Docker dev banner. In `vite.config.ts` it is a fallback proxy target when `PORT` is unset. |
+| `VITE_PORT` | `5175` | Port of the Vite dev server (`vite.config.ts`), also shown in the npm dev banner. |
+| `HOST_IP` | none | Host IP shown in the startup banner when running in Docker. Without it, LogviewR guesses from `/host/proc/net/route`, which may return the Docker gateway. |
+| `CORS_ORIGIN` | none (same-origin only) | Production only: an extra origin allowed by CORS, for a frontend served from another host. Ignored in dev. |
+| `TRUSTED_PROXY_IPS` | none (loopback `127.0.0.1`, `::1` always trusted) | Comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is trusted when resolving the client IP (rate limits, allowlists outside `/mcp`). |
+| `GITHUB_TOKEN` | none | Optional token for the GitHub API in the update checker (`server/routes/updates.ts`), raises the rate limit. `scripts/check-docker-build.js` also accepts `GH_TOKEN`. |
+| `BANVIEWR_URL` | none | BanviewR base URL for the read-only fail2ban view. Wins over the value set in Administration > BanviewR. See [BANVIEWR.md](./BANVIEWR.md). |
+| `BANVIEWR_TOKEN` | none | BanviewR token with the `read` scope. Wins over the value set in Administration. |
+
+## Security and auth
+
+| Variable | Default | Effect |
+|---|---|---|
+| `JWT_SECRET` | none | Secret used to sign login tokens. If unset (or set to a known placeholder such as `change-me-in-production-please-use-strong-secret`), LogviewR generates a random secret and stores it in the database, so sessions survive restarts; a warning is logged and the security panel reports it. Set your own to control token invalidation: generate it with `openssl rand -base64 32` and put it in `.env`. Never commit it. |
+| `JWT_EXPIRES_IN` | `7d` | Login token lifetime. The value saved in Administration (`jwt_expires_in` in the database) wins over this variable. |
+| `REQUIRE_HTTPS` | `false` | Only `true` is recognized. Currently reported by `GET /api/system/security-status` (shown in the security panel); it does not by itself redirect or reject HTTP requests. |
+
+## Paths and Docker
+
+| Variable | Default | Effect |
+|---|---|---|
+| `DATABASE_PATH` | `<project root>/data/dashboard.db` (in Docker: `/app/data/dashboard.db`) | SQLite file. `:memory:` is accepted (used by tests). |
+| `CONFIG_FILE_PATH` | `config/logviewr.conf` at the project root (in Docker: `/app/config/logviewr.conf`) | INI file LogviewR imports from and exports to. |
+| `HOST_ROOT_PATH` | `/host` | Where the host filesystem is mounted inside the container. Host logs, `/proc`, `/sys`, os-release and fail2ban files are read under this prefix when running in Docker. See [HOST_ROOT_PATH.md](./HOST_ROOT_PATH.md). |
+| `ADM_GID` | `4` | Compose only (`group_add`), not read by the app: GID of the host `adm` group, so the container can read `/var/log`. Change it if your host uses another GID. |
+| `CONTAINER_NAME` | container hostname, else `LogviewR` | Name shown in the startup banner and system info when running in Docker. |
+| `DOCKER`, `DOCKER_CONTAINER` | unset | Setting either to `true` forces Docker mode (host paths under `HOST_ROOT_PATH`). Usually not needed: Docker is also detected from `/proc/self/cgroup` and `/.dockerenv`. |
+| `DOCKER_IMAGE` | none | Image name shown in the system info panel. |
+
+## MCP
+
+Details, client setup and security model: [MCP_SERVER.md](./MCP_SERVER.md).
+
+| Variable | Default | Effect |
+|---|---|---|
+| `LOGVIEWR_MCP_ACTOR` | `unknown-mcp-agent` | stdio transport: actor name recorded in the audit trail for write actions. HTTP calls use `http:<token name>` instead. |
+| `LOGVIEWR_MCP_SCOPE` | `read` | stdio transport: only `read_write` enables write tools (ban/unban, start/stop jail); any other value means read-only. Write actions also need to be enabled in Settings > MCP. |
+| `LOGVIEWR_MCP_WRITE_RATE_LIMIT` | `5` | Max confirmed write actions per 60 s window. |
+| `LOGVIEWR_MCP_TOKEN` | none | Not read by LogviewR: client-side variable used in the MCP client config examples to hold the HTTP bearer token. |
+| `MCP_HTTP_ALLOWED_IPS` | none (private LAN ranges and loopback when no allowlist exists at all) | Comma-separated IPs/CIDRs allowed on `/mcp`, merged with the allowlist set in Settings > MCP (cannot be relaxed from the UI). Has no effect while the HTTP transport is disabled (default). |
+| `MCP_HTTP_ALLOWED_ORIGINS` | none | Comma-separated `Origin` values accepted on `/mcp`, only for browser-based clients (DNS rebinding protection). Native clients send no `Origin`. |
+| `MCP_TRUSTED_PROXY_IPS` | none (loopback always trusted) | Comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is honored on `/mcp`. Needed only when the proxy runs on another machine. |
+
+## Debug
+
+| Variable | Default | Effect |
+|---|---|---|
+| `DEBUG` | unset | `true` enables verbose logs in the system/server routes. The host-system plugin and rsyslog parser log extra details for any non-empty value. |
+| `DEBUG_VERBOSE` | unset | `true`: same effect as `DEBUG=true` for the system/server routes. |
+| `DEBUG_SYSTEM` | unset | `true`: same effect as `DEBUG=true` for the system/server routes. |
+| `DEBUG_PARSER` | unset | `true`: logs parsing details in the Nginx and Apache parsers. |
+| `DEBUG_UPGRADE` | unset | `true`: logs every HTTP upgrade (WebSocket) request. |
+
+## UI defaults
+
+These three are only written into the `[app]` section when LogviewR exports `logviewr.conf`; the live UI language and theme are chosen in the app, not from these variables.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `LANGUAGE` | `fr` | `language=` value in the exported config. Note: `LANGUAGE` is also a standard locale variable on many Linux systems (e.g. `en_US:en`), which then ends up in the file. |
+| `THEME` | `dark` | `theme=` value in the exported config. |
+| `TZ` | `Europe/Paris` | `timezone=` value in the exported config (see Server and network). |
+
+## Removed
+
+No longer read anywhere in the code: `FREEBOX_HOST` (Freebox plugin removed), `VITE_ANALYTICS_HOST` and `VITE_ANALYTICS_SITE_ID` (Rybbit analytics plumbing removed; delete them from old `.env` files). `docker-compose.dev.yml` no longer exists.
+
+## Which compose file sets what
+
+All three files use `network_mode: host`, so `PORT` is the port reachable on the host (no port mapping).
+
+| File | Image | `environment:` set | Defaults |
+|---|---|---|---|
+| `docker-compose.yml` | `ghcr.io/erreur32/logviewr:latest` | `JWT_SECRET`, `PORT`, `HOST_IP`, `HOST_ROOT_PATH`, `CONFIG_FILE_PATH`, `TZ`; `ADM_GID` via `group_add` | `PORT=7500`, `HOST_ROOT_PATH=/host`, `CONFIG_FILE_PATH=/app/config/logviewr.conf`, `TZ=Europe/Paris`, `ADM_GID=4`; data in `./data` |
+| `docker-compose.fail2ban.yml` | same as above | same as above, plus commented examples for `BANVIEWR_URL`, `BANVIEWR_TOKEN`, `MCP_HTTP_ALLOWED_IPS`, `MCP_HTTP_ALLOWED_ORIGINS`, `MCP_TRUSTED_PROXY_IPS` | same as above |
+| `docker-compose.local.yml` | built from the local `Dockerfile` | same list as `docker-compose.yml` | `PORT=5175`; data in the `logviewr_data_local` volume |
+
+`NODE_ENV=production` and `PORT=3000` come from the `Dockerfile`; the compose `PORT` overrides the latter. `DATABASE_PATH` is never set by compose, so the database is `/app/data/dashboard.db`.
+
+## Dev mode ports
+
+`npm run dev` starts two processes:
+
+- **Vite** (`vite.config.ts`) on port `5175` (`VITE_PORT`). Open `http://localhost:5175`.
+- **Backend** (`tsx watch server/index.ts`, `NODE_ENV=development`) on port `3005` (`PORT`, default from `server/config.ts`).
+
+Vite proxies `/api` and `/ws` to `http://127.0.0.1:${PORT || SERVER_PORT || 3005}`, so the browser only talks to 5175. If you change the backend port, export the same `PORT` for both processes (for example in `.env` loaded by your shell), otherwise the proxy targets the wrong port.

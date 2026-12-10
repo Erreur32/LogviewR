@@ -168,7 +168,7 @@ app.use((_req, res, next) => {
         res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     // CSP — restrict sources while allowing Leaflet tiles, GitHub API, and WebSocket connections
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://way.myoueb.fr; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://services.arcgisonline.com https://*.tile.openstreetmap.org https://icons.duckduckgo.com https://www.google.com; connect-src 'self' ws: wss: https://api.github.com https://way.myoueb.fr; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://way.myoueb.fr; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://services.arcgisonline.com https://*.tile.openstreetmap.org; connect-src 'self' ws: wss: https://api.github.com https://way.myoueb.fr; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'");
     next();
 });
 
@@ -194,6 +194,7 @@ import databaseRoutes from './routes/database.js';
 import infoRoutes from './routes/info.js';
 import notificationsRoutes from './routes/notifications.js';
 import ipLookupRoutes from './routes/ipLookup.js';
+import faviconRoutes from './routes/favicon.js';
 import banviewrRoutes from './routes/banviewr.js';
 // Initialize database purge service (loads configs from database)
 import { initializePurgeService } from './services/databasePurgeService.js';
@@ -247,6 +248,7 @@ app.use('/api/debug', debugRoutes);
 app.use('/api/security', securityRoutes);
 app.use('/api/log-viewer', logViewerRoutes);
 app.use('/api/ip', ipLookupRoutes);
+app.use('/api/favicon', faviconRoutes);
 app.use('/api/banviewr', banviewrRoutes);
 
 // Health check
@@ -618,7 +620,7 @@ server.listen(port, host, () => {
   };
 
   // Read app version from package.json
-  let appVersion = '0.17.6'; // Default fallback
+  let appVersion = '0.17.7'; // Default fallback
   try {
     const packageJsonPath = path.join(__dirname, '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));
