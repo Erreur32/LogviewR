@@ -189,7 +189,7 @@ Dashboard disponible à `http://votre-ip:7500`
 | Variable | Description | Défaut | Requis |
 |----------|-------------|--------|--------|
 | `JWT_SECRET` | Secret pour signer les tokens JWT | — | ✅ Oui |
-| `DASHBOARD_PORT` | Port du dashboard (mode bridge avec `ports:`) | `7500` | Non |
+| `DASHBOARD_PORT` | Port hôte, seulement avec un mappage `ports:` (mode bridge, `docker-compose.local.yml`) | - | Non |
 | `PORT` | Port d'écoute direct (mode `network_mode: host`) | `3000` | Non |
 | `HOST_IP` | IP de la machine hôte | Auto-détection | Non |
 | `CONFIG_FILE_PATH` | Chemin du fichier de configuration externe | `/app/config/logviewr.conf` | Non |

@@ -13,7 +13,7 @@ LogviewR reads its environment variables from the process (`process.env`) at sta
 | `TZ` | `Europe/Paris` in the compose files | Process time zone (standard Node behavior) and the `timezone=` value written in the `[app]` section when LogviewR exports `logviewr.conf`. |
 | `PUBLIC_URL` | none | Public URL (e.g. `https://logs.example.com`) used in the startup banner and generated links. The value saved in Administration wins over this variable. |
 | `DASHBOARD_URL` | none | Legacy alias of `PUBLIC_URL`, read only when `PUBLIC_URL` is unset. |
-| `DASHBOARD_PORT` | `7500` (production banner), `3777` (Docker dev banner), `5175` (Vite HMR client port) | Display only: port shown in the startup banner URLs when no public URL is set, and in dev the port the browser uses for Vite HMR. It does not change the listening port (use `PORT`). |
+| `DASHBOARD_PORT` | `PORT` in production, `VITE_PORT` or `5175` in dev | Display only: port shown in the startup banner URLs when no public URL is set (set it only with a bridge `ports:` mapping), and in dev the port the browser uses for Vite HMR. It does not change the listening port (use `PORT`). Since v0.17.11 the production default follows `PORT` (was a fixed 7500) and the Docker dev default is the Vite port (was 3777, from a removed compose file). |
 | `SERVER_PORT` | `3779` (Docker dev banner) | Display only in the Docker dev banner. In `vite.config.ts` it is a fallback proxy target when `PORT` is unset. |
 | `VITE_PORT` | `5175` | Port of the Vite dev server (`vite.config.ts`), also shown in the npm dev banner. |
 | `HOST_IP` | none | Host IP shown in the startup banner when running in Docker. Without it, LogviewR guesses from `/host/proc/net/route`, which may return the Docker gateway. |
@@ -29,7 +29,7 @@ LogviewR reads its environment variables from the process (`process.env`) at sta
 |---|---|---|
 | `JWT_SECRET` | none | Secret used to sign login tokens. If unset (or set to a known placeholder such as `change-me-in-production-please-use-strong-secret`), LogviewR generates a random secret and stores it in the database, so sessions survive restarts; a warning is logged and the security panel reports it. Set your own to control token invalidation: generate it with `openssl rand -base64 32` and put it in `.env`. Never commit it. |
 | `JWT_EXPIRES_IN` | `7d` | Login token lifetime. The value saved in Administration (`jwt_expires_in` in the database) wins over this variable. |
-| `REQUIRE_HTTPS` | `false` | Only `true` is recognized. Currently reported by `GET /api/system/security-status` (shown in the security panel); it does not by itself redirect or reject HTTP requests. |
+| `REQUIRE_HTTPS` | `false` | Only `true` is recognized. Since v0.17.11 it is enforced: plain HTTP page loads are redirected to `https://`, API calls get 403 `HTTPS_REQUIRED`. HTTPS means a TLS socket, or `X-Forwarded-Proto: https` set by a trusted proxy (loopback or `TRUSTED_PROXY_IPS`); local calls without that header (Docker healthcheck) still pass. Make sure your proxy sends `X-Forwarded-Proto` before turning it on. |
 
 ## Paths and Docker
 

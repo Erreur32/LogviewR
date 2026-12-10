@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import { requireHttps } from './middleware/requireHttps.js';
 import path from 'node:path';
 import http from 'node:http';
 import os from 'node:os';
@@ -123,13 +124,17 @@ function getCorsConfig() {
         }
       }
       
-      // '*' answers any origin, but never with credentials: the API uses Bearer tokens, not
-      // cookies, and reflecting every origin with credentials would be the unsafe combination
+      // '*' (any origin) is not accepted: list the origins that need the API instead. A
+      // self-hosted dashboard never needs every website on the Internet to call it.
       const rawOrigins: unknown = corsConfig.allowedOrigins;
-      const anyOrigin = rawOrigins === '*' || (Array.isArray(rawOrigins) && rawOrigins.includes('*'));
+      if (rawOrigins === '*' || (Array.isArray(rawOrigins) && rawOrigins.includes('*'))) {
+        logger.warn('Server', "CORS: '*' is ignored, list the allowed origins explicitly (same-origin only for now)");
+        if (Array.isArray(origin)) origin = (origin as (string | RegExp)[]).filter((o) => o !== '*') as string[];
+        else origin = false;
+      }
       return {
-        origin: anyOrigin ? '*' : origin,
-        credentials: anyOrigin ? false : (corsConfig.allowCredentials ?? true),
+        origin,
+        credentials: corsConfig.allowCredentials ?? true,
         methods: corsConfig.allowedMethods || ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
         allowedHeaders: corsConfig.allowedHeaders || ['Content-Type', 'Authorization', 'X-Requested-With']
       };
@@ -158,6 +163,9 @@ function getCorsConfig() {
 }
 
 app.use(cors(getCorsConfig()));
+
+// REQUIRE_HTTPS=true: refuse plain HTTP (see middleware/requireHttps.ts)
+app.use(requireHttps);
 
 // Security headers — applied to every response
 app.use((_req, res, next) => {
@@ -531,7 +539,8 @@ server.listen(port, host, () => {
   
   if (isProduction) {
     // Production mode (Docker): check for configured domain first, then use host IP
-    const dashboardPort = process.env.DASHBOARD_PORT || '7500';
+    // network_mode: host serves on PORT; DASHBOARD_PORT only matters with a bridge `ports:` mapping
+    const dashboardPort = process.env.DASHBOARD_PORT || String(config.port);
     const publicUrl = getPublicUrl();
     
     if (publicUrl) {
@@ -539,43 +548,42 @@ server.listen(port, host, () => {
       frontendWebUrl = publicUrl;
       frontendLocalUrl = publicUrl;
       apiUrl = publicUrl;
-      wsUrl = publicUrl.replace(/^http/, 'ws') + '/ws/connection';
+      wsUrl = publicUrl.replace(/^http/, 'ws') + '/ws/log-viewer';
     } else if (hostIP) {
       // No domain configured: use host IP
       frontendWebUrl = `http://${hostIP}:${dashboardPort}`;
       frontendLocalUrl = frontendWebUrl;
       apiUrl = `http://${hostIP}:${dashboardPort}`;
-      wsUrl = `ws://${hostIP}:${dashboardPort}/ws/connection`;
+      wsUrl = `ws://${hostIP}:${dashboardPort}/ws/log-viewer`;
     } else {
       // Fallback: use container IP or localhost
       const fallbackIP = containerIP || 'localhost';
       frontendWebUrl = `http://${fallbackIP}:${dashboardPort}`;
       frontendLocalUrl = frontendWebUrl;
       apiUrl = `http://${fallbackIP}:${dashboardPort}`;
-      wsUrl = `ws://${fallbackIP}:${dashboardPort}/ws/connection`;
+      wsUrl = `ws://${fallbackIP}:${dashboardPort}/ws/log-viewer`;
     }
   } else if (isDockerDev) {
-    // Docker dev mode: use host ports from docker-compose.dev.yml (DASHBOARD_PORT and SERVER_PORT)
-    // These are the ports exposed on the host machine, not the container ports
-    const dashboardPort = process.env.DASHBOARD_PORT || '3777'; // Host port for frontend
-    const serverPort = process.env.SERVER_PORT || '3779'; // Host port for backend
+    // Docker dev mode: host ports of the Vite client (same default as vite.config.ts) and of the API
+    const dashboardPort = process.env.DASHBOARD_PORT || process.env.VITE_PORT || '5175';
+    const serverPort = process.env.SERVER_PORT || String(config.port);
     const networkIP = getNetworkIP();
     
     if (hostIP) {
       frontendWebUrl = `http://${hostIP}:${dashboardPort}`;
       frontendLocalUrl = `http://localhost:${dashboardPort}`;
       apiUrl = `http://${hostIP}:${serverPort}`;
-      wsUrl = `ws://${hostIP}:${serverPort}/ws/connection`;
+      wsUrl = `ws://${hostIP}:${serverPort}/ws/log-viewer`;
     } else if (networkIP) {
       frontendWebUrl = `http://${networkIP}:${dashboardPort}`;
       frontendLocalUrl = `http://localhost:${dashboardPort}`;
       apiUrl = `http://${networkIP}:${serverPort}`;
-      wsUrl = `ws://${networkIP}:${serverPort}/ws/connection`;
+      wsUrl = `ws://${networkIP}:${serverPort}/ws/log-viewer`;
     } else {
       frontendWebUrl = `http://localhost:${dashboardPort}`;
       frontendLocalUrl = frontendWebUrl;
       apiUrl = `http://localhost:${serverPort}`;
-      wsUrl = `ws://localhost:${serverPort}/ws/connection`;
+      wsUrl = `ws://localhost:${serverPort}/ws/log-viewer`;
     }
   } else {
     // NPM dev mode: frontend is on Vite dev server, backend on configured port
@@ -588,7 +596,7 @@ server.listen(port, host, () => {
     frontendLocalUrl = `http://localhost:${vitePort}`;
     frontendWebUrl = networkIP ? `http://${networkIP}:${vitePort}` : frontendLocalUrl;
     apiUrl = `http://localhost:${actualServerPort}`;
-    wsUrl = `ws://localhost:${actualServerPort}/ws/connection`;
+    wsUrl = `ws://localhost:${actualServerPort}/ws/log-viewer`;
   }
   
   // ANSI color codes for terminal output

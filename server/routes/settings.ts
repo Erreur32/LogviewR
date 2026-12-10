@@ -5,6 +5,8 @@
  */
 
 import { Router } from 'express';
+import expressRateLimit from 'express-rate-limit';
+import { resolveClientIp } from '../utils/clientIp.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { asyncHandler, createError } from '../middleware/errorHandler.js';
 import { AppConfigRepository } from '../database/models/AppConfig.js';
@@ -19,6 +21,17 @@ import {
 import { invalidateErrorSummaryCache } from '../services/errorSummaryService.js';
 
 const router = Router();
+
+// Settings reads and writes: 120/min per client IP
+router.use(expressRateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => resolveClientIp(req),
+    validate: { trustProxy: false },
+    message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } },
+}));
 
 /**
  * GET /api/settings/theme

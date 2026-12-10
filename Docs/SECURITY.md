@@ -158,7 +158,9 @@ Notes on **Excluded IPs**:
 
 LogviewR serves plain HTTP. The default compose files use `network_mode: host`, so it listens on every interface of the host on `PORT` (7500 by default). TLS must be done by a reverse proxy in front (Nginx, Nginx Proxy Manager, Caddy, Traefik): see [nginx.example.conf](nginx.example.conf) and [NGINX_WEBSOCKET_CONFIG.md](NGINX_WEBSOCKET_CONFIG.md) for WebSocket headers.
 
-`REQUIRE_HTTPS=true` is only reported in the security settings response; it does not redirect or refuse HTTP.
+`REQUIRE_HTTPS=true` (since v0.17.11) refuses plain HTTP: page loads are redirected to `https://`, API calls get 403 `HTTPS_REQUIRED`. A request counts as HTTPS when a trusted proxy (loopback or `TRUSTED_PROXY_IPS`) sends `X-Forwarded-Proto: https`; local calls without that header (Docker healthcheck) still pass. Check that your proxy sends the header before turning it on (Nginx: `proxy_set_header X-Forwarded-Proto $scheme;`, NPM does it by default).
+
+CORS: since v0.17.11 an origin `*` is ignored (with a warning in the logs); list the origins that need the API.
 
 ### Client IP and `TRUSTED_PROXY_IPS`
 

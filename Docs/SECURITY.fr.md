@@ -158,7 +158,9 @@ C'est une autre fonction : elle ne bloque rien. Pendant l'analyse des erreurs (c
 
 LogviewR sert du HTTP simple. Les fichiers compose par défaut utilisent `network_mode: host` : il écoute donc sur toutes les interfaces de l'hôte, sur `PORT` (7500 par défaut). Le TLS doit être assuré par un reverse proxy placé devant (Nginx, Nginx Proxy Manager, Caddy, Traefik) : voir [nginx.example.conf](nginx.example.conf) et [NGINX_WEBSOCKET_CONFIG.fr.md](NGINX_WEBSOCKET_CONFIG.fr.md) pour les en-têtes WebSocket.
 
-`REQUIRE_HTTPS=true` est seulement renvoyé dans la réponse des paramètres de sécurité ; il ne redirige ni ne refuse le HTTP.
+`REQUIRE_HTTPS=true` (depuis la v0.17.11) refuse le HTTP simple : les pages sont redirigées vers `https://`, les appels d'API reçoivent 403 `HTTPS_REQUIRED`. Une requête compte comme HTTPS quand un proxy de confiance (boucle locale ou `TRUSTED_PROXY_IPS`) envoie `X-Forwarded-Proto: https` ; les appels locaux sans cet en-tête (healthcheck Docker) passent toujours. Vérifiez que votre proxy envoie l'en-tête avant de l'activer (Nginx : `proxy_set_header X-Forwarded-Proto $scheme;`, NPM le fait par défaut).
+
+CORS : depuis la v0.17.11, une origine `*` est ignorée (avec un avertissement dans les logs) ; listez les origines qui ont besoin de l'API.
 
 ### IP du client et `TRUSTED_PROXY_IPS`
 

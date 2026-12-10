@@ -13,7 +13,7 @@ LogviewR lit ses variables d'environnement dans le processus (`process.env`) au 
 | `TZ` | `Europe/Paris` dans les fichiers compose | Fuseau horaire du processus (comportement standard de Node) et valeur `timezone=` écrite dans la section `[app]` quand LogviewR exporte `logviewr.conf`. |
 | `PUBLIC_URL` | aucune | URL publique (ex. `https://logs.example.com`) utilisée dans le bandeau de démarrage et les liens générés. La valeur enregistrée dans Administration l'emporte sur cette variable. |
 | `DASHBOARD_URL` | aucune | Ancien alias de `PUBLIC_URL`, lu seulement si `PUBLIC_URL` est absente. |
-| `DASHBOARD_PORT` | `7500` (bandeau en production), `3777` (bandeau Docker dev), `5175` (port client du HMR de Vite) | Affichage seulement : port montré dans les URL du bandeau de démarrage quand aucune URL publique n'est définie, et en dev le port qu'utilise le navigateur pour le HMR de Vite. Ne change pas le port d'écoute (utiliser `PORT`). |
+| `DASHBOARD_PORT` | `PORT` en production, `VITE_PORT` ou `5175` en dev | Affichage seulement : port montré dans les URL du bandeau de démarrage quand aucune URL publique n'est définie (à définir seulement avec un mappage `ports:` en mode bridge), et en dev le port qu'utilise le navigateur pour le HMR de Vite. Ne change pas le port d'écoute (utiliser `PORT`). Depuis la v0.17.11, la valeur par défaut en production suit `PORT` (avant, 7500 fixe) et celle du Docker dev est le port de Vite (avant, 3777, venu d'un fichier compose supprimé). |
 | `SERVER_PORT` | `3779` (bandeau Docker dev) | Affichage seulement dans le bandeau Docker dev. Dans `vite.config.ts`, cible de proxy de repli quand `PORT` est absente. |
 | `VITE_PORT` | `5175` | Port du serveur de dev Vite (`vite.config.ts`), aussi affiché dans le bandeau npm dev. |
 | `HOST_IP` | aucune | IP de l'hôte affichée dans le bandeau de démarrage sous Docker. Sans elle, LogviewR la devine depuis `/host/proc/net/route`, ce qui peut renvoyer la passerelle Docker. |
@@ -29,7 +29,7 @@ LogviewR lit ses variables d'environnement dans le processus (`process.env`) au 
 |---|---|---|
 | `JWT_SECRET` | aucune | Secret de signature des jetons de connexion. Si elle est absente (ou égale à un exemple connu comme `change-me-in-production-please-use-strong-secret`), LogviewR génère un secret aléatoire et l'enregistre en base, donc les sessions survivent aux redémarrages ; un avertissement est journalisé et le panneau sécurité le signale. Définissez la vôtre pour maîtriser l'invalidation des jetons : générez-la avec `openssl rand -base64 32` et mettez-la dans `.env`. Ne la commitez jamais. |
 | `JWT_EXPIRES_IN` | `7d` | Durée de vie du jeton de connexion. La valeur enregistrée dans Administration (`jwt_expires_in` en base) l'emporte sur cette variable. |
-| `REQUIRE_HTTPS` | `false` | Seule la valeur `true` est reconnue. Aujourd'hui elle est seulement remontée par `GET /api/system/security-status` (affichée dans le panneau sécurité) ; elle ne redirige ni ne refuse à elle seule les requêtes HTTP. |
+| `REQUIRE_HTTPS` | `false` | Seule la valeur `true` est reconnue. Depuis la v0.17.11 elle est appliquée : les pages demandées en HTTP simple sont redirigées vers `https://`, les appels d'API reçoivent 403 `HTTPS_REQUIRED`. HTTPS veut dire une connexion TLS, ou `X-Forwarded-Proto: https` posé par un proxy de confiance (boucle locale ou `TRUSTED_PROXY_IPS`) ; les appels locaux sans cet en-tête (healthcheck Docker) passent toujours. Vérifiez que votre proxy envoie `X-Forwarded-Proto` avant de l'activer. |
 
 ## Chemins et Docker
 
