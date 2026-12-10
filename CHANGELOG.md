@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Technical
 
-- CodeQL fixes found on `main` after v0.17.11: the Fail2ban geolocation routes (`/map/resolve/:ip`, `/geo/:ip`, `/ip/:ip`) check the characters of the IP again before `isIP()` (js/request-forgery); `GET` and `POST /api/system/security` are rate limited (js/missing-rate-limiting).
+- CodeQL fixes found on `main` after v0.17.11: the Fail2ban geolocation routes (`/map/resolve/:ip`, `/geo/:ip`, `/ip/:ip`) check the characters of the IP again before `isIP()` (js/request-forgery); `GET` and `POST /api/system/security` are rate limited with `express-rate-limit`, which replaces the in-house limiter of `system.ts` (js/missing-rate-limiting).
 
 ## [0.17.12] - 2026-12-10
 

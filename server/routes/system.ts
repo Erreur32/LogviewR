@@ -112,22 +112,21 @@ router.get('/environment', environmentRateLimit, requireAuth, asyncHandler(async
 }));
 
 // GET /api/system/security-status - Check JWT_SECRET status (auth + rate limited)
-const _sysRl = new Map<string, { count: number; resetAt: number }>();
-function sysRateLimit(maxReq: number, windowMs: number) {
-    return (req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => {
-        const ip = resolveClientIp(req);
-        const now = Date.now();
-        const key = `${req.path}:${ip}`;
-        let entry = _sysRl.get(key);
-        if (!entry || now > entry.resetAt) { _sysRl.set(key, { count: 1, resetAt: now + windowMs }); return next(); }
-        entry.count++;
-        if (entry.count > maxReq) { res.status(429).json({ success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } }); return; }
-        next();
-    };
-}
+// express-rate-limit per route and client IP (a custom limiter is not recognized by CodeQL)
+const rateLimitOptions = {
+    windowMs: 60_000,
+    standardHeaders: 'draft-7' as const,
+    legacyHeaders: false,
+    keyGenerator: (req: import('express').Request) => resolveClientIp(req),
+    validate: { trustProxy: false },
+    message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } },
+};
+const securityStatusLimit = expressRateLimit({ ...rateLimitOptions, limit: 10 });
+const securityReadLimit = expressRateLimit({ ...rateLimitOptions, limit: 60 });
+const securityWriteLimit = expressRateLimit({ ...rateLimitOptions, limit: 20 });
 // Public (the login and first-run screens call it before anyone is signed in), rate limited.
 // It only tells whether JWT_SECRET is weak; an unset secret is replaced by a random one, which is fine.
-router.get('/security-status', sysRateLimit(10, 60_000), asyncHandler(async (_req, res) => {
+router.get('/security-status', securityStatusLimit, asyncHandler(async (_req, res) => {
   const jwtSecretIsDefault = authService.isJwtSecretWeak();
   res.json({
     success: true,
@@ -141,7 +140,7 @@ router.get('/security-status', sysRateLimit(10, 60_000), asyncHandler(async (_re
 }));
 
 // GET /api/system/security - Get security configuration and status
-router.get('/security', sysRateLimit(60, 60_000), requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
+router.get('/security', securityReadLimit, requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
   const jwtSecretIsDefault = authService.isJwtSecretWeak();
 
   const config = bruteForceProtection.getConfig();
@@ -172,7 +171,7 @@ router.get('/security', sysRateLimit(60, 60_000), requireAuth, asyncHandler(asyn
 }));
 
 // POST /api/system/security - Update security configuration
-router.post('/security', sysRateLimit(20, 60_000), requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
+router.post('/security', securityWriteLimit, requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
   const { maxLoginAttempts, lockoutDuration, sessionTimeoutHours } = req.body;
 
   // Update brute force protection config
