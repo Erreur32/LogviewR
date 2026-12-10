@@ -123,9 +123,13 @@ function getCorsConfig() {
         }
       }
       
+      // '*' answers any origin, but never with credentials: the API uses Bearer tokens, not
+      // cookies, and reflecting every origin with credentials would be the unsafe combination
+      const rawOrigins: unknown = corsConfig.allowedOrigins;
+      const anyOrigin = rawOrigins === '*' || (Array.isArray(rawOrigins) && rawOrigins.includes('*'));
       return {
-        origin: (typeof origin === 'string' && origin === '*') ? true : origin,
-        credentials: corsConfig.allowCredentials !== undefined ? corsConfig.allowCredentials : true,
+        origin: anyOrigin ? '*' : origin,
+        credentials: anyOrigin ? false : (corsConfig.allowCredentials ?? true),
         methods: corsConfig.allowedMethods || ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
         allowedHeaders: corsConfig.allowedHeaders || ['Content-Type', 'Authorization', 'X-Requested-With']
       };
@@ -167,8 +171,10 @@ app.use((_req, res, next) => {
     if (process.env.NODE_ENV === 'production') {
         res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
-    // CSP — restrict sources while allowing Leaflet tiles, GitHub API, and WebSocket connections
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://way.myoueb.fr; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://services.arcgisonline.com https://*.tile.openstreetmap.org; connect-src 'self' ws: wss: https://api.github.com https://way.myoueb.fr; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'");
+    // CSP: Leaflet tiles, GitHub API (About page) and WebSocket connections. No inline script:
+    // the built index.html only loads bundled modules, so an injected <script> cannot run.
+    // (way.myoueb.fr, the removed analytics script, is gone too.)
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://services.arcgisonline.com https://*.tile.openstreetmap.org; connect-src 'self' ws: wss: https://api.github.com; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
     next();
 });
 
@@ -439,12 +445,8 @@ function getHostMachineIP(): string | null {
   return null;
 }
 
-// Check JWT secret on startup and notify if default or auto-generated
-const defaultSecret = 'change-me-in-production-please-use-strong-secret';
-const jwtSecret = process.env.JWT_SECRET || defaultSecret;
-const jwtSecretIsDefault = !process.env.JWT_SECRET || jwtSecret === defaultSecret;
-
-if (jwtSecretIsDefault) {
+// Notify at startup when JWT_SECRET is too short (an unset one is replaced by a random stored secret)
+if (authService.isJwtSecretWeak()) {
   securityNotificationService.notifyJwtSecretWarning().catch(err => {
     logger.error('Security', 'Failed to send JWT secret warning notification:', err);
   });
@@ -620,7 +622,7 @@ server.listen(port, host, () => {
   };
 
   // Read app version from package.json
-  let appVersion = '0.17.10'; // Default fallback
+  let appVersion = '0.17.11'; // Default fallback
   try {
     const packageJsonPath = path.join(__dirname, '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));

@@ -289,7 +289,7 @@ Deux routeurs partagent ce point de montage (`system.ts` puis `systemServer.ts`)
 | Méthode | Chemin | Accès | Limite | Rôle |
 |---|---|---|---|---|
 | GET | `/environment` | auth | 30/min | Environnement d'exécution (npm, Docker dev, Docker prod) |
-| GET | `/security-status` | auth | 10/min | Résumé des contrôles de sécurité |
+| GET | `/security-status` | aucun | 10/min | Indique si `JWT_SECRET` est trop court (public depuis la v0.17.11 : l'écran de connexion l'appelle) |
 | GET | `/security` | auth | | Réglages de sécurité |
 | POST | `/security` | admin | | Enregistrer les réglages de sécurité (tentatives 3 à 10, blocage 5 à 60 minutes, sinon 400 ; gardés en mémoire seulement) |
 | GET | `/general` | admin | | Réglages généraux |
@@ -305,7 +305,7 @@ Depuis la 0.17.8, les trois routes de `systemServer.ts` exigent `requireAuth` ; 
 | Méthode | Chemin | Accès | Rôle |
 |---|---|---|---|
 | GET | `/theme` | auth | Réglages du thème |
-| POST | `/theme` | auth | Enregistrer le thème |
+| POST | `/theme` | admin | Enregistrer le thème (global ; couleurs vérifiées, depuis la v0.17.11) |
 | GET | `/stats-ui` | auth | Réglages d'affichage des statistiques |
 | POST | `/stats-ui` | auth | Enregistrer l'affichage des statistiques |
 | GET | `/analysis` | auth | Réglages d'analyse |

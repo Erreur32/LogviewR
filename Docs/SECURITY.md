@@ -32,6 +32,11 @@ Every failed login on `POST /api/users/login` is counted twice: once for the **u
 
 Counters and locks are kept **in memory**: a restart of LogviewR clears every lock.
 
+Since v0.17.11:
+
+- A **username** lock does not hold back the address that account last signed in from (that address is still subject to its own IP lock). Before, anyone could keep the admin locked out just by failing logins with the admin username.
+- An unknown username and a wrong password get the same answer (`Invalid credentials`) in the same time; "account disabled" is only told when the password is right. The login form no longer reveals which usernames exist.
+
 ### Settings
 
 **Settings → Security → Protection → Attack protection**
@@ -82,8 +87,8 @@ On a fresh install the first account created becomes admin. Since v0.17.9 regist
 
 Login tokens are signed with `JWT_SECRET`.
 
-- **Not set, or set to a known placeholder** (`change-me-in-production-please-use-strong-secret`, `dev_secret_change_in_production`): LogviewR generates a random secret, stores it in the database, and keeps using it across restarts. A warning is logged at startup, and the Security tab shows **Default JWT secret detected**.
-- **Set to your own value**: that value is used. Changing it later logs out every user (all existing tokens become invalid).
+- **Not set, or set to a known placeholder** (`change-me-in-production-please-use-strong-secret`, `dev_secret_change_in_production`): LogviewR generates a random 48-byte secret, stores it in the database, and keeps using it across restarts. That secret is strong: since v0.17.11 no warning is shown for it.
+- **Set to your own value**: that value is used. Changing it later logs out every user (all existing tokens become invalid). If it is shorter than 32 characters, a warning is logged at startup, sent as a security notification, and shown as **JWT_SECRET too short** on the login screen and in the Security tab.
 
 Generate one and put it in the `.env` next to your compose file:
 
@@ -201,7 +206,7 @@ Since v0.17.10:
 
 ## Hardening checklist
 
-- [ ] Set your own `JWT_SECRET` in `.env` (`openssl rand -base64 32`); the **Default JWT secret detected** warning must be gone.
+- [ ] Optional: set your own `JWT_SECRET` in `.env` (`openssl rand -base64 32`), at least 32 characters; otherwise the generated one is used. No **JWT_SECRET too short** warning must show.
 - [ ] Create the admin account right after the first start: the first account registered becomes admin, then registration closes (since v0.17.9) and only an admin can add accounts.
 - [ ] Put LogviewR behind a reverse proxy with HTTPS; do not publish port 7500 on the Internet.
 - [ ] Firewall port 7500 (`PORT`) so that only the proxy (or localhost) can reach it, since `network_mode: host` binds every interface.
@@ -227,7 +232,7 @@ Since v0.17.10:
 | `POST /api/system/security` answers 400 | Attempts outside 3 to 10, or lockout outside 5 to 60 minutes. | Send values inside these bounds. |
 | HTTP 403 "This file is outside the log directories configured for this plugin" | The file is not under the plugin's base path, `/var/log`, a log source base path or a file listed in the plugin settings. | Add the directory or file in the plugin settings (admin). |
 | HTTP 403 on a log source, regex or Fail2ban write | Admin only since v0.17.8. | Use an admin account. |
-| **Default JWT secret detected** | `JWT_SECRET` is unset or a placeholder. | Set it in `.env`, recreate the container. |
+| **JWT_SECRET too short** | `JWT_SECRET` is set to fewer than 32 characters. | Replace it in `.env` (`openssl rand -base64 32`), recreate the container. |
 | Everyone logged out after an update | `JWT_SECRET` changed (or the database with the generated secret was reset). | Expected; log in again. Keep the same `JWT_SECRET`. See [JWT_SECRET_FIX.md](JWT_SECRET_FIX.md). |
 | New session lifetime ignored | It applies to new logins only. | Log out and in again. |
 | Failed logins missing from `/api/security/audit` | Only successful logins and settings changes are stored there. | Read the server log (`Security` tag) or `/api/security/notifications`. |

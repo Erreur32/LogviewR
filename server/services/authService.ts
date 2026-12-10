@@ -11,6 +11,9 @@ import { logger } from '../utils/logger.js';
 import crypto from 'node:crypto';
 import { getDatabase } from '../database/connection.js';
 
+/** `openssl rand -base64 32` gives 44 characters; anything under 32 is easy to brute-force offline */
+export const MIN_JWT_SECRET_LENGTH = 32;
+
 export interface LoginResult {
     token: string;
     user: Omit<User, 'passwordHash'>;
@@ -38,6 +41,7 @@ export function passwordFingerprint(passwordHash: string): string {
 export class AuthService {
     private jwtSecret: string;
     private jwtExpiresIn: string;
+    private secretFromEnv = false;
     /** In-memory blacklist for revoked tokens (token → expiry timestamp) */
     private revokedTokens = new Map<string, number>();
 
@@ -51,6 +55,10 @@ export class AuthService {
         if (envSecret && !defaultSecrets.includes(envSecret)) {
             // Explicit valid secret provided via env — use it
             this.jwtSecret = envSecret;
+            this.secretFromEnv = true;
+            if (this.isJwtSecretWeak()) {
+                logger.warn('Auth', `JWT_SECRET is shorter than ${MIN_JWT_SECRET_LENGTH} characters: use \`openssl rand -base64 32\`.`);
+            }
         } else {
             // No env secret (or default placeholder) — persist a generated one in the DB
             // so it survives container restarts without requiring env var configuration
@@ -156,9 +164,24 @@ export class AuthService {
     /**
      * Hash a password using bcrypt
      */
+    private dummyHashPromise: Promise<string> | null = null;
+    /** A real bcrypt hash of a random string, compared against when the username does not exist */
+    private dummyHash(): Promise<string> {
+        this.dummyHashPromise ??= this.hashPassword(crypto.randomBytes(16).toString('hex'));
+        return this.dummyHashPromise;
+    }
+
     async hashPassword(password: string): Promise<string> {
         const saltRounds = 10;
         return bcrypt.hash(password, saltRounds);
+    }
+
+    /**
+     * True only when JWT_SECRET comes from the environment and is too short to resist guessing.
+     * Unset or placeholder values are replaced by a random 48-byte secret stored in the DB: strong.
+     */
+    isJwtSecretWeak(): boolean {
+        return this.secretFromEnv && this.jwtSecret.length < MIN_JWT_SECRET_LENGTH;
     }
 
     /**
@@ -211,21 +234,17 @@ export class AuthService {
      * Login user and return JWT token
      */
     async login(username: string, password: string, ipAddress?: string): Promise<LoginResult> {
-        // Find user by username
+        // Find user by username. Unknown user and wrong password take the same time and give the
+        // same answer (a bcrypt compare runs either way), and "disabled" is only told to someone
+        // who knows the password: no account enumeration.
         const user = UserRepository.findByUsername(username);
-        
-        if (!user) {
+        const valid = await this.verifyPassword(password, user?.passwordHash ?? (await this.dummyHash()));
+        if (!user || !valid) {
             throw new Error('Invalid credentials');
         }
 
         if (!user.enabled) {
             throw new Error('User account is disabled');
-        }
-
-        // Verify password
-        const valid = await this.verifyPassword(password, user.passwordHash);
-        if (!valid) {
-            throw new Error('Invalid credentials');
         }
 
         // Update last login and IP

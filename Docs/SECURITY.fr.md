@@ -32,6 +32,11 @@ Chaque échec de connexion sur `POST /api/users/login` est compté deux fois : u
 
 Les compteurs et les blocages sont gardés **en mémoire** : un redémarrage de LogviewR lève tous les blocages.
 
+Depuis la v0.17.11 :
+
+- Le blocage d'un **nom d'utilisateur** ne retient pas l'adresse depuis laquelle ce compte s'est connecté la dernière fois (cette adresse reste soumise à son propre blocage par IP). Avant, n'importe qui pouvait garder l'admin bloqué en ratant des connexions avec son nom.
+- Un nom inconnu et un mauvais mot de passe reçoivent la même réponse (`Invalid credentials`) dans le même temps ; « compte désactivé » n'est dit que si le mot de passe est juste. Le formulaire de connexion ne révèle plus quels noms existent.
+
 ### Réglages
 
 **Paramètres → Sécurité → Protection → Protection contre les attaques**
@@ -82,8 +87,8 @@ Sur une installation neuve, le premier compte créé devient admin. Depuis la v0
 
 Les jetons de connexion sont signés avec `JWT_SECRET`.
 
-- **Non défini, ou égal à une valeur d'exemple connue** (`change-me-in-production-please-use-strong-secret`, `dev_secret_change_in_production`) : LogviewR génère un secret aléatoire, le stocke en base et le réutilise d'un redémarrage à l'autre. Un avertissement est écrit au démarrage, et l'onglet Sécurité affiche **Secret JWT par défaut détecté**.
-- **Défini avec votre propre valeur** : cette valeur est utilisée. La changer plus tard déconnecte tous les utilisateurs (tous les jetons existants deviennent invalides).
+- **Non défini, ou égal à une valeur d'exemple connue** (`change-me-in-production-please-use-strong-secret`, `dev_secret_change_in_production`) : LogviewR génère un secret aléatoire de 48 octets, le stocke en base et le réutilise d'un redémarrage à l'autre. Ce secret est solide : depuis la v0.17.11, aucun avertissement ne s'affiche pour lui.
+- **Défini avec votre propre valeur** : cette valeur est utilisée. La changer plus tard déconnecte tous les utilisateurs (tous les jetons existants deviennent invalides). Si elle fait moins de 32 caractères, un avertissement est écrit au démarrage, envoyé en notification de sécurité, et affiché comme **JWT_SECRET trop court** sur l'écran de connexion et dans l'onglet Sécurité.
 
 Générez-en un et placez-le dans le `.env` à côté de votre fichier compose :
 
@@ -201,7 +206,7 @@ Depuis la v0.17.10 :
 
 ## Liste de durcissement
 
-- [ ] Définir votre propre `JWT_SECRET` dans `.env` (`openssl rand -base64 32`) ; l'avertissement **Secret JWT par défaut détecté** doit disparaître.
+- [ ] Facultatif : définir votre propre `JWT_SECRET` dans `.env` (`openssl rand -base64 32`), d'au moins 32 caractères ; sinon le secret généré est utilisé. Aucun avertissement **JWT_SECRET trop court** ne doit s'afficher.
 - [ ] Créer le compte admin juste après le premier démarrage : le premier compte inscrit devient admin, puis l'inscription se ferme (depuis la v0.17.9) et seul un admin peut ajouter des comptes.
 - [ ] Placer LogviewR derrière un reverse proxy en HTTPS ; ne pas publier le port 7500 sur Internet.
 - [ ] Filtrer le port 7500 (`PORT`) au pare-feu pour que seul le proxy (ou localhost) l'atteigne, puisque `network_mode: host` écoute sur toutes les interfaces.
@@ -227,7 +232,7 @@ Depuis la v0.17.10 :
 | `POST /api/system/security` répond 400 | Tentatives hors de 3 à 10, ou blocage hors de 5 à 60 minutes. | Envoyer des valeurs dans ces bornes. |
 | HTTP 403 « This file is outside the log directories configured for this plugin » | Le fichier n'est ni sous le chemin de base du plugin, ni sous `/var/log`, ni sous le chemin de base d'une source de logs, ni listé dans les réglages du plugin. | Ajouter le répertoire ou le fichier dans les réglages du plugin (admin). |
 | HTTP 403 sur une écriture de source, de regex ou Fail2ban | Réservé aux admins depuis la v0.17.8. | Utiliser un compte admin. |
-| **Secret JWT par défaut détecté** | `JWT_SECRET` absent ou valeur d'exemple. | Le définir dans `.env`, recréer le conteneur. |
+| **JWT_SECRET trop court** | `JWT_SECRET` fait moins de 32 caractères. | Le remplacer dans `.env` (`openssl rand -base64 32`), recréer le conteneur. |
 | Tout le monde déconnecté après une mise à jour | `JWT_SECRET` a changé (ou la base contenant le secret généré a été réinitialisée). | Normal ; se reconnecter. Garder le même `JWT_SECRET`. Voir [JWT_SECRET_FIX.fr.md](JWT_SECRET_FIX.fr.md). |
 | Nouvelle durée de session ignorée | Elle ne s'applique qu'aux nouvelles connexions. | Se déconnecter puis se reconnecter. |
 | Échecs de connexion absents de `/api/security/audit` | Seules les connexions réussies et les modifications de paramètres y sont stockées. | Lire le log du serveur (étiquette `Security`) ou `/api/security/notifications`. |

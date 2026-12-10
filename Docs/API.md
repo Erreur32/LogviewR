@@ -289,7 +289,7 @@ Two routers share this mount (`system.ts` then `systemServer.ts`); their paths d
 | Method | Path | Auth | Limit | Purpose |
 |---|---|---|---|---|
 | GET | `/environment` | auth | 30/min | Runtime environment (npm, Docker dev, Docker prod) |
-| GET | `/security-status` | auth | 10/min | Security checks summary |
+| GET | `/security-status` | none | 10/min | Whether `JWT_SECRET` is too short (public since v0.17.11: the login screen calls it) |
 | GET | `/security` | auth | | Security settings |
 | POST | `/security` | admin | | Save security settings (attempts 3 to 10, lockout 5 to 60 minutes, else 400; kept in memory only) |
 | GET | `/general` | admin | | General settings |
@@ -305,7 +305,7 @@ Since 0.17.8 the three `systemServer.ts` routes need `requireAuth`; the metrics 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/theme` | auth | Theme settings |
-| POST | `/theme` | auth | Save theme settings |
+| POST | `/theme` | admin | Save theme settings (global; colors validated, since v0.17.11) |
 | GET | `/stats-ui` | auth | Stats display settings |
 | POST | `/stats-ui` | auth | Save stats display settings |
 | GET | `/analysis` | auth | Analysis settings |

@@ -287,7 +287,7 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                 } catch (readError) {
                     // Skip directories we can't access
                     // Log error in debug mode only
-                    if (process.env.DEBUG) {
+                    if (process.env.DEBUG === 'true') {
                         logger.debug('HostSystem', `Cannot read directory ${dir}: ${readError instanceof Error ? readError.message : String(readError)}`);
                     }
                 }

@@ -94,6 +94,17 @@ describe('authenticateSession', () => {
         assert.equal((await authService.authenticateSession(fresh)).userId, userId);
     });
 
+    it('gives the same answer for an unknown user and a wrong password', async () => {
+        await assert.rejects(authService.login('nobody', PW), /Invalid credentials/);
+        await assert.rejects(authService.login('alice', 'wrong-pass'), /Invalid credentials/);
+    });
+
+    it('only says "disabled" to someone who knows the password', async () => {
+        UserRepository.update(userId, { enabled: false });
+        await assert.rejects(authService.login('alice', 'wrong-pass'), /Invalid credentials/);
+        await assert.rejects(authService.login('alice', PW), /disabled/);
+    });
+
     it('rejects a revoked (logged out) token', async () => {
         const { token } = await authService.login('alice', PW);
         authService.revokeToken(token);
