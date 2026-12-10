@@ -68,7 +68,7 @@ export const BanviewrSection: React.FC = () => {
   const save = async (extra: { clearToken?: boolean } = {}, quiet = false): Promise<boolean> => {
     setSaving(true);
     try {
-      const res = await api.post<PublicConfig & { ok: boolean; error?: string }>('/api/banviewr/config', {
+      const res = await api.post<PublicConfig & { ok: boolean; code?: string; error?: string }>('/api/banviewr/config', {
         url,
         ...(token.trim() ? { token: token.trim() } : {}),
         ...extra,
@@ -81,7 +81,9 @@ export const BanviewrSection: React.FC = () => {
         fetchPlugins(true);
         return true;
       }
-      addAction(res.result?.error ?? res.error?.message ?? t('banviewr.settings.saveFailed'), false);
+      const code = res.result?.code;
+      const message = code === 'BAD_TOKEN' ? t('banviewr.settings.hint.BAD_TOKEN') : res.result?.error;
+      addAction(message ?? res.error?.message ?? t('banviewr.settings.saveFailed'), false);
       return false;
     } finally {
       setSaving(false);

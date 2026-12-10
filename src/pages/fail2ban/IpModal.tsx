@@ -6,7 +6,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Clock, Shield, MapPin, Activity, FileText, AlertTriangle, Info } from 'lucide-react';
 import { api } from '../../api/client';
 import { GeoInfo, fmtBantime } from './types';
-import { FlagImg } from './FlagImg';
+import { FlagImg } from '../../components/ui/FlagImg';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 

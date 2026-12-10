@@ -2,10 +2,11 @@
  * Shared bits of the BanviewR read-only page: data hook, cards, host picker, formatting.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client';
+import { FlagImg } from '../../components/ui/FlagImg';
 import type { HostRow, IpGeo, UnreachableHost } from './types';
 
 type Query = Record<string, string | number | boolean | undefined>;
@@ -138,20 +139,63 @@ export const HostPicker: React.FC<{ hosts: HostRow[]; value: number | null; onCh
   );
 };
 
-/** Country flag from an ISO code, as an emoji: no external image request */
-export function flagEmoji(country: string | null | undefined): string {
-  if (!country || !/^[A-Za-z]{2}$/.test(country)) return '';
-  const base = 0x1f1e6;
-  const up = country.toUpperCase();
-  return String.fromCodePoint(base + (up.codePointAt(0) ?? 65) - 65, base + (up.codePointAt(1) ?? 65) - 65);
-}
+/** Country flag (local SVG, emoji flags show as two letters on Windows) followed by the code */
+export const CountryFlag: React.FC<{ country: string | null | undefined; size?: number }> = ({ country, size = 16 }) => {
+  if (!country) return null;
+  return <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><FlagImg code={country} size={size} />{country}</span>;
+};
 
 export const GeoCell: React.FC<{ geo: IpGeo | null | undefined }> = ({ geo }) => {
   if (!geo) return <span className="text-theme-tertiary">-</span>;
   return (
-    <span className="whitespace-nowrap" title={[geo.city, geo.country, geo.asn ? `AS${geo.asn}` : null].filter(Boolean).join(' · ')}>
-      {flagEmoji(geo.country)} {geo.country ?? ''}
+    <span className="inline-flex items-center whitespace-nowrap" title={[geo.city, geo.country, geo.asn ? `AS${geo.asn}` : null].filter(Boolean).join(' · ')}>
+      <CountryFlag country={geo.country} />
       {geo.org && <span className="text-theme-tertiary ml-1.5">{geo.org}</span>}
+    </span>
+  );
+};
+
+// ── One color per machine ────────────────────────────────────────────────────
+
+const HOST_PALETTE = ['#58a6ff', '#3fb950', '#d29922', '#bc8cff', '#f778ba', '#39c5cf', '#ff7b72', '#a5d6ff'];
+
+/** Host name -> color, by host id order so two machines never share a color (up to 8) */
+export function buildHostColors(hosts: HostRow[]): Map<string, string> {
+  const sorted = [...hosts].sort((a, b) => a.id - b.id);
+  return new Map(sorted.map((h, i) => [h.name, HOST_PALETTE[i % HOST_PALETTE.length]]));
+}
+
+const HostColorsContext = createContext<Map<string, string>>(new Map());
+export const HostColorsProvider = HostColorsContext.Provider;
+
+/** Fallback when the host list is not loaded yet: a stable color from the name */
+function hashColor(name: string): string {
+  let h = 0;
+  for (const ch of name) h = Math.trunc(h * 31 + (ch.codePointAt(0) ?? 0)) % 1_000_003;
+  return HOST_PALETTE[h % HOST_PALETTE.length];
+}
+
+const HostBadge: React.FC<{ name: string }> = ({ name }) => {
+  const color = useContext(HostColorsContext).get(name) ?? hashColor(name);
+  return (
+    <span
+      className="inline-flex items-center gap-1 text-[10px] font-sans px-1.5 py-px rounded border whitespace-nowrap"
+      style={{ color, borderColor: `${color}66`, background: `${color}1a` }}
+    >
+      <span className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />
+      {name}
+    </span>
+  );
+};
+
+/** Jail of the global view ("<host>/<jail>"): machine badge in its color, then the jail */
+export const JailLabel: React.FC<{ jail: string }> = ({ jail }) => {
+  const slash = jail.indexOf('/');
+  if (slash <= 0) return <span className="font-mono">{jail}</span>;
+  return (
+    <span className="inline-flex items-center gap-1.5 min-w-0">
+      <HostBadge name={jail.slice(0, slash)} />
+      <span className="font-mono truncate">{jail.slice(slash + 1)}</span>
     </span>
   );
 };

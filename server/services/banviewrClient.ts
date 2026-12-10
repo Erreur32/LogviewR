@@ -48,6 +48,11 @@ const DEFAULT_CONFIG: BanviewrConfig = { enabled: false, url: '', token: '' };
 
 // ── Config ───────────────────────────────────────────────────────────────────
 
+/** Shape of a BanviewR API token: "bvr_" then the secret (about 47 characters in all) */
+export function isBanviewrToken(token: string): boolean {
+    return /^bvr_[\w-]{20,}$/.test(token);
+}
+
 export function getBanviewrConfig(): BanviewrConfig {
     const envUrl = process.env.BANVIEWR_URL?.trim();
     const envToken = process.env.BANVIEWR_TOKEN?.trim();

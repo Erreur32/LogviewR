@@ -19,7 +19,7 @@ import { JailConfigModal } from './JailConfigModal';
 import { NewJailModal } from './NewJailModal';
 import type { JailStatus, BanEntry, AttemptEntry } from './types';
 import { DomainInitial } from './DomainInitial';
-import { FlagImg } from './FlagImg';
+import { FlagImg } from '../../components/ui/FlagImg';
 import { useNotificationStore } from '../../stores/notificationStore';
 import { getCached as getCachedRaw, setCached } from './cacheUtils';
 

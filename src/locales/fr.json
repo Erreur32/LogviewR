@@ -3754,6 +3754,7 @@
         "NO_TOKEN": "BanviewR répond. Il reste à coller un jeton API (étape 3 du guide).",
         "VALIDATION": "L'adresse n'est pas valide : elle doit commencer par http:// ou https://.",
         "RATE_LIMITED": "BanviewR limite les requêtes. Patientez une minute puis réessayez.",
+        "BAD_TOKEN": "Ce n'est pas un jeton API BanviewR : il commence toujours par bvr_ (environ 47 caractères). Copiez la valeur complète affichée à la création du jeton, pas le préfixe de la liste.",
         "OTHER": "Connexion impossible. Le détail technique est ci-dessous."
       },
       "migrateNow": "Migrer maintenant (désactive le plugin Fail2ban)",

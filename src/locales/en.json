@@ -3755,6 +3755,7 @@
         "NO_TOKEN": "BanviewR answers. Paste an API token next (step 3 of the guide).",
         "VALIDATION": "The address is not valid: it must start with http:// or https://.",
         "RATE_LIMITED": "BanviewR is limiting requests. Wait a minute and try again.",
+        "BAD_TOKEN": "This is not a BanviewR API token: it always starts with bvr_ (about 47 characters). Copy the full value shown when the token is created, not the prefix from the list.",
         "OTHER": "Cannot connect. The technical detail is below."
       },
       "migrateNow": "Migrate now (disables the Fail2ban plugin)",
