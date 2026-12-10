@@ -7,7 +7,7 @@
 
 <img src="LogviewR_banner.svg" alt="LogviewR" width="512" height="256" />
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.17.6-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.17.7-111827?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-DEVELOPMENT-374151?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
@@ -19,7 +19,7 @@
 [![SonarCloud](https://img.shields.io/sonar/quality_gate/Erreur32_LogviewR?server=https%3A%2F%2Fsonarcloud.io&style=for-the-badge&logo=sonarcloud&logoColor=white&label=Sonar)](https://sonarcloud.io/summary/overall?id=Erreur32_LogviewR)
 [![Snyk](https://img.shields.io/github/actions/workflow/status/Erreur32/LogviewR/snyk.yml?style=for-the-badge&logo=snyk&logoColor=white&label=Snyk&color=111827)](https://github.com/Erreur32/LogviewR/actions/workflows/snyk.yml)
 
-**Real-time log viewer for Apache, Nginx, NPM, system logs and Fail2ban**
+**Real-time log viewer for Apache, Nginx, NPM and system logs, with fail2ban through BanviewR**
 
 [README en Français](README.fr.md) | [Installation](#-installation) | [Plugins](#-plugins) | [Configuration](#%EF%B8%8F-configuration) | [Reverse Proxy](#-reverse-proxy) | [Documentation](#-documentation)
 
@@ -43,7 +43,7 @@
 
 ## 🎯 About
 
-**LogviewR** - real-time log viewer for Apache, Nginx, NPM, system logs and Fail2ban.
+**LogviewR** - real-time log viewer for Apache, Nginx, NPM and system logs, with a read-only fail2ban view through [BanviewR](Docs/BANVIEWR.md).
 
 - 🚀 **Real-time** via WebSocket
 - 🔍 **Filters**: level, date, IP, HTTP method…
@@ -158,17 +158,15 @@ mkdir -p /home/docker/logviewr && cd /home/docker/logviewr
 echo "JWT_SECRET=$(openssl rand -base64 32)" > .env
 ```
 
-**Standard** — log viewer only (Apache, Nginx, NPM, system logs):
-
 ```bash
 wget -O docker-compose.yml https://raw.githubusercontent.com/Erreur32/LogviewR/main/docker-compose.yml
 ```
 
-**Fail2ban + Firewall** — full fail2ban management + IPTables/IPSet/NFTables tabs:
+The container uses `network_mode: host` and listens on port `7500` (`PORT` in `.env` to change it). There is no `ports:` mapping.
+
+**Only if you still use the legacy Fail2ban plugin** (replaced by [BanviewR](Docs/BANVIEWR.md), removed in v0.18.0), run the setup script once:
 
 ```bash
-wget -O docker-compose.yml https://raw.githubusercontent.com/Erreur32/LogviewR/main/docker-compose.fail2ban.yml
-# then run the setup script (one-time, fixes host-side permissions):
 curl -fsSL https://raw.githubusercontent.com/Erreur32/LogviewR/main/scripts/setup-fail2ban-access.sh | sudo bash
 ```
 
@@ -191,8 +189,8 @@ Dashboard available at `http://your-ip:7500`
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
 | `JWT_SECRET` | Secret used to sign JWT tokens | - | ✅ Yes |
-| `DASHBOARD_PORT` | Dashboard port (bridge mode with `ports:`) | `7500` | No |
-| `PORT` | Direct listen port (`network_mode: host` mode) | `3000` | No |
+| `PORT` | Listen port on the host (`network_mode: host`) | `7500` in the compose files, `3000` in the image | No |
+| `DASHBOARD_PORT` | Host port, only with a `ports:` mapping (bridge mode, `docker-compose.local.yml`) | - | No |
 | `HOST_IP` | Host machine IP address | Auto-detect | No |
 | `CONFIG_FILE_PATH` | Path to external configuration file | `/app/config/logviewr.conf` | No |
 | `ADM_GID` | GID of the `adm` group on the host (system logs) | `4` | No |
@@ -203,12 +201,11 @@ Dashboard available at `http://your-ip:7500`
 
 ### docker-compose files
 
-Two ready-to-use files — download the one that matches your setup:
-
-| File | Mode | What it does |
+| File | Use | What it does |
 |------|------|-------------|
-| [`docker-compose.yml`](docker-compose.yml) | **Standard** | Log viewer only (Apache, Nginx, NPM, system). Bridge network, `ports:` mapping. |
-| [`docker-compose.fail2ban.yml`](docker-compose.fail2ban.yml) | **Fail2ban + Firewall** | Full fail2ban management + IPTables/IPSet/NFTables tabs. `network_mode: host` + `NET_ADMIN`. Requires `setup-fail2ban-access.sh`. |
+| [`docker-compose.yml`](docker-compose.yml) | **Recommended** | Log viewer + legacy Fail2ban/firewall tabs, comments for BanviewR and MCP. `network_mode: host` + `NET_ADMIN`, port `7500`. |
+| [`docker-compose.fail2ban.yml`](docker-compose.fail2ban.yml) | Legacy | Same services as `docker-compose.yml`, without the BanviewR and MCP comments. |
+| [`docker-compose.local.yml`](docker-compose.local.yml) | Development | Builds the image locally, port `5175`, bridge mode (`ports:`) described in comments. |
 
 See [Installation Step 2](#-installation) for download commands.
 
@@ -222,23 +219,19 @@ See [Installation Step 2](#-installation) for download commands.
 >
 > Short-form mounts cannot override a `:ro` parent — the long-form syntax with `propagation: shared` is required.
 
-**Changing the port**:
-- Standard mode: set `DASHBOARD_PORT=8080` in `.env`
-- Fail2ban mode: set `PORT=8080` in `.env`, then point your reverse proxy to that port
+**Changing the port**: set `PORT=8080` in `.env`, then point your reverse proxy to that port.
 
 ---
 
 ## 🔀 Reverse Proxy
 
-When using **fail2ban mode** (`network_mode: host`), there is no Docker port mapping — the container listens directly on the host. A reverse proxy connects via `127.0.0.1`:
-
-In **standard mode** (`ports:` mapping), a reverse proxy can connect to `127.0.0.1:7500` the same way, or you can expose the port directly without a proxy.
+The compose files use `network_mode: host`: there is no Docker port mapping, the container listens directly on the host. A reverse proxy connects via `127.0.0.1:7500` (or your `PORT`).
 
 ### Nginx Proxy Manager
 
 ```
 Forward Hostname : 127.0.0.1
-Forward Port     : 7500        ← must match PORT= or DASHBOARD_PORT=
+Forward Port     : 7500        ← must match PORT=
 ```
 
 ### Nginx (manual)
@@ -324,15 +317,15 @@ create 640 root adm
 - **[Fail2ban with BanviewR](Docs/BANVIEWR.md)** - move to BanviewR in 4 steps: install, token, setup, where each old tab went
 - **[MCP Server](Docs/MCP_SERVER.md)** - control fail2ban and query logs from an AI agent (Claude Code, Claude Desktop, etc.)
   - ⚠️ With the default approval mode, agent bans run without human approval. If you reach your server from outside, add your public IP to the trusted list (Settings > Analysis) or set the MCP approval mode to "all writes", otherwise a manipulated agent could ban your own IP. See [Prompt injection and write actions](Docs/MCP_SERVER.md#prompt-injection-and-write-actions).
+- **[REST API index](Docs/API.md)** - every route group with its auth and rate limit, response envelope, WebSocket paths
+- **[Domain favicons](Docs/FAVICONS.md)** - icons fetched by the server from each site (LAN domains included, no third-party service), API and MCP tool
 - **[Log Analytics](Docs/LOG_ANALYTICS.md)** - architecture and data flow of the analytics dashboard
 - **[Environment variables](Docs/VARIABLES_ENVIRONNEMENT.md)** - full reference, per execution mode
-- **[UniFi Controller setup](Docs/CONFIGURATION_UNIFI.md)** - configuring the UniFi plugin
 - **[How Docker log access works](Docs/HOW_LOGS_ACCESS_WORKS.md)** - the `/:/host:ro` mount explained
 - **[HOST_ROOT_PATH](Docs/HOST_ROOT_PATH.md)** - accessing host files from inside the container
 
 ### Docker
 
-- **[docker-compose files compared](Docs/DOCKER_COMPOSE_COMPARISON.md)** - which file to use and when
 - **[Testing Docker locally](Docs/TEST_LOCAL_DOCKER.md)** - simulate production before deploying
 - **[Resetting a production deployment](Docs/RESET_DOCKER_PROD.md)** - clean slate procedure
 
@@ -349,35 +342,6 @@ create 640 root adm
 - **[Parser guides](server/plugins/PARSERS_HELP.md)** - supported formats and regex
 - **[NPM Parser Help](server/plugins/npm/NPM_PARSER_HELP.md)** - NPM formats
 - **[Nginx Parser Help](server/plugins/nginx/NGINX_PARSER_HELP.md)** - Nginx formats
-- **[Host-system integration audit](Doc_Dev/AUDIT_ERROR_SUMMARY_HOST_SYSTEM.md)** - error/warning scan
-
----
-
-## 📋 Release workflow preferences
-
-Always follow the full pre-push checklist from CLAUDE.md — never skip steps.
-
-**Why:** Multiple versions were pushed in rapid succession during the 2026-04-15 session (v0.8.48→0.8.53), and SonarCloud/rate-limit issues were only caught after push. User wants checks BEFORE push.
-
-**How to apply:**
-- Run `npx tsc` + `npm run test:run` before every commit
-- Check SonarCloud patterns (accessibility, replaceAll, log injection) before push
-- Group related fixes into one version instead of pushing many small ones
-- Use `docker-compose.local.yml` with `--build` to test before publishing ghcr.io image
-- The prod database is at `/home/docker/LogviewR/data/dashboard.db` — copy it into the local container for testing with real data
-- Run commands yourself instead of giving the user copy-paste instructions
-
-**Patch pushes without version bump are OK** — user confirmed 2026-04-17. For internal refactors / CodeQL / Sonar fixes that don't warrant a release, push straight to main. Consequence: the current version tag on GHCR (`:0.8.x`) gets overwritten each push, so `:0.8.56` becomes mouvant. Acceptable for this personal project; only bump `package.json` when there's a batch of user-visible changes worth announcing.
-
-**Patch bumps preferred even for feature batches** — 2026-04-18 session: I proposed `0.9.0 → 0.10.0` for a UX bundle (NPM domain badge, auto-discover, IP exclusion UX). User corrected to `0.9.1`: *"0.9.1, pas de version majeur pour ça"*. Default to patch bumps on the `0.x.y` line; reserve minor bumps (`0.y.0`) for real milestones. Don't assume semver-minor just because features were added.
-
-**When running pre-push checks, DO NOT `git add -A` blindly.** User keeps local changes in the working tree that aren't meant to be committed (e.g. `docker-compose.yml` swapped to a variant for local testing). Use `git add -A ':!docker-compose.yml'` or stage explicitly to avoid pulling in unrelated edits. Surface unexpected modifications to the user before staging.
-
-**Prefer in-repo implementations over new dependencies.** Session 2026-04-17 rejections: Sonner (toasts — custom `notificationStore` already covers the need), motion/framer-motion (CSS transitions + existing keyframes suffice), Tremor (palette conflict + replaces 1682 lines of working SVG), visx (same). Don't propose libs prophylactically; only suggest when a specific feature genuinely needs one.
-
-**`gh` CLI is authenticated with `repo` scope** — can set repo secrets (`gh secret set NAME --body "..."`), trigger workflows, etc. Use it directly instead of asking the user to click through the GitHub UI.
-
-**If a version tag is already pushed to origin and more fixes need to go out under "the same release," bump to the next patch version instead of force-moving the existing tag.** Session 2026-08-15: mid-v0.9.18 push, a new fix arrived after `v0.9.18` was already tagged and pushed on an earlier commit. Asked the user whether to force-move the tag (`git tag -f` + force-push) or bump to `v0.9.19`; user rejected the question prompt and just said "avec nouveau bump version" — bump and move on. **Why:** force-moving a published tag rewrites a ref others may have already fetched; a patch bump is strictly additive and needs no force-push. **How to apply:** don't offer tag force-move as the default option — just bump to the next patch version when new work lands after a tag/push, unless the user explicitly asks to amend that specific release.
 
 ---
 

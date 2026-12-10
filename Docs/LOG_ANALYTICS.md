@@ -1,4 +1,4 @@
-# LogAnalytics Page – Architecture
+# LogAnalytics Page: Architecture
 
 ## Overview
 
@@ -90,10 +90,23 @@ Footer button (Stats Logs)
 }
 ```
 
+### Other analytics endpoints
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/log-viewer/analytics/progress` | Per-file scan progress while `/analytics` is computing (live progress bar). Returns `{ files: [], phase: 'idle' }` when nothing runs. |
+| `GET /api/log-viewer/analytics/calendar` | Calendar heatmap, day-of-week and hour x day data. Query: `pluginId?`, `windowDays?` (default 365), `force?`. Always reads compressed logs too. Scans raw files (it does not read the rollup yet). |
+| `GET /api/log-viewer/analytics/rollup` | DB-first analytics from `log_daily_stats` (see below). Query: `pluginId?`, `from?`/`to?` (ISO dates, default last 30 days, max 400 days), `live?` (re-scan today), `topLimit?` (default 20, max 50). |
+
+## Daily rollup (`log_daily_stats`)
+
+`server/services/logAnalyticsRollupService.ts` writes one row per plugin and per day: request count, unique IPs, bytes, status-code groups, and the top 20 URLs, IPs, referers and user agents. It runs every 15 minutes and recomputes today and yesterday (yesterday absorbs lines written around midnight); older days are never rewritten. There is no backfill: history starts the day the rollup first ran, so long-term stats no longer depend on rotated log files still being on disk.
+
+`server/services/logAnalyticsHybridService.ts` serves `/analytics/rollup`: days covered by the rollup are read from the database, older days fall back to a raw-log scan, and `live=true` rescans today. It only covers what the rollup stores (overview KPIs, one bucket per day, the 4 top lists). Widgets that need per-line detail (methods and codes by domain, bots, response time) still use the raw-scan `/analytics`.
+
 ## Performance Limits
 
-- **MAX_LINES_PER_FILE**: 5000 lines per access log file
-- **MAX_FILES_TOTAL**: 20 files across all plugins
+- **MAX_FILES_TOTAL**: 100 files per analysis (`server/services/logAnalyticsService.ts`), split evenly between the selected plugins; no per-file line cap
 - Only **non-compressed** access logs are processed (`.gz` excluded unless `readCompressed` is enabled)
 - Supported plugins: **npm**, **nginx**, **apache** (host-system logs are syslog, not HTTP access format)
 

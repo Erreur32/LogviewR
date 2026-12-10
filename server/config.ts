@@ -14,7 +14,7 @@ const getTokenFilePath = (): string => {
 // Server configuration
 export const config = {
   // Server
-  // Default port: 3000 for production (Docker), 3004 for development
+  // Default port: 3000 for production (Docker), 3005 for development
   // IMPORTANT: In Docker, use PORT (container port), not SERVER_PORT (host port)
   // SERVER_PORT is only for display/logging purposes
   port: Number.parseInt(

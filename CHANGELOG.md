@@ -5,6 +5,26 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.7] - 2026-12-10
+
+### For users
+
+- Domain icons (NPM hosts in the file list, BanviewR and fail2ban pages, IP panel) now show the real favicon of LAN-only domains (`nas.home`, `grafana.lan`, NPM hosts on private IPs). The LogviewR server fetches the icon from the site itself; DuckDuckGo and Google are no longer called, so no domain name leaves your network. A site without an icon shows the colored letter right away instead of a grey placeholder. See [Docs/FAVICONS.md](Docs/FAVICONS.md).
+- MCP: new read-only tool `favicon_get` (up to 50 domains per call), so dashboards such as MyServices can reuse the same icons.
+- Prometheus and InfluxDB exports: network download/upload were always missing. The exporter called a route that does not exist (`/api/system/server/network`) and read the wrong fields; it now reads `/api/system/network`.
+- Documentation: README install and docker-compose sections match the real files (`network_mode: host`, port 7500, no more "standard bridge" mode); new [API index](Docs/API.md); environment variable reference rewritten (correct dev ports 5175/3005, about 20 variables added, Freebox removed); BanviewR guide updated for 0.17.3 to 0.17.6; Log Analytics doc covers the daily rollup and the real 100-file limit.
+- Documentation clean-up: docs about removed features (UniFi plugin, `docker-compose.dev.yml`, MynetworK theme sync) moved to `Docs/archive/`; UniFi, Freebox and MynetworK leftovers removed from the troubleshooting, reset, Nginx WebSocket and HOST_ROOT_PATH guides (real WebSocket paths `/ws/logs` and `/ws/log-viewer`); internal release notes removed from the README.
+
+### For developers
+
+- `server/services/faviconService.ts`: home page `<link rel="icon">` / `apple-touch-icon`, then `/favicon.ico`, https then http; redirects kept within the same base domain (last two labels, 3 max), 3 s timeout, 200 KB icon cap, image type sniffed from content (SVG only when declared), certificates verified (a failing host is retried over http); in-memory cache 7 days hit / 1 day miss (`''`), 1000 entries and 20 MB max, in-flight dedup.
+- `GET /api/favicon/:domain` (`server/routes/favicon.ts`, auth, 120/min): `{ ok, domain, dataUri | null }`. JSON + data URI because `<img>` cannot send the Bearer token. Added to the OpenAPI spec (tag Favicons).
+- `DomainInitial` loads through the API with a module-level promise cache (one request per domain per page load), letter avatar while loading and on miss. CSP `img-src` drops `icons.duckduckgo.com` and `www.google.com`.
+- MCP tool in `server/mcp/tools/faviconTools.ts`, documented in `Docs/MCP_SERVER.md`. Tests: `server/services/__tests__/faviconService.test.ts`.
+- Internal self-calls (metrics, MQTT, metrics test, OpenAPI server URL) use `config.port` instead of `process.env.PORT || 3003` (wrong in dev: 3005, and in the image: 3000).
+- `docker-compose.local.yml` healthcheck uses `${PORT:-5175}` (was hard-coded to 3000, so the local container was always unhealthy).
+- OpenAPI: `/api/system/server/network` corrected to `/api/system/network`.
+
 ## [0.17.6] - 2026-12-10
 
 ### For users

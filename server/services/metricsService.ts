@@ -5,6 +5,7 @@
  * Collects data from system stats and plugin stats
  */
 
+import { config } from '../config.js';
 import { pluginManager } from './pluginManager.js';
 import type { PluginStats } from '../plugins/base/PluginInterface.js';
 import { metricsCollector } from './metricsCollector.js';
@@ -79,7 +80,7 @@ export async function generatePrometheusMetrics(): Promise<string> {
     
     // System metrics
     try {
-        const systemResponse = await fetch(`http://localhost:${process.env.PORT || 3003}/api/system/server`);
+        const systemResponse = await fetch(`http://localhost:${config.port}/api/system/server`);
         if (systemResponse.ok) {
             const systemData = await systemResponse.json();
             if (systemData.success && systemData.result) {
@@ -161,11 +162,11 @@ export async function generatePrometheusMetrics(): Promise<string> {
     
     // Network stats
     try {
-        const networkResponse = await fetch(`http://localhost:${process.env.PORT || 3003}/api/system/server/network`);
+        const networkResponse = await fetch(`http://localhost:${config.port}/api/system/network`);
         if (networkResponse.ok) {
             const networkData = await networkResponse.json();
             if (networkData.success && networkData.result) {
-                const net = networkData.result;
+                const net = networkData.result.current ?? {};
                 
                 const netDownload = toPrometheusNumber(net.download);
                 const netUpload = toPrometheusNumber(net.upload);
@@ -512,7 +513,7 @@ export async function generateInfluxDBMetrics(): Promise<string> {
     
     // System metrics
     try {
-        const systemResponse = await fetch(`http://localhost:${process.env.PORT || 3003}/api/system/server`);
+        const systemResponse = await fetch(`http://localhost:${config.port}/api/system/server`);
         if (systemResponse.ok) {
             const systemData = await systemResponse.json();
             if (systemData.success && systemData.result) {
@@ -570,11 +571,11 @@ export async function generateInfluxDBMetrics(): Promise<string> {
     
     // Network stats
     try {
-        const networkResponse = await fetch(`http://localhost:${process.env.PORT || 3003}/api/system/server/network`);
+        const networkResponse = await fetch(`http://localhost:${config.port}/api/system/network`);
         if (networkResponse.ok) {
             const networkData = await networkResponse.json();
             if (networkData.success && networkData.result) {
-                const net = networkData.result;
+                const net = networkData.result.current ?? {};
                 const netDownload = toPrometheusNumber(net.download);
                 const netUpload = toPrometheusNumber(net.upload);
                 lines.push(`logviewr,type=network download=${Math.round(netDownload)}i,upload=${Math.round(netUpload)}i ${timestamp}`);

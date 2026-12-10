@@ -8,6 +8,7 @@
  * keeping payload volume minimal (no sensitive data, no raw logs).
  */
 
+import { config } from '../config.js';
 import cron from 'node-cron';
 import { AppConfigRepository } from '../database/models/AppConfig.js';
 import { getDatabase } from '../database/connection.js';
@@ -365,7 +366,7 @@ class MqttService {
 
     private async _fetchCpuMem(): Promise<{ cpuUsage: number; memoryUsedMb: number }> {
         try {
-            const r = await fetch(`http://localhost:${process.env.PORT ?? 3003}/api/system/server`);
+            const r = await fetch(`http://localhost:${config.port}/api/system/server`);
             if (!r.ok) return { cpuUsage: 0, memoryUsedMb: 0 };
             const d = await r.json() as { success: boolean; result: Record<string, unknown> };
             if (!d.success || !d.result) return { cpuUsage: 0, memoryUsedMb: 0 };

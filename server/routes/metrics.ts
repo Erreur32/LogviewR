@@ -4,6 +4,7 @@
  * Exports metrics in Prometheus and InfluxDB formats
  */
 
+import { config } from '../config.js';
 import { Router } from 'express';
 import {
     generatePrometheusMetrics,
@@ -81,7 +82,7 @@ router.get('/prometheus/audit', requireAuth, requireAdmin, asyncHandler(async (r
         
         // Test 2: Check if endpoint is accessible (self-test)
         try {
-            const testUrl = `http://localhost:${process.env.PORT || 3003}/api/metrics/prometheus`;
+            const testUrl = `http://localhost:${config.port}/api/metrics/prometheus`;
             const response = await fetch(testUrl);
             
             if (response.ok) {

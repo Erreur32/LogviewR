@@ -13,6 +13,7 @@ The Fail2ban plugin built into LogviewR still works in 0.17, but **it is depreca
 - [Setup in 4 steps](#setup-in-4-steps)
 - [Which address to use](#which-address-to-use)
 - [Where each old tab went](#where-each-old-tab-went)
+- [What the BanviewR plugin shows](#what-the-banviewr-plugin-shows)
 - [Home Assistant and MQTT](#home-assistant-and-mqtt)
 - [Troubleshooting](#troubleshooting)
 - [FAQ](#faq)
@@ -29,8 +30,11 @@ The Fail2ban plugin built into LogviewR still works in 0.17, but **it is depreca
 | Version | What happens |
 |---|---|
 | **0.17.0** | The BanviewR page arrives. The old Fail2ban module stays, with a notice about its removal. |
-| **0.17.1** (now) | BanviewR becomes a plugin (Settings → Plugins). The Fail2ban plugin is marked deprecated and LogviewR offers admins a one-click migration. Both can still run side by side. |
-| **Next version** | The old Fail2ban module is removed. Its release notes will say so clearly. |
+| **0.17.1** | BanviewR becomes a plugin (Settings → Plugins). The Fail2ban plugin is marked deprecated and LogviewR offers admins a one-click migration. Both can still run side by side. |
+| **0.17.3** | Once the Fail2ban plugin is off, `/fail2ban` is served by BanviewR. Old `/banviewr` links redirect there. |
+| **0.17.4, 0.17.5** | BanviewR icon in the header (24 h summary), BanviewR card on the dashboard, "Bans over time" chart. |
+| **0.17.6** (last release) | Flags shown as images, one color per machine, the token must start with `bvr_`. |
+| **0.18.0** | The Fail2ban plugin is removed, with its MQTT sensors, Prometheus metrics, `ban` webhook events and `f2b_*` MCP tools. |
 
 ## Setup in 4 steps
 
@@ -101,11 +105,22 @@ Use the UI address, **without** `/api` at the end.
 
 The log viewer's "banned IP" badges come from BanviewR as soon as the integration is set up.
 
+## What the BanviewR plugin shows
+
+- **Address**: once the Fail2ban plugin is off, the page stays at `/fail2ban` and is served by BanviewR. Old `/banviewr` links redirect there, and the footer BanviewR button opens it. While both plugins run, `/fail2ban` is the old page and `/banviewr` the BanviewR one.
+- **Header icon**: its tooltip shows the last 24 h (bans, unique IPs), the bans active now and the most active jails. The red badge counts the bans of the last 24 h. A click opens `/fail2ban`.
+- **Dashboard**: a BanviewR card in **Quick plugin stats** (bans and IPs over 24 h, active bans, top jails, **Open** link).
+- **Bans over time**: chart in the Overview tab. One bar per hour over 24 h, per 6 h over 7 days, per day over 30 days. Hover a bar to see its bans and top jails. The 365-day window has no chart.
+- **Flags**: country flags are images, so they also show on Windows.
+- **Machines**: each machine has its own color. In the multi-host view, jails carry a colored badge with the machine name.
+
 ## Home Assistant and MQTT
 
-- **In 0.17**, nothing changes: the fail2ban sensors LogviewR publishes over MQTT (bans today, unique IPs, active bans, per-jail detail) work as before.
-- **BanviewR** can send each new ban and each action to an MQTT broker (**Administration → Notifications**), as events.
-- What happens to LogviewR's sensors when the old module is removed will be stated in that version's release notes.
+- **Before migrating** (Fail2ban plugin on), the fail2ban sensors LogviewR publishes over MQTT (bans today, unique IPs, active bans, per-jail detail) work as before.
+- **Once migrated** (Fail2ban plugin off), LogviewR stops its fail2ban MQTT sensors, its Prometheus fail2ban metrics and its `ban` webhook events. The `f2b_*` MCP tools only see the history already imported.
+- **BanviewR** handles that itself: it can send each new ban and each action to an MQTT broker (**Administration → Notifications**), as events.
+- LogviewR keeps its own log stats (MQTT, API): they do not change.
+- **In 0.18.0**, the Fail2ban plugin is removed, with these sensors, metrics, the `ban` webhook and the `f2b_*` MCP tools.
 
 ## Troubleshooting
 
@@ -116,6 +131,7 @@ The **Test the connection** button explains the error and what to do. The most c
 | LogviewR cannot reach this address | Check the address and port (3025 by default) and that BanviewR runs (`docker compose ps` in its folder). On the same machine, try `http://127.0.0.1:3025`. |
 | This address answers, but it is not BanviewR | Use the BanviewR UI address, without `/api`. |
 | BanviewR refuses the token | The token is wrong, expired or deleted: create a new one and paste it again. |
+| "Authentication required" on every read, or save refused ("not a BanviewR API token") | A password or the short token prefix shown in BanviewR's token list was pasted. Since 0.17.6, LogviewR refuses any token that does not start with `bvr_`. Create an API token in BanviewR and paste the full `bvr_...` value shown at creation. |
 | The token lacks rights | Create a token with the `read` scope and no host restriction. |
 | Unreachable hosts, figures are partial | A machine followed by BanviewR does not answer (agent or fail2ban stopped): see BanviewR's Instances page. |
 
@@ -125,7 +141,7 @@ The **Test the connection** button explains the error and what to do. The most c
 Yes: installing it takes two commands, and BanviewR brings what the old module lacked (accounts and two-factor sign-in, audit log, read-only mode, notifications).
 
 **I do not want to install BanviewR.**
-The old module works until it is removed. After that, LogviewR keeps reading `fail2ban.log` as an ordinary log (System plugin), without the Fail2ban page.
+The old module works until it is removed (v0.18.0). After that, LogviewR keeps reading `fail2ban.log` as an ordinary log (System plugin), without the Fail2ban page.
 
 **Do I lose my ban history?**
 BanviewR reads fail2ban's database as soon as it is installed, then keeps its own history, even when fail2ban purges its own. The history the old module copied into LogviewR is not transferred.

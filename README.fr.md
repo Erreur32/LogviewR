@@ -19,7 +19,7 @@
 [![CodeQL](https://img.shields.io/badge/CodeQL-active-brightgreen?logo=github)](https://github.com/Erreur32/LogviewR/security/code-scanning)
 [![Docker Build](https://github.com/Erreur32/LogviewR/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/Erreur32/LogviewR/actions/workflows/docker-publish.yml)
 
-**Application de visualisation de logs en temps réel pour Apache, Nginx, NPM, logs système et Fail2ban**
+**Application de visualisation de logs en temps réel pour Apache, Nginx, NPM et les logs système, avec fail2ban via BanviewR**
 
 [README in English](README.md) | [Installation](#-installation) | [Plugins](#-plugins) | [Configuration](#%EF%B8%8F-configuration) | [Reverse Proxy](#-reverse-proxy) | [Documentation](#-documentation)
 
@@ -43,7 +43,7 @@
 
 ## 🎯 À propos
 
-**LogviewR** — visualisation de logs en temps réel pour Apache, Nginx, NPM, logs système et Fail2ban.
+**LogviewR** : visualisation de logs en temps réel pour Apache, Nginx, NPM et les logs système, avec une vue fail2ban en lecture seule via [BanviewR](Docs/BANVIEWR.fr.md).
 
 - 🚀 **Temps réel** via WebSocket
 - 🔍 **Filtres** : niveau, date, IP, méthode HTTP…
@@ -158,17 +158,15 @@ mkdir -p /home/docker/logviewr && cd /home/docker/logviewr
 echo "JWT_SECRET=$(openssl rand -base64 32)" > .env
 ```
 
-**Standard** — visualisation des logs uniquement (Apache, Nginx, NPM, système) :
-
 ```bash
 wget -O docker-compose.yml https://raw.githubusercontent.com/Erreur32/LogviewR/main/docker-compose.yml
 ```
 
-**Fail2ban + Pare-feu** — gestion complète fail2ban + onglets IPTables/IPSet/NFTables :
+Le conteneur utilise `network_mode: host` et écoute sur le port `7500` (`PORT` dans `.env` pour le changer). Il n'y a pas de mapping `ports:`.
+
+**Seulement si vous utilisez encore l'ancien plugin Fail2ban** (remplacé par [BanviewR](Docs/BANVIEWR.fr.md), retiré en v0.18.0), lancez une fois le script de configuration :
 
 ```bash
-wget -O docker-compose.yml https://raw.githubusercontent.com/Erreur32/LogviewR/main/docker-compose.fail2ban.yml
-# puis lancer le script de configuration (une seule fois, règle les permissions côté hôte) :
 curl -fsSL https://raw.githubusercontent.com/Erreur32/LogviewR/main/scripts/setup-fail2ban-access.sh | sudo bash
 ```
 
@@ -199,15 +197,15 @@ Dashboard disponible à `http://votre-ip:7500`
 | `HOST_ROOT_PATH` | Chemin racine hôte monté dans le conteneur | `/host` | Non |
 | `BANVIEWR_URL` | Adresse de BanviewR pour la vue fail2ban en lecture seule (prime sur le réglage de l'interface) | - | Non |
 | `BANVIEWR_TOKEN` | Jeton API BanviewR, portée `read` (prime sur le réglage de l'interface) | - | Non |
+| `TZ` | Fuseau horaire du conteneur : doit être celui de l'hôte, sinon les horodatages des logs (écrits par Apache/Nginx en heure locale, sans fuseau) sont mal lus. À changer si l'hôte n'est pas en Europe/Paris. | `Europe/Paris` | Non |
 
 ### Fichiers docker-compose
 
-Deux fichiers prêts à l'emploi — téléchargez celui qui correspond à votre usage :
-
-| Fichier | Mode | Description |
+| Fichier | Usage | Description |
 |---------|------|-------------|
-| [`docker-compose.yml`](docker-compose.yml) | **Standard** | Visualisation des logs uniquement (Apache, Nginx, NPM, système). Réseau bridge, mapping `ports:`. |
-| [`docker-compose.fail2ban.yml`](docker-compose.fail2ban.yml) | **Fail2ban + Pare-feu** | Gestion complète fail2ban + onglets IPTables/IPSet/NFTables. `network_mode: host` + `NET_ADMIN`. Nécessite `setup-fail2ban-access.sh`. |
+| [`docker-compose.yml`](docker-compose.yml) | **Recommandé** | Visualisation des logs + anciens onglets Fail2ban/pare-feu, commentaires pour BanviewR et MCP. `network_mode: host` + `NET_ADMIN`, port `7500`. |
+| [`docker-compose.fail2ban.yml`](docker-compose.fail2ban.yml) | Ancien | Mêmes services que `docker-compose.yml`, sans les commentaires BanviewR et MCP. |
+| [`docker-compose.local.yml`](docker-compose.local.yml) | Développement | Construit l'image en local, port `5175`, mode bridge (`ports:`) décrit en commentaire. |
 
 Voir [Installation Étape 2](#-installation) pour les commandes de téléchargement.
 
@@ -221,23 +219,19 @@ Voir [Installation Étape 2](#-installation) pour les commandes de téléchargem
 >
 > Les montages courts ne peuvent pas overrider un parent `:ro` — la syntaxe longue avec `propagation: shared` est obligatoire.
 
-**Changer le port** :
-- Mode standard : `DASHBOARD_PORT=8080` dans `.env`
-- Mode fail2ban : `PORT=8080` dans `.env`, puis pointer le reverse proxy vers ce port
+**Changer le port** : `PORT=8080` dans `.env`, puis pointer le reverse proxy vers ce port.
 
 ---
 
 ## 🔀 Reverse Proxy
 
-En **mode fail2ban** (`network_mode: host`), il n'y a pas de mapping de port Docker — le conteneur écoute directement sur l'hôte. Le reverse proxy se connecte via `127.0.0.1`.
-
-En **mode standard** (mapping `ports:`), le reverse proxy se connecte de la même manière à `127.0.0.1:7500`, ou le port peut être exposé directement sans proxy.
+Les fichiers compose utilisent `network_mode: host` : il n'y a pas de mapping de port Docker, le conteneur écoute directement sur l'hôte. Le reverse proxy se connecte via `127.0.0.1:7500` (ou votre `PORT`).
 
 ### Nginx Proxy Manager
 
 ```
 Forward Hostname : 127.0.0.1
-Forward Port     : 7500        ← doit correspondre à PORT= ou DASHBOARD_PORT=
+Forward Port     : 7500        ← doit correspondre à PORT=
 ```
 
 ### Nginx (manuel)
@@ -323,15 +317,15 @@ create 640 root adm
 - **[Fail2ban avec BanviewR](Docs/BANVIEWR.fr.md)** : passer à BanviewR en 4 étapes (installation, jeton, réglages, où retrouver chaque ancien onglet)
 - **[Serveur MCP](Docs/MCP_SERVER.md)** : piloter fail2ban et interroger les logs depuis un agent IA (Claude Code, Claude Desktop, etc.)
   - ⚠️ Dans le mode de validation par défaut, les bans demandés par un agent passent sans validation humaine. Si vous accédez à votre serveur depuis l'extérieur, ajoutez votre IP publique à la liste de confiance (Paramètres > Analyse) ou passez le mode de validation MCP sur « toutes les écritures », sinon un agent manipulé pourrait bannir votre propre IP. Voir [Prompt injection and write actions](Docs/MCP_SERVER.md#prompt-injection-and-write-actions).
+- **[Index de l'API REST](Docs/API.fr.md)** : chaque groupe de routes avec son authentification et sa limite de requêtes, enveloppe des réponses, chemins WebSocket
+- **[Favicons des domaines](Docs/FAVICONS.fr.md)** : icônes récupérées par le serveur sur chaque site (domaines locaux compris, aucun service tiers), API et outil MCP
 - **[Log Analytics](Docs/LOG_ANALYTICS.md)** : architecture et flux de données du tableau de bord analytique
 - **[Variables d'environnement](Docs/VARIABLES_ENVIRONNEMENT.fr.md)** : référence complète, par mode d'exécution
-- **[Configuration UniFi Controller](Docs/CONFIGURATION_UNIFI.fr.md)** : configurer le plugin UniFi
 - **[Fonctionnement de l'accès aux logs Docker](Docs/HOW_LOGS_ACCESS_WORKS.fr.md)** : explication du montage `/:/host:ro`
 - **[HOST_ROOT_PATH](Docs/HOST_ROOT_PATH.fr.md)** : accéder aux fichiers de l'hôte depuis le conteneur
 
 ### Docker
 
-- **[Comparatif des fichiers docker-compose](Docs/DOCKER_COMPOSE_COMPARISON.fr.md)** : quel fichier utiliser et quand
 - **[Tester Docker en local](Docs/TEST_LOCAL_DOCKER.fr.md)** : simuler la production avant de déployer
 - **[Réinitialiser une production](Docs/RESET_DOCKER_PROD.fr.md)** : procédure de remise à zéro
 
@@ -348,7 +342,6 @@ create 640 root adm
 - **[Guides des parsers](server/plugins/PARSERS_HELP.fr.md)** : formats supportés et regex
 - **[NPM Parser Help](server/plugins/npm/NPM_PARSER_HELP.fr.md)** : formats NPM
 - **[Nginx Parser Help](server/plugins/nginx/NGINX_PARSER_HELP.fr.md)** : formats Nginx
-- **[Audit intégration host-system](Doc_Dev/AUDIT_ERROR_SUMMARY_HOST_SYSTEM.md)** : scan erreurs/warnings
 
 ---
 
