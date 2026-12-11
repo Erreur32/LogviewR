@@ -464,6 +464,20 @@ export function initializeDatabase(): void {
         CREATE INDEX IF NOT EXISTS idx_mcp_pending_status ON mcp_pending_actions(status, created_at)
     `);
 
+    // Favorite log files, per user (dashboard quick access)
+    database.exec(`
+        CREATE TABLE IF NOT EXISTS log_favorites (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            plugin_id TEXT NOT NULL,
+            file_path TEXT NOT NULL,
+            log_type TEXT NOT NULL,
+            created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+            UNIQUE(user_id, plugin_id, file_path)
+        )
+    `);
+
     // Log sources table (configuration for log sources: Apache, Nginx, System, etc.)
     database.exec(`
         CREATE TABLE IF NOT EXISTS log_sources (

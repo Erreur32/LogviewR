@@ -19,6 +19,7 @@ import { getPluginIcon, getPluginName } from '../../utils/pluginIcons.js';
 import { Tooltip } from '../ui/Tooltip.js';
 import { useTranslation } from 'react-i18next';
 import { IpContextMenu } from './IpContextMenu.js';
+import { FavoriteStar } from './FavoriteStar.js';
 
 interface SortConfig {
     column: string;
@@ -1049,6 +1050,9 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                                     {selectedFilePath.split('/').pop() || selectedFilePath}
                                 </span>
                             </Tooltip>
+                            {pluginId && (
+                                <FavoriteStar pluginId={pluginId} filePath={selectedFilePath} logType={logType} />
+                            )}
                             {/* NPM domain badge */}
                             {npmDomainForFile && (
                                 <Tooltip content={`Domaine NPM (proxy_host.domain_names)`}>

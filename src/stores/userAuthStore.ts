@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 import { api } from '../api/client';
 import type { ApiResponse } from '../types/api';
+import { useFavoritesStore } from './favoritesStore';
 
 export interface User {
     id: number;
@@ -150,6 +151,8 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
 
     logout: () => {
         setStoredToken(null);
+        // Favorites belong to the account: never show them to the next one
+        useFavoritesStore.getState().reset();
         set({
             user: null,
             token: null,

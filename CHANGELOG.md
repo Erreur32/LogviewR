@@ -5,6 +5,22 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-11
+
+### For users
+
+- **Favorite log files:** click the star next to the file name of an open log, or next to a recent file on the dashboard, to add it to your favorites; click it again to remove it. Favorites are saved per account on the server, so they follow you on every browser.
+- **Dashboard "Quick access" card** (was "Log viewer history"): two tabs, Favorites (opened by default when you have some) and Recent (the history, unchanged). One click opens the file.
+- **Clearer update banner:** it shows "Update available", the version change (`v0.17.15 → v0.18.0`), the main change in one line with the number of other changes, and a link to the release notes. It used to show the first raw line of the notes (`### For users`).
+
+### Technical
+
+- New table `log_favorites` (user, plugin, path, log type; unique per user and file; deleted with the user), `LogFavoriteRepository` (max 50 per user).
+- `GET/POST/DELETE /api/favorites` (`server/routes/favorites.ts`, auth, 60/min, validated plugin id, absolute path and log type). Only a reference is stored: reading the file still goes through the log-viewer path guard.
+- `favoritesStore` (Zustand, one shared load request, emptied on logout), `FavoriteStar` component, `LogHistoryCard` with tabs.
+- `GET /api/updates/check` also returns `releaseSummary: { headline, more }` (`server/utils/releaseNotes.ts`: first "For users" bullet, markdown removed, other bullets counted).
+- Tests: `logFavorites.test.ts`, `releaseNotes.test.ts`. Docs: `API.md` / `API.fr.md`.
+
 ## [0.17.15] - 2026-12-11
 
 ### For users

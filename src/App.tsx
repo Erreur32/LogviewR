@@ -500,7 +500,7 @@ const App: React.FC = () => {
           onUsersClick={handleUsersClick}
           onLogout={handleLogout}
           onPluginClick={openPluginPage}
-          updateBanner={{ show: showUpdateBanner, latestVersion: updateInfo?.latestVersion, releaseNotes: updateInfo?.releaseNotes, onDismiss: dismissBanner }}
+          updateBanner={{ show: showUpdateBanner, currentVersion: updateInfo?.currentVersion, latestVersion: updateInfo?.latestVersion, releaseSummary: updateInfo?.releaseSummary, onDismiss: dismissBanner }}
         />
         <LogAnalyticsPage onBack={() => navigate('/')} />
       </>
@@ -613,7 +613,7 @@ const App: React.FC = () => {
             setPluginHeaderData(null);
             navigate(`/log/${pluginId}`);
           }}
-          updateBanner={{ show: showUpdateBanner, latestVersion: updateInfo?.latestVersion, releaseNotes: updateInfo?.releaseNotes, onDismiss: dismissBanner }}
+          updateBanner={{ show: showUpdateBanner, currentVersion: updateInfo?.currentVersion, latestVersion: updateInfo?.latestVersion, releaseSummary: updateInfo?.releaseSummary, onDismiss: dismissBanner }}
         />
         <main className="flex-1 overflow-auto">
           <Suspense fallback={<PageLoader />}>
@@ -653,7 +653,7 @@ const App: React.FC = () => {
           onUsersClick={handleUsersClick}
           onLogout={handleLogout}
           onPluginClick={openPluginPage}
-          updateBanner={{ show: showUpdateBanner, latestVersion: updateInfo?.latestVersion, releaseNotes: updateInfo?.releaseNotes, onDismiss: dismissBanner }}
+          updateBanner={{ show: showUpdateBanner, currentVersion: updateInfo?.currentVersion, latestVersion: updateInfo?.latestVersion, releaseSummary: updateInfo?.releaseSummary, onDismiss: dismissBanner }}
         />
         <div className="flex-1 overflow-hidden">
           <Suspense fallback={<PageLoader />}>
@@ -689,7 +689,7 @@ const App: React.FC = () => {
           onUsersClick={handleUsersClick}
           onLogout={handleLogout}
           onPluginClick={openPluginPage}
-          updateBanner={{ show: showUpdateBanner, latestVersion: updateInfo?.latestVersion, releaseNotes: updateInfo?.releaseNotes, onDismiss: dismissBanner }}
+          updateBanner={{ show: showUpdateBanner, currentVersion: updateInfo?.currentVersion, latestVersion: updateInfo?.latestVersion, releaseSummary: updateInfo?.releaseSummary, onDismiss: dismissBanner }}
         />
         <main className="p-4 md:p-6 max-w-[1920px] mx-auto">
           <div className="mb-8">
@@ -779,7 +779,7 @@ const App: React.FC = () => {
         onProfileClick={handleProfileClick}
         onUsersClick={handleUsersClick}
         onLogout={handleLogout}
-        updateBanner={{ show: showUpdateBanner, latestVersion: updateInfo?.latestVersion, releaseNotes: updateInfo?.releaseNotes, onDismiss: dismissBanner }}
+        updateBanner={{ show: showUpdateBanner, currentVersion: updateInfo?.currentVersion, latestVersion: updateInfo?.latestVersion, releaseSummary: updateInfo?.releaseSummary, onDismiss: dismissBanner }}
       />
       <main className="p-4 md:p-6 max-w-[1920px] mx-auto">
         <div className="text-center py-12">
