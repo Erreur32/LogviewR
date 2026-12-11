@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { logger } from '../utils/logger.js';
+import { summarizeReleaseNotes } from '../utils/releaseNotes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -260,6 +261,8 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
             // 2. Local CHANGELOG.md (only works if running container has the entry)
             // 3. Commit message from the tag's commit (always available via GitHub API)
             let releaseNotes: string | undefined;
+            // Untrimmed notes, so the banner summary can count every bullet
+            let fullNotes: string | undefined;
             try {
               const releaseRes = await fetch(
                 `https://api.github.com/repos/erreur32/LogviewR/releases/tags/v${latestVersion}`,
@@ -268,6 +271,7 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
               if (releaseRes.ok) {
                 const release = await releaseRes.json() as { body?: string };
                 if (release.body) {
+                  fullNotes = release.body;
                   // Keep first 400 chars, trim at last complete sentence/line
                   const trimmed = release.body.slice(0, 400);
                   releaseNotes = trimmed.length < release.body.length
@@ -301,6 +305,7 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
                 updateAvailable,
                 dockerReady,
                 releaseNotes,
+                releaseSummary: summarizeReleaseNotes(fullNotes ?? releaseNotes),
                 error: undefined
               }
             });
@@ -377,6 +382,7 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
           // Success with GitHub API
           latestVersion = versionTags[0];
           updateAvailable = compareVersions(latestVersion, currentVersion) > 0;
+          const changelogNotes = getReleaseNotesFromChangelog(latestVersion);
           return res.json({
             success: true,
             result: {
@@ -384,7 +390,8 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
               currentVersion,
               latestVersion,
               updateAvailable,
-              releaseNotes: getReleaseNotesFromChangelog(latestVersion),
+              releaseNotes: changelogNotes,
+              releaseSummary: summarizeReleaseNotes(changelogNotes),
               error: undefined
             }
           });

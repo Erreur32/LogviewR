@@ -14,6 +14,7 @@ export interface UpdateInfo {
   updateAvailable: boolean;
   dockerReady?: boolean;   // Docker image available on GHCR for that version
   releaseNotes?: string;   // Short release notes from GitHub Releases
+  releaseSummary?: { headline: string; more: number };  // One-line banner summary
   error?: string;
 }
 

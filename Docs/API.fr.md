@@ -58,7 +58,7 @@ Source : `server/routes/api-docs.ts`. Cette page couvre les autres routes.
 
 ### Nombre de routes
 
-Environ 259 routes HTTP plus 2 chemins WebSocket, dont 107 appartiennent au plugin Fail2ban, obsolète.
+Environ 262 routes HTTP plus 2 chemins WebSocket, dont 107 appartiennent au plugin Fail2ban, obsolète.
 
 ## Résumé
 
@@ -86,6 +86,7 @@ Environ 259 routes HTTP plus 2 chemins WebSocket, dont 107 appartiennent au plug
 | `/api/security` | 6 | admin | aucune | `server/routes/security.ts` |
 | `/api/ip` | 1 | auth | 30/min | `server/routes/ipLookup.ts` |
 | `/api/favicon` | 1 | auth | 120/min | `server/routes/favicon.ts` |
+| `/api/favorites` | 3 | auth | 60/min | `server/routes/favorites.ts` |
 | `/ws/logs`, `/ws/log-viewer` | 2 | JWT dans l'URL | aucune | `server/services/*WebSocket.ts` |
 
 Les limites de débit s'appliquent par IP cliente, sur une fenêtre d'une minute. Sauf mention contraire, elles utilisent `express-rate-limit`.
@@ -363,7 +364,7 @@ Limite de débit : aucune.
 
 | Méthode | Chemin | Accès | Rôle |
 |---|---|---|---|
-| GET | `/check` | auth | Chercher une nouvelle version |
+| GET | `/check` | auth | Chercher une nouvelle version (`releaseSummary` : résumé `{ headline, more }` sur une ligne pour le bandeau, v0.18.0) |
 | GET | `/config` | auth | Réglages de la vérification des mises à jour |
 | POST | `/config` | admin | Enregistrer ces réglages |
 
@@ -406,6 +407,16 @@ Limite de débit : 120/min (appliquée avant l'authentification). Détails : [FA
 | Méthode | Chemin | Accès | Rôle |
 |---|---|---|---|
 | GET | `/:domain` | auth | Favicon du site en data URI, récupérée par le serveur, mise en cache |
+
+## Fichiers de logs favoris : `/api/favorites`
+
+Par utilisateur (v0.18.0). Limite de débit : 60/min. Un favori ne garde qu'une référence : ouvrir le fichier passe toujours par `/api/log-viewer` et son contrôle de chemin. Limite : 50 par utilisateur.
+
+| Méthode | Chemin | Auth | Rôle |
+|---|---|---|---|
+| GET | `/` | auth | Les favoris de l'appelant `{ favorites: [{ id, pluginId, filePath, logType, createdAt }] }` |
+| POST | `/` | auth | Ajouter `{ pluginId, filePath, logType }` (sans effet s'il existe déjà) |
+| DELETE | `/?pluginId=...&filePath=...` | auth | Retirer un favori |
 
 ## WebSocket
 

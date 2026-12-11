@@ -48,6 +48,7 @@
 - 🚀 **Temps réel** via WebSocket
 - 🔍 **Filtres** : niveau, date, IP, méthode HTTP…
 - 📊 **Statistiques** et tableaux de bord par plugin
+- ⭐ **Favoris** : une étoile sur un fichier de log, ouverture en un clic depuis le tableau de bord
 - 🔐 **Auth JWT**, gestion des rôles
 - 🐳 **Docker-ready**
 

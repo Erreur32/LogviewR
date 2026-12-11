@@ -241,6 +241,8 @@
     "noPluginEnabledHint": "Enable a plugin in settings to get started",
     "logHistoryTitle": "Log viewer history",
     "logHistorySubtitle": "Previously requested files",
+    "quickAccessTitle": "Quick access",
+    "quickAccessSubtitle": "Favorite and recent files",
     "logHistoryModalTitle": "Log viewer history",
     "logHistoryModalSubtitle": "Previously requested or opened files",
     "noFilesInHistory": "No files in history",
@@ -1681,7 +1683,10 @@
   },
   "header": {
     "backToDashboard": "Back to dashboard",
-    "newVersionAvailable": "New version available",
+    "updateAvailable": "Update available",
+    "updateMore_one": "(+{{count}} other change)",
+    "updateMore_other": "(+{{count}} other changes)",
+    "updateNotes": "Notes",
     "chooseLogFile": "Choose a log file to display",
     "logFiles": "Log files",
     "filesShort": "Files",
@@ -3818,5 +3823,14 @@
       "cardButton": "Migrate",
       "cardTooltip": "Replace this plugin with the BanviewR plugin (read-only, several machines)"
     }
+  },
+  "favorites": {
+    "add": "Add to favorites",
+    "remove": "Remove from favorites",
+    "tab": "Favorites",
+    "recentTab": "Recent",
+    "empty": "No favorites",
+    "emptyHint": "Click the star next to a log file name to add it",
+    "viewCount": "Times displayed"
   }
 }

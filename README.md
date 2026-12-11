@@ -7,7 +7,7 @@
 
 <img src="LogviewR_banner.svg" alt="LogviewR" width="512" height="256" />
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.17.15-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.18.0-111827?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-DEVELOPMENT-374151?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
@@ -48,6 +48,7 @@
 - 🚀 **Real-time** via WebSocket
 - 🔍 **Filters**: level, date, IP, HTTP method…
 - 📊 **Statistics** and dashboards per plugin
+- ⭐ **Favorites**: star a log file, open it in one click from the dashboard
 - 🔐 **JWT auth**, role management
 - 🐳 **Docker-ready**
 

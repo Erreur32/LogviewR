@@ -58,7 +58,7 @@ Source: `server/routes/api-docs.ts`. This page covers the other routes.
 
 ### Route count
 
-About 259 HTTP routes plus 2 WebSocket paths. 107 of them belong to the deprecated Fail2ban plugin.
+About 262 HTTP routes plus 2 WebSocket paths. 107 of them belong to the deprecated Fail2ban plugin.
 
 ## Summary
 
@@ -86,6 +86,7 @@ About 259 HTTP routes plus 2 WebSocket paths. 107 of them belong to the deprecat
 | `/api/security` | 6 | admin | none | `server/routes/security.ts` |
 | `/api/ip` | 1 | auth | 30/min | `server/routes/ipLookup.ts` |
 | `/api/favicon` | 1 | auth | 120/min | `server/routes/favicon.ts` |
+| `/api/favorites` | 3 | auth | 60/min | `server/routes/favorites.ts` |
 | `/ws/logs`, `/ws/log-viewer` | 2 | JWT in query | none | `server/services/*WebSocket.ts` |
 
 Rate limits are per client IP, over a 1 minute window. Unless stated otherwise they use `express-rate-limit`.
@@ -363,7 +364,7 @@ Rate limit: none.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| GET | `/check` | auth | Check for a new release |
+| GET | `/check` | auth | Check for a new release (`releaseSummary`: one-line `{ headline, more }` for the banner, v0.18.0) |
 | GET | `/config` | auth | Update check settings |
 | POST | `/config` | admin | Save update check settings |
 
@@ -406,6 +407,16 @@ Rate limit: 120/min (applied before auth). Details: [FAVICONS.md](FAVICONS.md).
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/:domain` | auth | Site favicon as a data URI, fetched by the server, cached |
+
+## Favorite log files: `/api/favorites`
+
+Per user (v0.18.0). Rate limit: 60/min. A favorite only stores a reference: opening the file still goes through `/api/log-viewer` and its path guard. Limit: 50 per user.
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/` | auth | The caller's favorites `{ favorites: [{ id, pluginId, filePath, logType, createdAt }] }` |
+| POST | `/` | auth | Add `{ pluginId, filePath, logType }` (no-op if already there) |
+| DELETE | `/?pluginId=...&filePath=...` | auth | Remove one |
 
 ## WebSocket
 

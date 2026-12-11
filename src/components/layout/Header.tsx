@@ -211,8 +211,9 @@ interface HeaderProps {
   // Update banner (rendered below the header bar)
   updateBanner?: {
     show: boolean;
+    currentVersion?: string;
     latestVersion?: string;
-    releaseNotes?: string;
+    releaseSummary?: { headline: string; more: number };
     onDismiss: () => void;
   };
 }
@@ -906,17 +907,31 @@ export const Header: React.FC<HeaderProps> = ({
       }}>
         <Download size={14} style={{ color: '#f59e0b', flexShrink: 0 }} />
         <span style={{ color: '#fbbf24', fontWeight: 600, flexShrink: 0 }}>
-          {t('header.newVersionAvailable')} : v{updateBanner.latestVersion}
+          {t('header.updateAvailable')}
         </span>
-        {updateBanner.releaseNotes && (
+        <span style={{ fontFamily: 'monospace', color: '#e6edf3', flexShrink: 0 }}>
+          {updateBanner.currentVersion && <span style={{ color: '#8b949e' }}>v{updateBanner.currentVersion} → </span>}
+          v{updateBanner.latestVersion}
+        </span>
+        {updateBanner.releaseSummary && (
           <span style={{
-            color: '#9ca3af', fontSize: '.78rem',
-            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-            minWidth: 0,
+            color: '#c9d1d9', fontSize: '.78rem',
+            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0,
           }}>
-            — {updateBanner.releaseNotes.split('\n').find(l => l.trim()) ?? ''}
+            {updateBanner.releaseSummary.headline}
+            {updateBanner.releaseSummary.more > 0 && (
+              <span style={{ color: '#8b949e' }}> {t('header.updateMore', { count: updateBanner.releaseSummary.more })}</span>
+            )}
           </span>
         )}
+        <a
+          href={`https://github.com/Erreur32/LogviewR/releases/tag/v${updateBanner.latestVersion}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ color: '#58a6ff', fontSize: '.78rem', flexShrink: 0, textDecoration: 'none' }}
+        >
+          {t('header.updateNotes')} ↗
+        </a>
         <button
           onClick={updateBanner.onDismiss}
           title={t('common.hide')}

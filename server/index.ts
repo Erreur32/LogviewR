@@ -196,6 +196,7 @@ import notificationsRoutes from './routes/notifications.js';
 import ipLookupRoutes from './routes/ipLookup.js';
 import faviconRoutes from './routes/favicon.js';
 import banviewrRoutes from './routes/banviewr.js';
+import favoritesRoutes from './routes/favorites.js';
 // Initialize database purge service (loads configs from database)
 import { initializePurgeService } from './services/databasePurgeService.js';
 import { mqttService } from './services/MqttService.js';
@@ -250,6 +251,7 @@ app.use('/api/log-viewer', logViewerRoutes);
 app.use('/api/ip', ipLookupRoutes);
 app.use('/api/favicon', faviconRoutes);
 app.use('/api/banviewr', banviewrRoutes);
+app.use('/api/favorites', favoritesRoutes);
 
 // Health check
 app.get('/api/health', (_req, res) => {
@@ -616,7 +618,7 @@ server.listen(port, host, () => {
   };
 
   // Read app version from package.json
-  let appVersion = '0.17.15'; // Default fallback
+  let appVersion = '0.18.0'; // Default fallback
   try {
     const packageJsonPath = path.join(__dirname, '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));
