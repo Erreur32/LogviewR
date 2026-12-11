@@ -67,13 +67,16 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
     // Sync searchValue when filters.search is cleared from outside (e.g. "Effacer la recherche" in empty state)
     // Only clear - never overwrite user typing with a non-empty value
     useEffect(() => {
-        if (!filters.search && searchValue) {
+        if (!hideSearch && !filters.search && searchValue) {
             setSearchValue('');
         }
-    }, [filters.search]);
+    }, [filters.search, hideSearch]);
 
     // Debounce search
     useEffect(() => {
+        // With hideSearch, another input owns filters.search: this instance's
+        // searchValue stays '' and would clear the active search (issue #47).
+        if (hideSearch) return;
         const timer = setTimeout(() => {
             // Normalize both sides ('' and undefined are equivalent "no search") to
             // avoid firing onFiltersChange (and the parent's page reset) spuriously.
@@ -83,7 +86,7 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
         }, 300);
 
         return () => clearTimeout(timer);
-    }, [searchValue, filters.search, onFiltersChange]);
+    }, [searchValue, filters.search, onFiltersChange, hideSearch]);
 
     // Count active filters
     const activeFiltersCount = useMemo(() => {
