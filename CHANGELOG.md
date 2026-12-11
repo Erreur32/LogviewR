@@ -5,6 +5,16 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.14] - 2026-12-11
+
+### For users
+
+- **Log search no longer clears itself** ([#47](https://github.com/Erreur32/LogviewR/issues/47)): typing in the search field of a log (host system, Apache, NPM, Nginx) showed the matching lines for about a second, then the field emptied and the full list came back. The search now stays active until you clear or change it, with or without live mode and auto-refresh.
+
+### Technical
+
+- `LogFilters.tsx`: the filter panel is rendered with `hideSearch` next to the pagination-bar search input. Its own `searchValue` stayed `''`, so its 300 ms debounce saw a mismatch with `filters.search` and sent `search: undefined`. The debounce and the outside-clear sync are now skipped when `hideSearch` is set.
+
 ## [0.17.13] - 2026-12-10
 
 ### Technical
