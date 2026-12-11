@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Favorite log files:** click the star next to the file name of an open log, or next to a recent file on the dashboard, to add it to your favorites; click it again to remove it. Favorites are saved per account on the server, so they follow you on every browser.
 - **Dashboard "Quick access" card** (was "Log viewer history"): two tabs, Favorites (opened by default when you have some) and Recent (the history, unchanged). One click opens the file.
+- **BanviewR footer button:** shows BanviewR's real icon, like the header and the plugin list.
 - **Clearer update banner:** it shows "Update available", the version change (`v0.17.15 → v0.18.0`), the main change in one line with the number of other changes, and a link to the release notes. It used to show the first raw line of the notes (`### For users`).
 
 ### Technical

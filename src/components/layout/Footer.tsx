@@ -10,7 +10,6 @@ import {
   ScrollText,
   Package,
   Zap,
-  ShieldCheck,
 } from 'lucide-react';
 import { usePluginStore } from '../../stores/pluginStore';
 import { useBanviewrStore } from '../../stores/banviewrStore';
@@ -398,7 +397,11 @@ export const Footer: React.FC<FooterProps> = ({
                 }`}
                 title={t('footer.banviewrTitle')}
               >
-                <ShieldCheck size={18} className="flex-shrink-0 text-red-400" />
+                <img
+                  src={getPluginIcon('banviewr')}
+                  alt="BanviewR"
+                  className="w-5 h-5 object-contain flex-shrink-0"
+                />
                 <span className="hidden sm:inline text-sm font-medium whitespace-nowrap">BanviewR</span>
               </button>
             )}
