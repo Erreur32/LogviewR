@@ -5,6 +5,12 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.15] - 2026-12-11
+
+### For users
+
+- **BanviewR icon:** the header, the plugin list and the dashboard cards now show BanviewR's real favicon (the 3x3 grid with one red "banned" square) instead of the red shield.
+
 ## [0.17.14] - 2026-12-11
 
 ### For users
