@@ -5,6 +5,20 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.1] - 2026-12-14
+
+### For users
+
+- **NPM on MySQL/MariaDB:** when Nginx Proxy Manager keeps its data in MySQL or MariaDB, there is no `database.sqlite`, so `proxy-host-12` logs showed a number instead of their domain and the dashboard search did not find NPM hosts. LogviewR now reads the domains from the `nginx/proxy_host/*.conf` files NPM writes whatever its database is. No database access, no credentials, nothing to change in the docker compose.
+- **NPM settings:** the "Detect database.sqlite" button becomes "Detect the domain source": it shows `database.sqlite`, or `nginx/proxy_host` for NPM on MySQL/MariaDB. "Discover" also accepts an NPM folder without `database.sqlite`.
+
+### Technical
+
+- New `server/plugins/npm/npmProxyHostConf.ts`: parses `<id>.conf` (`server_name`, `set $forward_scheme/$server/$port`, `ssl_certificate`, `force-ssl.conf`); a disabled host (header comment only) keeps its domains and is reported disabled; `<id>.conf.err` is used only without `<id>.conf`; files over 1 MB skipped.
+- `server/routes/plugins.ts`: one `loadNpmProxyHosts()` (SQLite first, then the configs) feeds `readNpmProxyHosts()` (dashboard domain search) and `/npm/domain-map` (`source: 'sqlite' | 'conf' | 'none'`). `/npm/detect-db` returns `source`; `/npm/detect-layout` returns `confFound` / `confPath` and is found with logs plus either source.
+- Legacy Fail2ban plugin: the NPM id to domain map uses the same fallback.
+- Tests: `npmProxyHostConf.test.ts`. Docs: README (EN/FR), `LOG_VIEWER`, `API` (EN/FR).
+
 ## [0.18.0] - 2026-12-11
 
 ### For users

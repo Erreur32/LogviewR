@@ -1,8 +1,8 @@
 /**
  * Module-level TTL cache for /log-analytics API responses.
  *
- * LogAnalyticsPage uses hash-based navigation (not React Router), so the
- * component fully unmounts when the user leaves the page. A useState/useRef
+ * App.tsx renders one page at a time from the URL (React Router paths), so
+ * LogAnalyticsPage fully unmounts when the user leaves the page. A useState/useRef
  * cache would be lost on remount; a module-level object survives it.
  */
 

@@ -112,8 +112,8 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
     // Collapsible state for detected files with regex section (closed by default for npm, apache, nginx)
     const [isDetectedFilesExpanded, setIsDetectedFilesExpanded] = useState(false);
 
-    // NPM SQLite auto-detect (legacy, kept for backward compat if basePath is set)
-    const [npmDbDetect, setNpmDbDetect] = useState<{ found: boolean; path?: string } | null>(null);
+    // NPM domain source auto-detect: database.sqlite, or nginx/proxy_host/*.conf (NPM on MySQL/MariaDB)
+    const [npmDbDetect, setNpmDbDetect] = useState<{ found: boolean; source?: 'sqlite' | 'conf' | 'none'; path?: string } | null>(null);
     const [npmDbDetecting, setNpmDbDetecting] = useState(false);
 
     // NPM full-layout auto-discover (from NPM root path)
@@ -123,8 +123,10 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         dataPath?: string;
         logsPath?: string;
         dbPath?: string;
+        confPath?: string;
         logsFound?: boolean;
         dbFound?: boolean;
+        confFound?: boolean;
         message?: string;
     } | null>(null);
     const [npmLayoutDetecting, setNpmLayoutDetecting] = useState(false);
@@ -576,7 +578,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         autoSaveTimeoutRef.current = setTimeout(() => { void saveNowRef.current?.(); }, delay);
     };
 
-    // NPM SQLite detection
+    // NPM domain source detection (database.sqlite first, then nginx/proxy_host)
     const detectNpmDb = async (basePath?: string) => {
         const bp = (basePath ?? String(formData.basePath ?? '')).trim();
         if (!bp) return;
@@ -596,7 +598,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
     };
 
     // NPM full-layout discovery from NPM root path
-    // - Detects logs/ dir and database.sqlite
+    // - Detects logs/ dir and a domain source (database.sqlite or nginx/proxy_host/)
     // - Auto-fills basePath (logs dir)
     // - Auto-updates fail2ban's npmDataPath (if fail2ban plugin is enabled)
     // - Notifies the user to save
@@ -1021,6 +1023,14 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                                     <span>DB :</span>
                                                     <code>{npmLayoutDetect.dbPath ?? '—'}</code>
                                                 </div>
+                                                {!npmLayoutDetect.dbFound && (
+                                                    <div className={`flex items-center gap-1.5 ${npmLayoutDetect.confFound ? 'text-emerald-400' : 'text-gray-500'}`}>
+                                                        {npmLayoutDetect.confFound ? <CheckCircle size={10} /> : <XCircle size={10} />}
+                                                        <span>proxy_host :</span>
+                                                        <code>{npmLayoutDetect.confPath ?? '—'}</code>
+                                                        {npmLayoutDetect.confFound && <span className="font-sans text-gray-400">({t('pluginConfig.npmConfSourceHint')})</span>}
+                                                    </div>
+                                                )}
                                                 {!npmLayoutDetect.found && npmLayoutDetect.message && (
                                                     <div className="flex items-center gap-1.5 text-amber-400 mt-1">
                                                         <AlertCircle size={10} />
@@ -1049,7 +1059,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                     <p className="text-xs text-gray-500 mt-1">
                                         {t('pluginConfig.basePathHelp')}
                                     </p>
-                                    {/* NPM: SQLite auto-detect */}
+                                    {/* NPM: domain source auto-detect (database.sqlite or nginx/proxy_host) */}
                                     {pluginId === 'npm' && (
                                         <div className="mt-2 flex items-center gap-2 flex-wrap">
                                             <button type="button"
@@ -1059,16 +1069,16 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                                 {npmDbDetecting
                                                     ? <RefreshCw size={10} className="animate-spin" />
                                                     : <Database size={10} />}
-                                                Détecter database.sqlite
+                                                {t('pluginConfig.npmDetectSource')}
                                             </button>
                                             {npmDbDetect?.found && (
                                                 <span className="flex items-center gap-1 text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded px-2 py-0.5">
-                                                    <CheckCircle size={10} /> Trouvée : <code className="font-mono text-emerald-300">{npmDbDetect.path}</code>
+                                                    <CheckCircle size={10} /> {npmDbDetect.source === 'conf' ? t('pluginConfig.npmSourceConf') : t('pluginConfig.npmSourceSqlite')} : <code className="font-mono text-emerald-300">{npmDbDetect.path}</code>
                                                 </span>
                                             )}
                                             {npmDbDetect && !npmDbDetect.found && (
                                                 <span className="flex items-center gap-1 text-xs text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-0.5">
-                                                    <XCircle size={10} /> database.sqlite non trouvée
+                                                    <XCircle size={10} /> {t('pluginConfig.npmSourceNone')}
                                                 </span>
                                             )}
                                         </div>
