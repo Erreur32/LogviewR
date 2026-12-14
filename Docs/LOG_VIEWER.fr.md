@@ -51,7 +51,7 @@ Le champ de recherche du sélecteur de fichiers cherche dans le chemin du fichie
 - **NPM :** les fichiers `proxy-host-<id>_*.log` répondent à tous les domaines de ce proxy host (pas seulement le premier, affiché dans le badge) : taper `rss` trouve l'hôte qui sert `rss.exemple.fr` même si c'est un nom secondaire.
 - **Apache :** le vhost du nom de fichier (`access.rss.exemple.fr.log`, `bzb.lan_access.log`) répond comme avant ; si un proxy host NPM sert aussi ce vhost, ses autres domaines s'affichent dans un badge cyan à côté du fichier et répondent aussi.
 
-Les deux lisent la liste des proxy hosts dans la base de NPM (`GET /api/plugins/npm/domain-map`) ; sans plugin NPM configuré, seul le chemin du fichier est cherché.
+Les deux lisent la liste des proxy hosts dans la base de NPM (`GET /api/plugins/npm/domain-map`), ou dans les fichiers `nginx/proxy_host/*.conf` générés par NPM quand il tourne sur MySQL/MariaDB (pas de `database.sqlite`) ; sans plugin NPM configuré, seul le chemin du fichier est cherché.
 
 ### Filtres
 

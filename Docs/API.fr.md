@@ -126,7 +126,7 @@ Limite de débit : 30/min sur les trois routes `npm/*` seulement.
 | GET | `/:id/stats` | auth | Statistiques d'un plugin |
 | POST | `/:id/config` | admin | Enregistrer la configuration d'un plugin (activation, réglages) |
 | POST | `/:id/test` | admin | Tester la connexion d'un plugin |
-| POST | `/npm/detect-db` | admin | Trouver la base de Nginx Proxy Manager |
+| POST | `/npm/detect-db` | admin | Trouver la source des domaines NPM : `database.sqlite`, sinon `nginx/proxy_host/` (`source` : `sqlite`, `conf`, `none`) |
 | POST | `/npm/detect-layout` | admin | Détecter la disposition des logs NPM |
 | GET | `/npm/domain-map` | auth | Correspondance hôtes proxy NPM vers domaines |
 

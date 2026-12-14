@@ -126,7 +126,7 @@ Rate limit: 30/min on the three `npm/*` routes only.
 | GET | `/:id/stats` | auth | Stats of one plugin |
 | POST | `/:id/config` | admin | Save a plugin config (enable/disable, settings) |
 | POST | `/:id/test` | admin | Test a plugin connection |
-| POST | `/npm/detect-db` | admin | Find the Nginx Proxy Manager database |
+| POST | `/npm/detect-db` | admin | Find where NPM domains come from: `database.sqlite`, else `nginx/proxy_host/` (`source`: `sqlite`, `conf`, `none`) |
 | POST | `/npm/detect-layout` | admin | Detect the NPM log layout |
 | GET | `/npm/domain-map` | auth | NPM proxy host to domain map |
 

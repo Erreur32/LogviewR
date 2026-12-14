@@ -90,6 +90,7 @@
 - 5 formats supportés avec détection automatique
 - Champs : cache, upstream status, gzip ratio, sous-domaines
 - Support `.gz`
+- Domaine de chaque proxy host lu dans la `database.sqlite` de NPM, ou dans ses `nginx/proxy_host/*.conf` générés quand NPM tourne sur MySQL/MariaDB (rien à changer dans le compose)
 
 </details>
 

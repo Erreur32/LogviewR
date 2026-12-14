@@ -18,6 +18,7 @@ import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middlew
 import { autoLog } from '../middleware/loggingMiddleware.js';
 import { logger } from '../utils/logger.js';
 import type { PluginConfig } from '../plugins/base/PluginInterface.js';
+import { normalizeDomains, readProxyHostConfDir, type NpmProxyHost } from '../plugins/npm/npmProxyHostConf.js';
 
 const router = Router();
 
@@ -33,6 +34,10 @@ const npmRouteRateLimit = expressRateLimit({
 });
 
 // ─── NPM path helpers (shared by /npm/detect-db, /npm/detect-layout, /npm/domain-map) ───
+
+const NPM_DB_FILE = 'database.sqlite';
+/** Generated nginx configs, present whatever NPM's database is (SQLite, MySQL, MariaDB) */
+const NPM_PROXY_HOST_DIR = path.join('nginx', 'proxy_host');
 
 const HOST_ROOT_PATH = process.env.HOST_ROOT_PATH || '/host';
 
@@ -449,37 +454,43 @@ router.post('/:id/test', requireAuth, requireAdmin, asyncHandler(async (req: Aut
     });
 }), autoLog('plugin.test', 'plugin', (req) => req.params.id));
 
-// POST /api/plugins/npm/detect-db — auto-detect database.sqlite from NPM basePath
+// POST /api/plugins/npm/detect-db: find where the NPM domains come from, starting from the NPM basePath.
+// database.sqlite first; else nginx/proxy_host/*.conf (NPM on MySQL/MariaDB has no database.sqlite).
+// Returns: { found, source: 'sqlite' | 'conf' | 'none', path?, resolvedPath? }
 router.post('/npm/detect-db', npmRouteRateLimit, requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
     const { basePath } = req.body as { basePath?: string };
     if (!basePath) throw createError('basePath manquant', 400, 'MISSING_PARAM');
 
     const normalizedBase = stripTrailingSlashes(sanitizeInputPath(basePath));
-    const candidates: string[] = [
-        path.join(normalizedBase, '..', 'database.sqlite'),       // /data/logs → /data/database.sqlite
-        path.join(normalizedBase, '..', '..', 'database.sqlite'), // /data/logs/proxy → /data/database.sqlite
-        path.join(normalizedBase, 'database.sqlite'),             // /data (no trailing /logs) → /data/database.sqlite
+    const sources: { source: 'sqlite' | 'conf'; rel: string }[] = [
+        { source: 'sqlite', rel: NPM_DB_FILE },
+        { source: 'conf', rel: NPM_PROXY_HOST_DIR },
     ];
-
-    for (const candidate of candidates) {
-        if (pathExistsResolved(candidate)) {
-            return res.json({ success: true, result: { found: true, path: candidate, resolvedPath: resolveHostPath(candidate) } });
+    const candidates: string[] = [];
+    for (const { source, rel } of sources) {
+        for (const candidate of npmDataCandidates(normalizedBase, rel)) {
+            candidates.push(candidate);
+            if (pathExistsResolved(candidate)) {
+                return res.json({ success: true, result: { found: true, source, path: candidate, resolvedPath: resolveHostPath(candidate) } });
+            }
         }
     }
 
     // Include resolved paths in the error payload for debugging
     res.json({ success: true, result: {
         found: false,
+        source: 'none',
         candidates,
         resolved: candidates.map(resolveHostPath),
         isDocker: detectDocker(),
-        message: 'database.sqlite non trouvée dans les chemins candidats',
+        message: 'Ni database.sqlite ni nginx/proxy_host trouvés dans les chemins candidats',
     } });
 }));
 
 // POST /api/plugins/npm/detect-layout — detect full NPM layout from any anchor path
 // Accepts NPM root (e.g. /home/docker/nginx_proxy), data dir, or logs dir.
-// Returns: { found, dataPath, logsPath, dbPath, anchor }
+// Returns: { found, dataPath, logsPath, dbPath, confPath, dbFound, confFound, ... }
+// Found = logs/ plus a domain source: database.sqlite, or nginx/proxy_host/ (NPM on MySQL/MariaDB).
 router.post('/npm/detect-layout', npmRouteRateLimit, requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
     const { path: inputPath } = req.body as { path?: string };
     if (!inputPath) throw createError('path manquant', 400, 'MISSING_PARAM');
@@ -499,17 +510,19 @@ router.post('/npm/detect-layout', npmRouteRateLimit, requireAuth, requireAdmin, 
 
     for (const dataPath of dataCandidates) {
         const logsPath = path.join(dataPath, 'logs');
-        const dbPath = path.join(dataPath, 'database.sqlite');
+        const dbPath = path.join(dataPath, NPM_DB_FILE);
+        const confPath = path.join(dataPath, NPM_PROXY_HOST_DIR);
         const dbFound = pathExistsResolved(dbPath);
+        const confFound = pathExistsResolved(confPath);
         const logsFound = pathExistsResolved(logsPath);
-        if (dbFound && logsFound) {
+        if (logsFound && (dbFound || confFound)) {
             return res.json({ success: true, result: {
                 found: true,
-                dataPath, logsPath, dbPath,
+                dataPath, logsPath, dbPath, confPath,
                 resolvedDataPath: resolveHostPath(dataPath),
                 resolvedLogsPath: resolveHostPath(logsPath),
                 resolvedDbPath: resolveHostPath(dbPath),
-                dbFound, logsFound,
+                dbFound, confFound, logsFound,
                 isDocker: detectDocker(),
             } });
         }
@@ -519,37 +532,45 @@ router.post('/npm/detect-layout', npmRouteRateLimit, requireAuth, requireAdmin, 
     const partial = dataCandidates.map(dp => ({
         dataPath: dp,
         logsPath: path.join(dp, 'logs'),
-        dbPath: path.join(dp, 'database.sqlite'),
+        dbPath: path.join(dp, NPM_DB_FILE),
+        confPath: path.join(dp, NPM_PROXY_HOST_DIR),
         logsFound: pathExistsResolved(path.join(dp, 'logs')),
-        dbFound: pathExistsResolved(path.join(dp, 'database.sqlite')),
+        dbFound: pathExistsResolved(path.join(dp, NPM_DB_FILE)),
+        confFound: pathExistsResolved(path.join(dp, NPM_PROXY_HOST_DIR)),
     }));
-    const best = partial.find(p => p.logsFound || p.dbFound) ?? partial[0];
+    const best = partial.find(p => p.logsFound || p.dbFound || p.confFound) ?? partial[0];
 
     res.json({ success: true, result: {
         found: false,
         dataPath: best.dataPath,
         logsPath: best.logsPath,
         dbPath: best.dbPath,
+        confPath: best.confPath,
         logsFound: best.logsFound,
         dbFound: best.dbFound,
+        confFound: best.confFound,
         candidates: partial,
         isDocker: detectDocker(),
-        message: best.logsFound || best.dbFound
+        message: best.logsFound || best.dbFound || best.confFound
             ? 'Layout NPM partiel — vérifiez le chemin'
             : 'Aucun layout NPM détecté à cet emplacement',
     } });
 }));
 
-/** Locate the NPM database.sqlite starting from the configured basePath. Returns null if none of the candidates is contained + readable. */
-function locateNpmDatabase(basePath: string): string | null {
+/** Candidate paths under an NPM logs basePath: /data/logs → /data/<rel>, /data → /data/<rel>, /data/logs/proxy → /data/<rel>. */
+function npmDataCandidates(normalizedBase: string, rel: string): string[] {
+    return [
+        path.join(normalizedBase, '..', rel),
+        path.join(normalizedBase, rel),
+        path.join(normalizedBase, '..', '..', rel),
+    ];
+}
+
+/** First readable candidate (contained host path) of an NPM data entry, or null. */
+function locateNpmDataEntry(basePath: string, rel: string): string | null {
     let normalizedBase: string;
     try { normalizedBase = stripTrailingSlashes(sanitizeInputPath(basePath)); } catch { return null; }
-    const candidates = [
-        path.join(normalizedBase, '..', 'database.sqlite'),
-        path.join(normalizedBase, 'database.sqlite'),
-        path.join(normalizedBase, '..', '..', 'database.sqlite'),
-    ];
-    for (const c of candidates) {
+    for (const c of npmDataCandidates(normalizedBase, rel)) {
         const target = containedHostPath(c);
         if (target === null) continue;
         try { fs.accessSync(target, fs.constants.R_OK); return target; } catch { /* try next */ }
@@ -557,54 +578,8 @@ function locateNpmDatabase(basePath: string): string | null {
     return null;
 }
 
-/**
- * Read proxy_host rows from the NPM DB: { id → primary domain } for the badge, and
- * { id → every domain of the host } so a search also finds a host by its other names.
- */
-function readDomainMap(dbPath: string): { map: Record<string, string>; names: Record<string, string[]> } {
-    const db = new Database(dbPath, { readonly: true, fileMustExist: true });
-    try {
-        const rows = db.prepare('SELECT id, domain_names FROM proxy_host WHERE is_deleted=0').all() as { id: number; domain_names: string }[];
-        const map: Record<string, string> = {};
-        const names: Record<string, string[]> = {};
-        for (const row of rows) {
-            try {
-                const list = (JSON.parse(row.domain_names) as unknown[])
-                    .filter((n): n is string => typeof n === 'string' && n.length > 0)
-                    .map(n => n.replace(/^www\./, '').toLowerCase());
-                if (!list.length) continue;
-                map[String(row.id)] = list[0];
-                names[String(row.id)] = [...new Set(list)];
-            } catch { /* bad JSON — skip row */ }
-        }
-        return { map, names };
-    } finally {
-        db.close();
-    }
-}
-
-export interface NpmProxyHost {
-    id: number;
-    /** Every domain of the host, lowercased, www. stripped; the first one is the primary */
-    domains: string[];
-    forwardScheme: string;
-    forwardHost: string;
-    forwardPort: number;
-    enabled: boolean;
-    sslForced: boolean;
-    hasCertificate: boolean;
-}
-
-/**
- * Proxy hosts from NPM's own database (read-only), found from the NPM plugin's base path.
- * Null when the NPM plugin has no base path or its database cannot be read.
- */
-export function readNpmProxyHosts(): NpmProxyHost[] | null {
-    const cfg = PluginConfigRepository.findByPluginId('npm');
-    const basePath = (cfg?.settings as { basePath?: string } | undefined)?.basePath ?? '';
-    if (!basePath) return null;
-    const dbPath = locateNpmDatabase(basePath);
-    if (!dbPath) return null;
+/** Proxy hosts from NPM's database.sqlite (read-only), deleted hosts left out. */
+function readNpmDatabaseHosts(dbPath: string): NpmProxyHost[] {
     const db = new Database(dbPath, { readonly: true, fileMustExist: true });
     try {
         const rows = db.prepare(
@@ -613,9 +588,7 @@ export function readNpmProxyHosts(): NpmProxyHost[] | null {
         const hosts: NpmProxyHost[] = [];
         for (const row of rows) {
             try {
-                const domains = [...new Set((JSON.parse(row.domain_names) as unknown[])
-                    .filter((n): n is string => typeof n === 'string' && n.length > 0)
-                    .map(n => n.replace(/^www\./, '').toLowerCase()))];
+                const domains = normalizeDomains(JSON.parse(row.domain_names) as unknown[]);
                 if (!domains.length) continue;
                 hosts.push({
                     id: row.id,
@@ -635,26 +608,60 @@ export function readNpmProxyHosts(): NpmProxyHost[] | null {
     }
 }
 
+type NpmHostSource = { hosts: NpmProxyHost[]; source: 'sqlite' | 'conf' };
+
+/**
+ * NPM proxy hosts found from the NPM plugin's basePath: database.sqlite first, then the
+ * generated nginx/proxy_host/*.conf files (NPM on MySQL/MariaDB has no database.sqlite).
+ * Null when neither is readable.
+ */
+function loadNpmProxyHosts(basePath: string): NpmHostSource | null {
+    const dbPath = locateNpmDataEntry(basePath, NPM_DB_FILE);
+    if (dbPath) return { hosts: readNpmDatabaseHosts(dbPath), source: 'sqlite' };
+    const confDir = locateNpmDataEntry(basePath, NPM_PROXY_HOST_DIR);
+    if (confDir) return { hosts: readProxyHostConfDir(confDir), source: 'conf' };
+    return null;
+}
+
+function npmBasePath(): string {
+    const cfg = PluginConfigRepository.findByPluginId('npm');
+    return (cfg?.settings as { basePath?: string } | undefined)?.basePath ?? '';
+}
+
+/**
+ * Proxy hosts of the NPM plugin (read-only), from database.sqlite or the generated configs.
+ * Null when the NPM plugin has no base path or neither source can be read.
+ */
+export function readNpmProxyHosts(): NpmProxyHost[] | null {
+    const basePath = npmBasePath();
+    if (!basePath) return null;
+    return loadNpmProxyHosts(basePath)?.hosts ?? null;
+}
+
 // GET /api/plugins/npm/domain-map — proxy_host id → primary domain for NPM log viewer
-// Uses NPM plugin's basePath to locate database.sqlite (basePath = /data/logs → /data/database.sqlite).
-// Returns: { map: { "1": "example.com", ... }, names: { "1": ["example.com", "alias.example.org"] }, source: 'sqlite' | 'none' }
+// Uses NPM plugin's basePath to locate database.sqlite (basePath = /data/logs → /data/database.sqlite),
+// or else the generated nginx/proxy_host/*.conf files (NPM on MySQL/MariaDB).
+// Returns: { map: { "1": "example.com", ... }, names: { "1": ["example.com", "alias.example.org"] }, source: 'sqlite' | 'conf' | 'none' }
 router.get('/npm/domain-map', npmRouteRateLimit, requireAuth, asyncHandler(async (_req: AuthenticatedRequest, res) => {
-    const npmPlugin = pluginManager.getPlugin('npm');
-    const cfg = npmPlugin ? PluginConfigRepository.findByPluginId('npm') : null;
-    const basePath = (cfg?.settings as { basePath?: string } | undefined)?.basePath ?? '';
+    const basePath = pluginManager.getPlugin('npm') ? npmBasePath() : '';
     if (!basePath) {
         return res.json({ success: true, result: { map: {}, source: 'none', reason: 'NPM basePath non configuré' } });
     }
 
-    const dbPath = locateNpmDatabase(basePath);
-    if (!dbPath) {
-        return res.json({ success: true, result: { map: {}, source: 'none', reason: 'database.sqlite introuvable ou chemin invalide' } });
-    }
-
     try {
-        res.json({ success: true, result: { ...readDomainMap(dbPath), source: 'sqlite' } });
+        const loaded = loadNpmProxyHosts(basePath);
+        if (!loaded) {
+            return res.json({ success: true, result: { map: {}, source: 'none', reason: 'database.sqlite et nginx/proxy_host introuvables ou chemin invalide' } });
+        }
+        const map: Record<string, string> = {};
+        const names: Record<string, string[]> = {};
+        for (const host of loaded.hosts) {
+            map[String(host.id)] = host.domains[0];
+            names[String(host.id)] = host.domains;
+        }
+        res.json({ success: true, result: { map, names, source: loaded.source } });
     } catch (err) {
-        res.json({ success: true, result: { map: {}, source: 'none', reason: `Erreur lecture DB : ${err instanceof Error ? err.message : 'unknown'}` } });
+        res.json({ success: true, result: { map: {}, source: 'none', reason: `Erreur lecture NPM : ${err instanceof Error ? err.message : 'unknown'}` } });
     }
 }));
 

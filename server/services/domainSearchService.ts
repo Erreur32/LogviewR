@@ -2,7 +2,8 @@
  * Domain search for the dashboard search card: which NPM proxy hosts and Apache vhosts
  * match a text, with their proxy target, resolved IP and the log files available for each.
  *
- * Sources: NPM's own database (proxy hosts, read-only) and the file lists of the NPM and
+ * Sources: NPM's own proxy hosts (database.sqlite, or its generated nginx/proxy_host/*.conf
+ * when NPM runs on MySQL/MariaDB; read-only) and the file lists of the NPM and
  * Apache plugins (vhost taken from the Apache file name). Nothing is written.
  */
 
@@ -11,7 +12,8 @@ import * as path from 'node:path';
 import { pluginManager } from './pluginManager.js';
 import { isLogSourcePlugin } from './logPathGuard.js';
 import { listPluginLogFiles } from './logFileListService.js';
-import { readNpmProxyHosts, type NpmProxyHost } from '../routes/plugins.js';
+import { readNpmProxyHosts } from '../routes/plugins.js';
+import type { NpmProxyHost } from '../plugins/npm/npmProxyHostConf.js';
 import { logger } from '../utils/logger.js';
 
 export interface DomainLogFile {

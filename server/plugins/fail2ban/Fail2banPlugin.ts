@@ -14,6 +14,7 @@
 import { Router } from 'express';
 import { isIP } from 'node:net';
 import Database from 'better-sqlite3';
+import { readProxyHostConfDir } from '../npm/npmProxyHostConf.js';
 import { BasePlugin } from '../base/BasePlugin.js';
 import type { PluginStats } from '../base/PluginInterface.js';
 import { Fail2banSqliteReader } from './Fail2banSqliteReader.js';
@@ -131,7 +132,14 @@ function readNpmProxyHostMap(dbPath: string): Record<string, string> | null {
     } catch { return null; }
 }
 
-/** Scan NPM logpaths to locate a readable proxy-host DB and build an id→domain map. */
+/** Same id→domain map from NPM's generated nginx/proxy_host/*.conf (NPM on MySQL/MariaDB), or null. */
+function readNpmProxyHostConfMap(dir: string): Record<string, string> | null {
+    try {
+        return Object.fromEntries(readProxyHostConfDir(dir).map(h => [String(h.id), h.domains[0]]));
+    } catch { return null; }
+}
+
+/** Scan NPM logpaths to locate a readable proxy-host DB (or generated configs) and build an id→domain map. */
 function buildNpmDbDomainsMap(
     allLogpaths: string[],
     resolvePath: (s: string) => string
@@ -141,7 +149,8 @@ function buildNpmDbDomainsMap(
         const logsIdx = logpath.lastIndexOf('/logs/');
         if (logsIdx < 0) continue;
         const npmBase = logpath.slice(0, logsIdx);
-        const map = readNpmProxyHostMap(resolvePath(`${npmBase}/database.sqlite`));
+        const map = readNpmProxyHostMap(resolvePath(`${npmBase}/database.sqlite`))
+            ?? readNpmProxyHostConfMap(resolvePath(`${npmBase}/nginx/proxy_host`));
         if (map) return { npmLogsBase: `${npmBase}/logs`, npmDbDomains: map };
         break;
     }
