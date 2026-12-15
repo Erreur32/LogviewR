@@ -77,7 +77,7 @@ interface FilterValues {
 
 /** Adds one line's value of a filtered column, up to the cap (past it the column gets no filter). */
 const addFieldValue = (set: Set<string>, raw: unknown): void => {
-    if (raw === null || raw === undefined || set.size > FIELD_FILTER_MAX_VALUES) return;
+    if ((typeof raw !== 'string' && typeof raw !== 'number') || set.size > FIELD_FILTER_MAX_VALUES) return;
     const value = String(raw).trim();
     if (value && value !== '-') set.add(value);
 };
@@ -90,7 +90,8 @@ const collectFilterValues = (logs: LogEntry[]): FilterValues => {
         if (log.level) values.levels.add(String(log.level).toLowerCase());
         const code = Number(log.status || log.statusCode || log.code || 0);
         if (ALL_HTTP_CODES.includes(code)) values.httpCodes.add(code);
-        const method = String(log.method || log.httpMethod || '').toUpperCase();
+        const rawMethod = log.method || log.httpMethod;
+        const method = typeof rawMethod === 'string' ? rawMethod.toUpperCase() : '';
         if (ALL_HTTP_METHODS.includes(method)) values.httpMethods.add(method);
         for (const col of FIELD_FILTER_COLUMNS) addFieldValue(values.fields[col], log[col]);
     }
