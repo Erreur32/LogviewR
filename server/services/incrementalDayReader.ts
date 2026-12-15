@@ -42,8 +42,11 @@ export const MAX_CACHED_ENTRIES_TOTAL = 1_000_000;
  * Own copy of a field, at most MAX_FIELD_CHARS long. Parser captures and slice() can be views
  * of the whole log line in V8, so keeping them would keep every full line in memory.
  */
-const clip = (v: string | undefined): string | undefined =>
-    v === undefined ? undefined : Buffer.from(v.length > MAX_FIELD_CHARS ? v.slice(0, MAX_FIELD_CHARS) : v, 'utf8').toString('utf8');
+function clip(v: string | undefined): string | undefined {
+    if (v === undefined) return undefined;
+    const kept = v.length > MAX_FIELD_CHARS ? v.slice(0, MAX_FIELD_CHARS) : v;
+    return Buffer.from(kept, 'utf8').toString('utf8');
+}
 
 /** Keep only the newest MAX_ENTRIES_PER_DAY_FILE entries. */
 function capEntries(entries: ParsedAccessEntry[]): ParsedAccessEntry[] {

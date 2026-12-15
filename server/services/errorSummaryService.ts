@@ -570,7 +570,7 @@ let singleFileQueue: Promise<unknown> = Promise.resolve();
 export function analyzeSingleFile(pluginId: string, filePath: string, readCompressed: boolean): Promise<SingleFileResult> {
     const key = `${pluginId}\0${filePath}`;
     const running = singleFileInFlight.get(key);
-    if (running) return running;
+    if (running !== undefined) return running;
     const task = singleFileQueue.then(() => analyzeSingleFileNow(pluginId, filePath, readCompressed));
     singleFileQueue = task.catch(() => undefined);
     const shared = task.finally(() => singleFileInFlight.delete(key));
