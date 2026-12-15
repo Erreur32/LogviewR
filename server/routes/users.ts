@@ -18,6 +18,7 @@ import { getClientIp } from '../utils/getClientIp.js';
 import { resolveClientIp } from '../utils/clientIp.js';
 import { metricsCollector } from '../services/metricsCollector.js';
 import { parseLoginCredentials } from '../utils/loginInput.js';
+import { issueWsTicket } from '../services/wsTicketService.js';
 
 const router = Router();
 
@@ -266,6 +267,14 @@ router.post('/logout', requireAuth, asyncHandler(async (req: AuthenticatedReques
         result: { message: 'Logged out successfully' }
     });
 }));
+
+// POST /api/users/ws-ticket - single-use ticket (30 s) to open a WebSocket
+// without putting the session JWT in the URL
+router.post('/ws-ticket', rateLimit('wsTicket', 60, 60_000), requireAuth, (req: AuthenticatedRequest, res) => {
+    // requireAuth has already checked this Bearer header
+    const token = (req.headers.authorization ?? '').substring(7);
+    res.json({ success: true, result: { ticket: issueWsTicket(token) } });
+});
 
 // GET /api/users/me - Get current user info
 router.get('/me', rateLimit('me', 30, 60_000), requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {

@@ -7,6 +7,14 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useLogViewerStore } from '../stores/logViewerStore.js';
 import type { LogEntry } from '../types/logViewer.js';
+import { api } from '../api/client.js';
+
+/** Single-use ticket (30 s) for the upgrade: the session JWT never goes into the WebSocket URL. */
+async function fetchWsTicket(): Promise<string | null> {
+    if (!localStorage.getItem('dashboard_user_token')) return null;
+    const res = await api.post<{ ticket: string }>('/api/users/ws-ticket');
+    return res.success && res.result?.ticket ? res.result.ticket : null;
+}
 
 interface WebSocketMessage {
     type: 'connected' | 'log' | 'error' | 'pong';
@@ -99,10 +107,6 @@ export const useLogViewerWebSocket = () => {
             wsUrl = `${protocol}//${window.location.host}/ws/log-viewer`;
         }
 
-        // Append JWT token as query param — WebSocket upgrade cannot send Authorization header
-        const token = localStorage.getItem('dashboard_user_token') ?? '';
-        if (token) wsUrl += `?token=${encodeURIComponent(token)}`;
-
         if (import.meta.env.DEV) {
             console.log('[LogViewerWS] WebSocket URL:', wsUrl, '(hostname:', window.location.hostname, ', port:', window.location.port, ')');
         }
@@ -130,8 +134,20 @@ export const useLogViewerWebSocket = () => {
 
         isConnectingRef.current = true;
 
+        fetchWsTicket().then((ticket) => {
+            if (!ticket) {
+                isConnectingRef.current = false;
+                setConnected(false);
+                return;
+            }
+            openSocket(`${getWebSocketUrl()}?ticket=${encodeURIComponent(ticket)}`);
+        }).catch(() => {
+            isConnectingRef.current = false;
+            setConnected(false);
+        });
+
+        function openSocket(url: string) {
         try {
-            const url = getWebSocketUrl();
             const ws = new WebSocket(url);
 
             ws.onopen = () => {
@@ -219,6 +235,7 @@ export const useLogViewerWebSocket = () => {
             isConnectingRef.current = false; // Connection attempt failed
             console.error('[LogViewerWS] Failed to create WebSocket:', error);
             setConnected(false);
+        }
         }
     }, [isFollowing, getWebSocketUrl, setConnected, setLogs, setError]);
 

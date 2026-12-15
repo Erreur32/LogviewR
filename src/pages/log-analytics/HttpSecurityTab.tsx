@@ -77,17 +77,11 @@ export const HttpSecurityTab: React.FC<HttpSecurityTabProps> = ({
                 </div>
             )}
 
-            {/* Panel: HTTP Methods & Codes by domain */}
+            {/* Panel: HTTP codes by domain, then HTTP methods */}
             <div id="section-http-methods" className="bg-[#121212] rounded-xl border border-gray-800 p-6 scroll-mt-24">
                 <SectionHeading {...heading}>{t('logAnalytics.httpMethodsAndDomainPanel')}</SectionHeading>
-                <DistributionChart
-                    title={t('logAnalytics.httpMethodsDistribution')}
-                    items={distMethods}
-                    labelMinWidth="7rem"
-                    loading={isLoading}
-                />
                 {statusByHost.length > 0 && (
-                    <div className="mt-6 pt-6 border-t border-gray-800">
+                    <div className="mb-6 pb-6 border-b border-gray-800">
                         <h4 className="text-base font-semibold text-white mb-4">
                             {t('logAnalytics.statusByHost')}
                         </h4>
@@ -109,6 +103,12 @@ export const HttpSecurityTab: React.FC<HttpSecurityTabProps> = ({
                         />
                     </div>
                 )}
+                <DistributionChart
+                    title={t('logAnalytics.httpMethodsDistribution')}
+                    items={distMethods}
+                    labelMinWidth="7rem"
+                    loading={isLoading}
+                />
             </div>
 
             {/* Response Time Distribution */}

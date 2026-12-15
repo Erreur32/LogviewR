@@ -10,6 +10,7 @@
 import type { ParsedLogEntry } from '../base/LogSourcePluginInterface.js';
 import { buildSyslogPattern, parseGrokPattern } from './GrokPatterns.js';
 import { parseTimestamp } from './TimestampParser.js';
+import { firstIpv6 } from './ipv6Extract.js';
 
 /** Upper bound on a single log line before regex parsing — prevents pathological ReDoS
  *  input from propagating through downstream patterns. Real mail log lines are well
@@ -103,11 +104,8 @@ export class MailLogParser {
      */
     private static extractIpAddress(message: string): string | undefined {
         // Try IPv6 first: [2001:db8::1]
-        const ipv6Regex = /\[([0-9a-fA-F:]+(?:::[0-9a-fA-F:]*)?)\]/;
-        const ipv6Match = message.match(ipv6Regex);
-        if (ipv6Match) {
-            return ipv6Match[1];
-        }
+        const ipv6 = firstIpv6(message, false);
+        if (ipv6) return ipv6;
         
         // Try IPv4: [192.168.1.1]
         const ipv4Regex = /\[(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\]/;
