@@ -3,7 +3,7 @@
  *
  * Opened by a click on a file row and kept open until closed (X, Escape or a click outside):
  * status/level counts, top errors, suspicious entries and unique messages by severity, with
- * whole log lines instead of lines cut to fit the plugin column.
+ * one log line per row, as wide as the screen allows.
  */
 
 import React, { useEffect } from 'react';
@@ -39,13 +39,13 @@ function suspiciousCategoryKey(category: string): string {
 const Badge: React.FC<{ className: string; label: string; value: number | undefined }> = ({ className, label, value }) =>
     (value ?? 0) > 0 ? <span className={`text-xs px-1.5 py-0.5 rounded ${className}`}>{label}: {value}</span> : null;
 
-/** One log line: count, optional tag, whole message (wrapped, never cut). */
+/** One log line on a single row: count, optional tag, message (cut with … only past the modal width, full text in its title). */
 const SampleLine: React.FC<{ count: number; tag?: React.ReactNode; message: string; border: string; extra?: React.ReactNode }> = ({ count, tag, message, border, extra }) => (
     <li className={`text-xs text-gray-300 font-mono pl-2 border-l-2 ${border}`}>
-        <span className="flex items-start gap-2">
+        <span className="flex items-center gap-2">
             <span className="text-gray-500 shrink-0">×{count}</span>
             {tag}
-            <span className="flex-1 break-all whitespace-pre-wrap">{message}</span>
+            <span className="flex-1 min-w-0 truncate" title={message}>{message}</span>
             {extra}
         </span>
     </li>
@@ -80,14 +80,14 @@ export const ErrorFileDetailsModal: React.FC<ErrorFileDetailsModalProps> = ({ fi
 
     return createPortal(
         <div
-            className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+            className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/80 backdrop-blur-sm p-2"
             onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
         >
             <div
                 role="dialog"
                 aria-modal="true"
                 aria-label={file.fileName}
-                className="bg-[#121212] border border-gray-700 rounded-lg w-full max-w-6xl max-h-[90vh] flex flex-col"
+                className="bg-[#121212] border border-gray-700 rounded-lg w-[96vw] max-h-[92vh] flex flex-col"
             >
                 <div className="flex items-start justify-between gap-4 p-5 border-b border-gray-800">
                     <div className="flex items-start gap-3 min-w-0">
