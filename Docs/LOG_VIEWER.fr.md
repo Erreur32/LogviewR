@@ -142,7 +142,7 @@ Le générateur découpe la ligne en morceaux et reconnaît les horodatages entr
 
 ## Résumé des erreurs
 
-Page **Analyse** (`/analysis`, icône bouclier en bas à gauche du pied de page, à côté de l'icône Stats Logs ; visible seulement si l'analyse est activée). Jusqu'à la v0.18.7 c'était une carte du tableau de bord. Le scan part à l'ouverture de la page, jamais sur le tableau de bord. Elle parcourt les fichiers de logs des plugins choisis et compte, par fichier, les marqueurs `[error]` / `[warn]` et, pour Apache, Nginx et NPM, les codes HTTP 3xx, 4xx et 5xx. Une ligne par fichier (taille, nom, domaine avec favicon ou nom de la machine, nombre d'erreurs) ; le survol d'une ligne affiche les messages uniques par gravité, les erreurs les plus fréquentes et les entrées suspectes (403/401, motifs d'injection, brute force).
+Page **Analyse** (`/analysis`, icône bouclier en bas à gauche du pied de page, à côté de l'icône Stats Logs ; visible seulement si l'analyse est activée). Jusqu'à la v0.18.7 c'était une carte du tableau de bord. Le scan part à l'ouverture de la page, jamais sur le tableau de bord. Elle parcourt les fichiers de logs des plugins choisis et compte, par fichier, les marqueurs `[error]` / `[warn]` et, pour Apache, Nginx et NPM, les codes HTTP 3xx, 4xx et 5xx. Une ligne par fichier (taille, nom, domaine avec favicon ou nom de la machine, nombre d'erreurs) ; un clic sur une ligne ouvre une fenêtre avec les messages uniques par gravité, les erreurs les plus fréquentes et les entrées suspectes (403/401, motifs d'injection, brute force).
 
 - Les résultats sont mis en cache 60 s ; le bouton actualiser (**Relancer le scan (actualiser les résultats)**) force un nouveau scan.
 - Les fichiers `.gz`, `.tgz` et les rotations `.log.N` sont ignorés.

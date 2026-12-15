@@ -1,15 +1,17 @@
 /**
- * Error file details popover (Analysis page)
+ * Error file details modal (Analysis page)
  *
- * Shown when hovering a file row: status/level counts, top errors, suspicious entries and
- * unique messages by severity. Rendered in a portal so it can be wide and show whole log
- * lines instead of squeezing them inside the plugin column.
+ * Opened by a click on a file row and kept open until closed (X, Escape or a click outside):
+ * status/level counts, top errors, suspicious entries and unique messages by severity, with
+ * whole log lines instead of lines cut to fit the plugin column.
  */
 
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Info } from 'lucide-react';
+import { Info, X, ExternalLink, Server, ShieldAlert } from 'lucide-react';
+import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
+import { formatBytes } from '../../utils/constants';
 import { getErrorExplanation } from '../../utils/errorExplanations';
 import type { ErrorFileSummary, UniqueErrorSample } from './ErrorFilesCard';
 
@@ -27,7 +29,6 @@ const LEVEL_COLOR: Record<string, string> = {
 };
 const WEB_PLUGINS = ['apache', 'nginx', 'npm'];
 const MAX_SAMPLES = 5;
-const MARGIN = 12;
 
 /** Maps a SuspiciousFinding category (raw or "injection:<sub>") to its i18n key. */
 function suspiciousCategoryKey(category: string): string {
@@ -50,30 +51,20 @@ const SampleLine: React.FC<{ count: number; tag?: React.ReactNode; message: stri
     </li>
 );
 
-interface ErrorFileDetailsPopoverProps {
+interface ErrorFileDetailsModalProps {
     file: ErrorFileSummary;
-    /** Row the popover is attached to */
-    anchor: HTMLElement;
-    onMouseEnter: () => void;
-    onMouseLeave: () => void;
+    onClose: () => void;
+    onOpenFile: (pluginId: string, filePath: string, logType: string) => void;
 }
 
-export const ErrorFileDetailsPopover: React.FC<ErrorFileDetailsPopoverProps> = ({ file, anchor, onMouseEnter, onMouseLeave }) => {
+export const ErrorFileDetailsModal: React.FC<ErrorFileDetailsModalProps> = ({ file, onClose, onOpenFile }) => {
     const { t } = useTranslation();
-    const boxRef = useRef<HTMLDivElement>(null);
-    const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
-    // Below the row when it fits, else above; clamped to the viewport.
-    useLayoutEffect(() => {
-        const box = boxRef.current;
-        if (!box) return;
-        const row = anchor.getBoundingClientRect();
-        const br = box.getBoundingClientRect();
-        const left = Math.max(MARGIN, Math.min(row.left, window.innerWidth - br.width - MARGIN));
-        const fitsBelow = row.bottom + 6 + br.height <= window.innerHeight - MARGIN;
-        const top = fitsBelow ? row.bottom + 6 : Math.max(MARGIN, row.top - 6 - br.height);
-        setPos({ left, top });
-    }, [anchor, file]);
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+        globalThis.addEventListener('keydown', onKey);
+        return () => globalThis.removeEventListener('keydown', onKey);
+    }, [onClose]);
 
     const suspicious = file.suspiciousFindings ?? [];
     const topErrors = file.topErrors ?? [];
@@ -89,24 +80,59 @@ export const ErrorFileDetailsPopover: React.FC<ErrorFileDetailsPopoverProps> = (
 
     return createPortal(
         <div
-            ref={boxRef}
-            role="dialog"
-            aria-label={file.fileName}
-            onMouseEnter={onMouseEnter}
-            onMouseLeave={onMouseLeave}
-            className="fixed z-[10002] rounded-lg border border-theme-border bg-[#161b22] shadow-2xl p-3 space-y-3"
-            style={{
-                left: pos?.left ?? 0,
-                top: pos?.top ?? 0,
-                width: 'min(960px, calc(100vw - 24px))',
-                visibility: pos ? 'visible' : 'hidden'
-            }}
+            className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+            onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
         >
-            <div>
-                <p className="text-sm font-semibold text-theme-primary">{file.fileName}</p>
-                <p className="text-xs text-gray-500 font-mono break-all">{file.filePath}</p>
-            </div>
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={file.fileName}
+                className="bg-[#121212] border border-gray-700 rounded-lg w-full max-w-6xl max-h-[90vh] flex flex-col"
+            >
+                <div className="flex items-start justify-between gap-4 p-5 border-b border-gray-800">
+                    <div className="flex items-start gap-3 min-w-0">
+                        <div className="p-2 bg-red-500/20 rounded-lg shrink-0">
+                            <ShieldAlert size={22} className="text-red-400" />
+                        </div>
+                        <div className="min-w-0">
+                            <h2 className="text-lg font-semibold text-white break-all">{file.fileName}</h2>
+                            <p className="text-xs text-gray-500 font-mono break-all">{file.filePath}</p>
+                            <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-gray-300">
+                                {file.fileSizeBytes != null && <span className="text-yellow-400">{formatBytes(file.fileSizeBytes)}</span>}
+                                {file.domain && (
+                                    <span className="flex items-center gap-1.5">
+                                        <DomainInitial domain={file.domain} size={14} />
+                                        {[file.domain, ...(file.aliases ?? [])].join(', ')}
+                                    </span>
+                                )}
+                                {!file.domain && file.machine && (
+                                    <span className="flex items-center gap-1.5"><Server size={13} className="text-cyan-400" />{file.machine}</span>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                        <button
+                            type="button"
+                            onClick={() => onOpenFile(file.pluginId, file.filePath, file.logType)}
+                            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/15 text-sm transition-colors"
+                        >
+                            <ExternalLink size={16} />
+                            {t('dashboard.openInLogViewer')}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            className="text-gray-400 hover:text-white transition-colors p-2 hover:bg-gray-800 rounded-lg"
+                            aria-label={t('common.close')}
+                            title={t('common.close')}
+                        >
+                            <X size={20} />
+                        </button>
+                    </div>
+                </div>
 
+                <div className="p-5 space-y-4 overflow-y-auto">
             <div className="flex flex-wrap gap-2">
                 <Badge className="text-amber-400 bg-amber-500/20" label={t('dashboard.badge4xx')} value={file.count4xx} />
                 <Badge className="text-red-400 bg-red-500/20" label={t('dashboard.badge5xx')} value={file.count5xx} />
@@ -179,6 +205,8 @@ export const ErrorFileDetailsPopover: React.FC<ErrorFileDetailsPopoverProps> = (
                     </div>
                 );
             })}
+                </div>
+            </div>
         </div>,
         document.body
     );

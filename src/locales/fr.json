@@ -336,7 +336,8 @@
     "searchHint": "Entrez un terme et cliquez sur Rechercher pour parcourir tous les logs des plugins actifs.",
     "searchResultsSummary": "{{count}} résultat(s) dans {{files}} fichier(s)",
     "searchFilesScanned": "{{count}} fichier(s) parcouru(s)",
-    "searchOccurrences": "{{count}} occurrence(s)"
+    "searchOccurrences": "{{count}} occurrence(s)",
+    "errorSummaryShowDetails": "Voir le détail des erreurs"
   },
   "security": {
     "subTabs": {

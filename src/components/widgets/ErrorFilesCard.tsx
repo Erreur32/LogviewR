@@ -13,7 +13,7 @@ import { FileText, RefreshCw, ChevronDown, ChevronRight, ExternalLink, X, Settin
 import { api } from '../../api/client';
 import { getPluginIcon } from '../../utils/pluginIcons';
 import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
-import { ErrorFileDetailsPopover } from './ErrorFileDetails';
+import { ErrorFileDetailsModal } from './ErrorFileDetails';
 import { formatBytes, displayPath } from '../../utils/constants';
 
 export interface UniqueErrorSample {
@@ -98,8 +98,9 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
     const [data, setData] = useState<ErrorSummaryResult | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [hovered, setHovered] = useState<{ file: ErrorFileSummary; anchor: HTMLElement } | null>(null);
-    const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    /** File whose details modal is open (click on a row) */
+    const [detailsFile, setDetailsFile] = useState<ErrorFileSummary | null>(null);
+    const closeDetails = useCallback(() => setDetailsFile(null), []);
     const effectRunRef = useRef(0);
     const [progressSteps, setProgressSteps] = useState<{ message: string; pluginId?: string; filePath?: string }[]>([]);
     const [progressListCollapsed, setProgressListCollapsed] = useState(true);
@@ -272,19 +273,6 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
         };
     }, [fetchSummary]);
 
-    // Hover details: stays open while the pointer moves from the row to the popover
-    const showDetails = (file: ErrorFileSummary, anchor: HTMLElement) => {
-        if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-        setHovered({ file, anchor });
-    };
-    const keepDetails = () => {
-        if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-    };
-    const hideDetailsSoon = () => {
-        if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
-        hideTimerRef.current = setTimeout(() => setHovered(null), 150);
-    };
-    useEffect(() => () => { if (hideTimerRef.current) clearTimeout(hideTimerRef.current); }, []);
 
     // When scan is disabled in settings, do not show the card at all (options kept in DB).
     if (data && data.enabled === false) {
@@ -530,10 +518,14 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                                                     {files.map((file) => (
                                                         <div
                                                             key={`${file.pluginId}:${file.filePath}`}
-                                                            className="flex items-center gap-2 px-2 py-1.5 rounded border border-theme-border bg-theme-primary/20 hover:bg-theme-primary/40 hover:border-cyan-500/40 transition-colors cursor-default"
-                                                            onMouseEnter={(e) => showDetails(file, e.currentTarget)}
-                                                            onMouseLeave={hideDetailsSoon}
+                                                            className="flex items-center gap-2 px-2 py-1.5 rounded border border-theme-border bg-theme-primary/20 hover:bg-theme-primary/40 hover:border-cyan-500/40 transition-colors"
                                                         >
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setDetailsFile(file)}
+                                                                className="flex items-center gap-2 flex-1 min-w-0 text-left"
+                                                                title={t('dashboard.errorSummaryShowDetails')}
+                                                            >
                                                             <span className="w-16 shrink-0 text-right text-xs text-yellow-400 tabular-nums">
                                                                 {file.fileSizeBytes == null ? '-' : formatBytes(file.fileSizeBytes)}
                                                             </span>
@@ -555,6 +547,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                                                             <span className="shrink-0 text-xs font-semibold text-red-400 bg-red-500/10 px-1.5 py-0.5 rounded tabular-nums">
                                                                 {file.errorCount}
                                                             </span>
+                                                            </button>
                                                             <button
                                                                 type="button"
                                                                 onClick={() => onOpenFile(file.pluginId, file.filePath, file.logType)}
@@ -694,13 +687,8 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                     </div>
                 )}
             </div>
-            {hovered && (
-                <ErrorFileDetailsPopover
-                    file={hovered.file}
-                    anchor={hovered.anchor}
-                    onMouseEnter={keepDetails}
-                    onMouseLeave={hideDetailsSoon}
-                />
+            {detailsFile && (
+                <ErrorFileDetailsModal file={detailsFile} onClose={closeDetails} onOpenFile={onOpenFile} />
             )}
         </div>
     );
