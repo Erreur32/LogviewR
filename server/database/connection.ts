@@ -284,13 +284,6 @@ export function initializeDatabase(): void {
         )
     `);
     
-    // Migration: Add domain column to f2b_events (extracted from fail2ban data.matches)
-    try {
-        database.exec(`ALTER TABLE f2b_events ADD COLUMN domain TEXT`);
-    } catch {
-        // Column already exists
-    }
-
     // Migration: Add hostname_source and vendor_source columns if they don't exist
     try {
         database.exec(`
@@ -328,89 +321,9 @@ export function initializeDatabase(): void {
 
     // Latency monitoring tables removed - Latency monitoring system removed
 
-    // ── Fail2ban internal event store ────────────────────────────────────────
-    // Persists ban/unban history from fail2ban.sqlite3 for long-term retention.
-    // Fail2ban purges its own DB according to dbpurgeage; our copy keeps history forever.
-    database.exec(`
-        CREATE TABLE IF NOT EXISTS f2b_events (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            f2b_rowid   INTEGER NOT NULL,
-            ip          TEXT    NOT NULL,
-            jail        TEXT    NOT NULL,
-            event_type  TEXT    NOT NULL DEFAULT 'ban',
-            timeofban   INTEGER NOT NULL,
-            bantime     INTEGER,
-            failures    INTEGER,
-            created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )
-    `);
-    database.exec(`
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_f2b_events_rowid      ON f2b_events(f2b_rowid);
-        CREATE INDEX       IF NOT EXISTS idx_f2b_events_ip          ON f2b_events(ip);
-        CREATE INDEX       IF NOT EXISTS idx_f2b_events_jail        ON f2b_events(jail);
-        CREATE INDEX       IF NOT EXISTS idx_f2b_events_timeofban   ON f2b_events(timeofban);
-        CREATE INDEX       IF NOT EXISTS idx_f2b_events_jail_time   ON f2b_events(jail, timeofban);
-        CREATE INDEX       IF NOT EXISTS idx_f2b_events_ip_time     ON f2b_events(ip, timeofban);
-        CREATE INDEX       IF NOT EXISTS idx_f2b_events_type_time   ON f2b_events(event_type, timeofban)
-    `);
-    // Migration: add unban_at column (NULL = still banned, timestamp = when unbanned)
-    try { database.exec(`ALTER TABLE f2b_events ADD COLUMN unban_at INTEGER`); } catch { /* already exists */ }
-    database.exec(`CREATE INDEX IF NOT EXISTS idx_f2b_events_unban ON f2b_events(unban_at)`);
-    // Backfill: mark bans that clearly expired (bantime > 0, expired > 60s ago)
-    database.exec(
-        `UPDATE f2b_events SET unban_at = timeofban + bantime ` +
-        `WHERE unban_at IS NULL AND event_type='ban' AND bantime > 0 ` +
-        `AND (timeofban + bantime) < (strftime('%s','now') - 60)`
-    );
-    database.exec(`
-        CREATE TABLE IF NOT EXISTS f2b_sync_state (
-            id           INTEGER PRIMARY KEY CHECK(id = 1),
-            last_rowid   INTEGER NOT NULL DEFAULT 0,
-            last_sync_at DATETIME
-        )
-    `);
-    database.exec(`INSERT OR IGNORE INTO f2b_sync_state(id, last_rowid) VALUES(1, 0)`);
-
-    // Jail → domain cache (populated from jail logpaths / NPM DB resolution)
-    database.exec(`CREATE TABLE IF NOT EXISTS f2b_jail_domain (
-        jail   TEXT PRIMARY KEY,
-        domain TEXT NOT NULL DEFAULT '',
-        ts     INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-    )`);
-
-    // Daily IPSet entry-count snapshots (for historical chart in Stats tab)
-    database.exec(`CREATE TABLE IF NOT EXISTS f2b_ipset_snapshots (
-        id      INTEGER PRIMARY KEY AUTOINCREMENT,
-        name    TEXT    NOT NULL,
-        date    TEXT    NOT NULL,
-        entries INTEGER NOT NULL,
-        ts      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-    )`);
-    database.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_f2b_ipset_snapshots_nd ON f2b_ipset_snapshots(name, date)`);
-
-    // Geo-cache for fail2ban map tab (TTL 30 days, populated on demand via freeipapi.com)
-    database.exec(`CREATE TABLE IF NOT EXISTS f2b_ip_geo (
-        ip          TEXT    PRIMARY KEY,
-        lat         REAL    NOT NULL,
-        lng         REAL    NOT NULL,
-        country     TEXT    NOT NULL DEFAULT '',
-        countryCode TEXT    NOT NULL DEFAULT '',
-        region      TEXT    NOT NULL DEFAULT '',
-        city        TEXT    NOT NULL DEFAULT '',
-        org         TEXT    NOT NULL DEFAULT '',
-        ts          INTEGER NOT NULL
-    )`);
-
-    // Whois cache for IP modal (TTL 7 days, populated on demand via system whois)
-    database.exec(`CREATE TABLE IF NOT EXISTS f2b_whois_cache (
-        ip      TEXT    PRIMARY KEY,
-        org     TEXT    NOT NULL DEFAULT '',
-        country TEXT    NOT NULL DEFAULT '',
-        asn     TEXT    NOT NULL DEFAULT '',
-        netname TEXT    NOT NULL DEFAULT '',
-        cidr    TEXT    NOT NULL DEFAULT '',
-        ts      INTEGER NOT NULL
-    )`);
+    // Fail2ban plugin tables (f2b_events, f2b_sync_state, f2b_jail_domain, f2b_ipset_snapshots,
+    // f2b_ip_geo, f2b_whois_cache) are no longer created: the plugin was removed in v0.18.17.
+    // Tables left in older databases are kept as they are (never dropped).
 
     // Audit trail for MCP server actions (confirm-gated writes + rejected/unconfirmed attempts)
     database.exec(`

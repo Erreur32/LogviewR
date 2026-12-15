@@ -73,8 +73,7 @@ function normalize(ip: string): string {
 /**
  * Canonical text of an IP literal, or null when it is not one this module can parse (callers
  * must then refuse it: fail closed). IPv4-mapped IPv6 (::ffff:0:0/96) becomes plain IPv4, any
- * other IPv6 gets the RFC 5952 compressed form fail2ban itself stores. The canonical string is the one
- * both checked by the guardrails and sent to fail2ban, so they can never disagree.
+ * other IPv6 gets the RFC 5952 compressed form.
  */
 export function canonicalizeIp(ip: string): string | null {
     const clean = normalize(ip);
@@ -90,7 +89,7 @@ export function canonicalizeIp(ip: string): string | null {
 }
 
 /**
- * RFC 5952 text form (the one fail2ban stores and keys unbans on): the longest run of
+ * RFC 5952 text form: the longest run of
  * two or more zero groups, the first one on a tie, becomes '::'.
  */
 function compressIpv6(groups: string[]): string {

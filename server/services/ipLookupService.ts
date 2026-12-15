@@ -152,7 +152,7 @@ export function checkKnownProvider(ip: string): KnownProvider | null {
     if (!knownRangesCache) {
         try {
             knownRangesCache = JSON.parse(
-                fs.readFileSync(path.join(__dirname, '..', 'plugins', 'fail2ban', 'known-ip-ranges.json'), 'utf8')
+                fs.readFileSync(path.join(__dirname, '..', 'data', 'known-ip-ranges.json'), 'utf8')
             );
         } catch { return null; }
     }

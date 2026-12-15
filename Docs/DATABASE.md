@@ -2,7 +2,7 @@
 
 🇫🇷 [Version française](DATABASE.fr.md)
 
-LogviewR keeps its own data in one SQLite file: users, plugin settings, custom regexes, app settings, the audit log, daily log-analytics rollups and (for the deprecated Fail2ban plugin) the ban history. No external database server is needed. The **Settings > Database** tab (admins only) shows the engine statistics, checks integrity, compacts the file and tunes SQLite.
+LogviewR keeps its own data in one SQLite file: users, plugin settings, custom regexes, app settings, the audit log, daily log-analytics rollups and, from versions up to v0.18.16, the ban history of the removed Fail2ban plugin. No external database server is needed. The **Settings > Database** tab (admins only) shows the engine statistics, checks integrity, compacts the file and tunes SQLite.
 
 Log files themselves are **not** stored in the database: LogviewR reads them from disk each time.
 
@@ -28,7 +28,7 @@ Open **Settings > Database**. Under the **Information** row (version, SQLite, JW
 | **Statistics** | **Size (estimate)**, **Journal mode**, **Page size**, **Page count**, **Synchronous**, **Cache**. Loaded when the tab opens. |
 | **Health & Integrity** | **Quick check**, **Full integrity** and **VACUUM** buttons. A quick check runs automatically when the tab opens. |
 | **Performance** | SQLite tuning (table below), saved with **Save**. |
-| **Backups** | **Export .conf** / **Import .conf** of the app settings, a Fail2ban block, and the manual SQLite backup reminder. |
+| **Backups** | **Export .conf** / **Import .conf** of the app settings, and the manual SQLite backup reminder. |
 
 **Size (estimate)** is `page_size × page_count`: it does not include the `-wal` file, so the file on disk can be larger.
 
@@ -61,7 +61,7 @@ LogviewR has **no retention setting** for its own data, in the UI or in the conf
 | Audit log (`logs` table) | One row per logged user/admin action | **Settings > Security > Logs**, button "Effacer tous les logs" (deletes everything), or `DELETE /api/logs/cleanup?daysToKeep=90` (keeps the last N days, admin) |
 | Revoked sessions (`revoked_tokens`) | One row per logout | Expired rows are deleted automatically |
 | Log analytics rollups (`log_daily_stats`) | One row per day and per plugin | Small, kept on purpose (history beyond log rotation) |
-| Fail2ban ban history (`f2b_events`, `f2b_ip_geo`, `f2b_whois_cache`, ...) | Grows with every ban, never purged | Fail2ban plugin only (deprecated). Once you migrate to BanviewR ([BANVIEWR.md](BANVIEWR.md)) these tables stop growing, and v0.18.0 removes the plugin. |
+| Fail2ban ban history (`f2b_events`, `f2b_ip_geo`, `f2b_whois_cache`, ...) | No longer grows | Written by the Fail2ban plugin, removed in v0.18.17 (fail2ban now comes from BanviewR, [BANVIEWR.md](BANVIEWR.md)). The `f2b_*` tables are no longer created on a new install, and existing ones are never dropped: their data stays in the file. |
 
 `server/services/databasePurgeService.ts` (retention days, auto purge on a cron schedule, automatic VACUUM after more than 100 deleted rows, at most once a day) only targets the `network_scans` and `network_scan_history` tables. Nothing in LogviewR writes to those tables, the service has no route and no UI, and its auto purge is off by default (`app_config` key `network_scan_retention`). You can ignore it.
 
@@ -87,7 +87,7 @@ Do not copy `dashboard.db` alone while LogviewR runs: recent writes may still be
 
 To restore: stop LogviewR, replace `dashboard.db` (and remove stale `-wal`/`-shm` files), start again.
 
-The **Fail2ban** block of **Backups** counts the snapshots made by the deprecated Fail2ban plugin. After migration to BanviewR, backups of fail2ban are BanviewR's job and this block goes away in v0.18.0.
+Since v0.18.17 the **Fail2ban** block of **Backups** is gone: backing up fail2ban is BanviewR's job. The folders the old plugin wrote its snapshots to (`data/f2b-config-backups`, `data/iptables-backups`, `data/ipset-backups`) are left untouched; LogviewR no longer reads them, you can delete them by hand.
 
 ## Examples
 

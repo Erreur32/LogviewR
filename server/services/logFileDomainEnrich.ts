@@ -3,7 +3,7 @@
  * Shared by the dashboard "Largest log files" card and the Analysis page.
  *
  * - NPM: proxy-host-N -> first domain of proxy host N (database.sqlite next to the logs,
- *   fail2ban's npmDataPath, then the NPM plugin's hosts for MySQL/MariaDB installs)
+ *   the npmDataPath saved by the old Fail2ban plugin, then the NPM plugin's hosts for MySQL/MariaDB installs)
  * - Apache: ServerName / ServerAlias of the vhost writing the file, else the file or dir name
  * - Nginx: file or dir name
  * - Still nothing (NPM / Nginx): read from the log lines, once per base file
@@ -34,7 +34,8 @@ async function npmDomainsFromSqlite(logsDir: string): Promise<Record<string, str
         path.resolve(logsDir, '..', 'database.sqlite'),
         path.join(logsDir, 'database.sqlite'),
     ];
-    // fail2ban's npmDataPath setting (most explicit config), raw and Docker-resolved
+    // npmDataPath saved by the Fail2ban plugin (removed in v0.18.17, its stored settings are kept),
+    // raw and Docker-resolved
     const f2bSettings = PluginConfigRepository.findByPluginId('fail2ban')?.settings as Record<string, unknown> | undefined;
     const rawNpmDataPath = f2bSettings?.npmDataPath as string | undefined;
     if (rawNpmDataPath) {

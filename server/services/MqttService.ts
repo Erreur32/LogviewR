@@ -12,17 +12,12 @@ import cron from 'node-cron';
 import { collectSystemInfo } from '../routes/systemServer.js';
 import { AppConfigRepository } from '../database/models/AppConfig.js';
 import { getDatabase } from '../database/connection.js';
-import { getF2banMetrics } from './metricsService.js';
 import crypto from 'node:crypto';
 import { logger } from '../utils/logger.js';
 
 // ── Config interface ────────────────────────────────────────────────────────────
 
 export interface MqttStatSelection {
-    bansToday:   boolean;  // Total bans since midnight
-    uniqueIps:   boolean;  // Unique IPs banned today
-    activeBans:  boolean;  // Currently active bans
-    jailDetails: boolean;  // Per-jail breakdown (JSON payload)
     dbSizeMb:    boolean;  // SQLite DB size in MB
     systemLoad:  boolean;  // CPU % + RAM MB (from system API)
 }
@@ -47,10 +42,6 @@ export const DEFAULT_MQTT_CONFIG: MqttConfig = {
     intervalMinutes: 5,
     discovery:       true,
     stats: {
-        bansToday:   true,
-        uniqueIps:   true,
-        activeBans:  true,
-        jailDetails: false,
         dbSizeMb:    true,
         systemLoad:  false,
     },
@@ -67,13 +58,13 @@ interface SensorDescriptor {
 }
 
 const SENSORS: SensorDescriptor[] = [
-    { id: 'bans_today',      name: 'Bans aujourd\'hui',    icon: 'mdi:shield-alert',      statKey: 'bansToday'   },
-    { id: 'unique_ips',      name: 'IPs uniques bannies',  icon: 'mdi:ip-network-outline', statKey: 'uniqueIps'   },
-    { id: 'active_bans',     name: 'Bans actifs',          icon: 'mdi:shield-lock',        statKey: 'activeBans'  },
     { id: 'db_size_mb',      name: 'Base de données (MB)', icon: 'mdi:database',  unit: 'MB', statKey: 'dbSizeMb' },
     { id: 'cpu_usage',       name: 'CPU LogviewR (%)',     icon: 'mdi:cpu-64-bit',unit: '%',  statKey: 'systemLoad'},
     { id: 'memory_used_mb',  name: 'Mémoire LogviewR',     icon: 'mdi:memory',    unit: 'MB', statKey: 'systemLoad'},
 ];
+
+/** Fail2ban sensors removed in v0.18.17: an empty retained config makes Home Assistant delete them. */
+const REMOVED_SENSOR_IDS = ['bans_today', 'unique_ips', 'active_bans'];
 
 // ── MqttService class ───────────────────────────────────────────────────────────
 
@@ -96,7 +87,7 @@ class MqttService {
             return {
                 ...DEFAULT_MQTT_CONFIG,
                 ...parsed,
-                stats: { ...DEFAULT_MQTT_CONFIG.stats, ...(parsed.stats ?? {}) },
+                stats: { dbSizeMb: parsed.stats?.dbSizeMb ?? DEFAULT_MQTT_CONFIG.stats.dbSizeMb, systemLoad: parsed.stats?.systemLoad ?? DEFAULT_MQTT_CONFIG.stats.systemLoad },
             };
         } catch {
             return { ...DEFAULT_MQTT_CONFIG };
@@ -272,6 +263,8 @@ class MqttService {
             manufacturer: 'LogviewR',
         };
 
+        for (const id of REMOVED_SENSOR_IDS) this._publish(`homeassistant/sensor/logviewr_${id}/config`, '', true);
+
         for (const sensor of SENSORS) {
             if (!config.stats[sensor.statKey]) continue;
 
@@ -302,24 +295,6 @@ class MqttService {
         const prefix = config.topicPrefix;
 
         try {
-            const f2b = await getF2banMetrics();
-
-            if (config.stats.bansToday) {
-                this._publish(`${prefix}/sensor/bans_today/state`, String(f2b?.bansToday ?? 0));
-            }
-            if (config.stats.uniqueIps) {
-                this._publish(`${prefix}/sensor/unique_ips/state`, String(f2b?.uniqueIpsToday ?? 0));
-            }
-            if (config.stats.activeBans) {
-                this._publish(`${prefix}/sensor/active_bans/state`, String(f2b?.activeBans ?? 0));
-            }
-            if (config.stats.jailDetails && f2b && f2b.jailCounts.length > 0) {
-                // JSON object for template sensors in HA
-                const jailPayload: Record<string, number> = {};
-                for (const j of f2b.jailCounts) jailPayload[j.jail] = j.count;
-                this._publish(`${prefix}/jails`, jailPayload);
-            }
-
             // System stats
             if (config.stats.dbSizeMb || config.stats.systemLoad) {
                 const sys = await this._getSystemStats();

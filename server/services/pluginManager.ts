@@ -12,7 +12,6 @@ import { HostSystemLogPlugin } from '../plugins/host-system/HostSystemLogPlugin.
 import { NginxLogPlugin } from '../plugins/nginx/NginxLogPlugin.js';
 import { ApacheLogPlugin } from '../plugins/apache/ApacheLogPlugin.js';
 import { NpmLogPlugin } from '../plugins/npm/NpmLogPlugin.js';
-import { Fail2banPlugin } from '../plugins/fail2ban/Fail2banPlugin.js';
 import { BanviewrPlugin } from '../plugins/banviewr/BanviewrPlugin.js';
 import { getBanviewrConfig } from './banviewrClient.js';
 // Analysis and Notification are now options in Settings, not plugins
@@ -27,7 +26,6 @@ export class PluginManager {
         this.registerPlugin(new NginxLogPlugin());
         this.registerPlugin(new ApacheLogPlugin());
         this.registerPlugin(new NpmLogPlugin());
-        this.registerPlugin(new Fail2banPlugin());
         this.registerPlugin(new BanviewrPlugin());
         
         // Analysis and Notification are now options in Settings, not plugins

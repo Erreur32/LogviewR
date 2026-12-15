@@ -16,7 +16,7 @@ Le visualiseur lit les fichiers de logs directement sur le disque (fichiers de l
 | `nginx` | logs access et error | `/var/log/nginx` |
 | `npm` | logs Nginx Proxy Manager proxy-host, default-host, fallback, dead-host, letsencrypt | `/var/log/npm` (le formulaire du plugin pré-remplit `/data/logs`) |
 
-`fail2ban.log` est un fichier ordinaire de `host-system` et reste consultable. Le plugin Fail2ban lui-même est déprécié : les données fail2ban viennent de l'intégration BanviewR en lecture seule ([BANVIEWR.fr.md](BANVIEWR.fr.md)), et la v0.18.0 supprime le plugin.
+`fail2ban.log` est un fichier ordinaire de `host-system` et reste consultable, avec son parser. Le plugin Fail2ban a été retiré en v0.18.17 : les bans et les jails viennent de l'intégration BanviewR en lecture seule ([BANVIEWR.fr.md](BANVIEWR.fr.md)).
 
 ### Quels fichiers peuvent être lus
 
@@ -79,7 +79,7 @@ Les filtres agissent sur les lignes déjà chargées. Chacun ne propose que les 
 
 **Réinitialiser** efface tous les filtres. Les filtres Module et Action sont effacés à l'ouverture d'un autre fichier.
 
-Cliquez sur une IP du tableau pour ouvrir **Actions sur l'IP** : **Exclure des logs** (masque ses lignes, annulable avec **Retirer de la liste d'exclusion**) ou **Détails IP**.
+Cliquez sur une IP du tableau pour ouvrir **Actions sur l'IP** : **Exclure des logs** (masque ses lignes, annulable avec **Retirer de la liste d'exclusion**) ou **Détails IP**. **Détails IP** ouvre la fiche IP de BanviewR : bans actifs, historique et blocklists venant de BanviewR (s'il est configuré), whois et localisation (`/api/ip/:ip/lookup`), et une recherche de l'IP dans vos journaux web. Il n'y a pas de bouton de bannissement : les bans se font dans BanviewR.
 
 ### Réglages
 
@@ -112,8 +112,6 @@ Carte **Recherche** du tableau de bord (« Rechercher dans tous les logs actifs 
 | **Inclure les fichiers .gz** | Désactivé | Chercher aussi dans les `.gz`, seulement pour les plugins où **Lire les fichiers compressés (.gz)** est activé |
 
 Limites (côté serveur) : 50 fichiers par plugin au plus, les 5000 dernières lignes de chaque fichier, 100 résultats au total. Chaque résultat indique le fichier, le numéro de ligne et, pour Apache, Nginx et NPM, le domaine ; **Ouvrir dans le visualiseur** ouvre le fichier.
-
-L'entrée `fail2ban` de la liste des plugins cherche dans l'historique des bans du plugin Fail2ban déprécié (pas dans un fichier de log). Elle n'est plus mise à jour une fois la migration vers BanviewR faite et disparaît en v0.18.0.
 
 ## Regex personnalisée par fichier
 

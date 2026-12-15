@@ -1,7 +1,9 @@
 /**
  * BanviewR > IP panel: what BanviewR knows about an address (active bans, history, blocklists),
- * crossed with LogviewR's own logs (domains and requests of that address). No action button:
- * banning or unbanning is done in BanviewR, through the link.
+ * crossed with LogviewR's own logs (domains and requests of that address) and the server-side
+ * whois / geo / reverse DNS lookup. Also opened by an IP click in the log viewer, where BanviewR
+ * may not be set up (baseUrl null: BanviewR parts hidden). No action button: banning or
+ * unbanning is done in BanviewR, through the link.
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -25,7 +27,61 @@ interface LogMatch {
 
 const WEB_PLUGINS = ['npm', 'apache', 'nginx'];
 
-export const IpPanel: React.FC<{ ip: string; baseUrl: string; onClose: () => void }> = ({ ip, baseUrl, onClose }) => {
+interface IpLookup {
+  geo: { country: string; countryCode: string; city: string; org: string; isp: string; as: string } | null;
+  whois: { org: string; country: string; asn: string; netname: string; cidr: string } | null;
+  hostname: string | null;
+  knownProvider: { name: string; cidr: string } | null;
+}
+
+/** Whois, geolocation and reverse DNS from /api/ip/:ip/lookup (no BanviewR needed). */
+const LookupSection: React.FC<{ ip: string }> = ({ ip }) => {
+  const { t } = useTranslation();
+  const [info, setInfo] = useState<IpLookup | null>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setInfo(null);
+    api.get<IpLookup & { ok?: boolean }>(`/api/ip/${encodeURIComponent(ip)}/lookup`)
+      .then((res) => { if (alive && res.success && res.result && res.result.ok !== false) setInfo(res.result); })
+      .catch(() => { /* lookup is best effort */ })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [ip]);
+
+  const rows: Array<[string, string]> = [];
+  if (info?.hostname) rows.push([t('banviewr.ip.lookupHostname'), info.hostname]);
+  const place = [info?.geo?.city, info?.geo?.country ?? info?.whois?.country].filter(Boolean).join(', ');
+  if (place) rows.push([t('banviewr.ip.lookupLocation'), place]);
+  const org = info?.geo?.org || info?.geo?.isp || info?.whois?.org;
+  if (org) rows.push([t('banviewr.ip.lookupOrg'), org]);
+  const asn = info?.geo?.as || info?.whois?.asn;
+  if (asn) rows.push(['AS', asn]);
+  if (info?.whois?.netname || info?.whois?.cidr) rows.push([t('banviewr.ip.lookupNetwork'), [info.whois.netname, info.whois.cidr].filter(Boolean).join(' · ')]);
+  if (info?.knownProvider) rows.push([t('banviewr.ip.lookupProvider'), `${info.knownProvider.name} (${info.knownProvider.cidr})`]);
+
+  return (
+    <section>
+      <h3 className="text-sm font-medium mb-2">{t('banviewr.ip.lookupTitle')}</h3>
+      {loading && <Loader2 size={14} className="animate-spin text-theme-tertiary" />}
+      {!loading && rows.length === 0 && <div className="text-sm text-theme-tertiary">{t('banviewr.ip.lookupEmpty')}</div>}
+      {rows.length > 0 && (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          {rows.map(([k, v]) => (
+            <React.Fragment key={k}>
+              <dt className="text-theme-tertiary">{k}</dt>
+              <dd className="text-theme-primary break-all">{v}</dd>
+            </React.Fragment>
+          ))}
+        </dl>
+      )}
+    </section>
+  );
+};
+
+/** baseUrl null: BanviewR is not set up, only the lookup and the log search are shown. */
+export const IpPanel: React.FC<{ ip: string; baseUrl: string | null; onClose: () => void }> = ({ ip, baseUrl, onClose }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [summary, setSummary] = useState<IpSummary | null>(null);
@@ -36,9 +92,13 @@ export const IpPanel: React.FC<{ ip: string; baseUrl: string; onClose: () => voi
 
   useEffect(() => {
     let alive = true;
-    setLoading(true);
     setSummary(null);
     setLogs(null);
+    if (baseUrl === null) {
+      setLoading(false);
+      return () => { alive = false; };
+    }
+    setLoading(true);
     api.get<IpSummary & { ok: boolean; error?: string }>(`/api/banviewr/ip/${encodeURIComponent(ip)}`).then((res) => {
       if (!alive) return;
       if (res.success && res.result?.ok) {
@@ -55,7 +115,7 @@ export const IpPanel: React.FC<{ ip: string; baseUrl: string; onClose: () => voi
       }
     });
     return () => { alive = false; };
-  }, [ip]);
+  }, [ip, baseUrl]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -101,6 +161,9 @@ export const IpPanel: React.FC<{ ip: string; baseUrl: string; onClose: () => voi
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-theme-tertiary" aria-label={t('banviewr.close')}><X size={18} /></button>
         </div>
 
+        {baseUrl === null ? (
+          <p className="text-xs text-theme-tertiary">{t('banviewr.ip.notConfigured')}</p>
+        ) : (<>
         <div className="flex flex-wrap gap-2">
           {(hostIds.length > 0 ? hostIds : [null]).map((hostId) => (
             <a
@@ -115,6 +178,9 @@ export const IpPanel: React.FC<{ ip: string; baseUrl: string; onClose: () => voi
           ))}
         </div>
         <p className="text-xs text-theme-tertiary">{t('banviewr.ip.actionsInBanviewr')}</p>
+        </>)}
+
+        <LookupSection ip={ip} />
 
         <LoadState loading={loading} error={error} />
 

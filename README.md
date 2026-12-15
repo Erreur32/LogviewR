@@ -7,7 +7,7 @@
 
 <img src="LogviewR_banner.svg" alt="LogviewR" width="512" height="256" />
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.18.16-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.18.17-111827?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-DEVELOPMENT-374151?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
@@ -111,40 +111,11 @@ LogviewR can read fail2ban from a [BanviewR](https://github.com/Erreur32/Banview
 
 **Read-only by design:** LogviewR only sends `GET` requests from a fixed list of BanviewR read routes. Banning, unbanning, jail changes and the fail2ban configuration stay in BanviewR (the config is not shown in LogviewR, it can hold API keys). The log viewer's "banned IP" badges also come from BanviewR once it is set up.
 
-**Setup** (step-by-step guide: [Docs/BANVIEWR.md](Docs/BANVIEWR.md)): in BanviewR, *Administration → API tokens*, create a token with the `read` scope and no host restriction. In LogviewR, *Settings → Plugins*, click the **BanviewR** card: set the BanviewR address, paste the token, save, *Test the connection*, then *Migrate now* (enables the BanviewR plugin, disables the Fail2ban plugin). Admins who still run the Fail2ban plugin are offered this migration when they open LogviewR, and from the **Migrate** button of the Fail2ban card. The token stays on the LogviewR server, the browser never sees it. `BANVIEWR_URL` and `BANVIEWR_TOKEN` can set both from the environment instead.
+**Setup** (step-by-step guide: [Docs/BANVIEWR.md](Docs/BANVIEWR.md)): in BanviewR, *Administration → API tokens*, create a token with the `read` scope and no host restriction. In LogviewR, *Settings → Plugins*, click the **BanviewR** card: set the BanviewR address, paste the token, save, *Test the connection*, then **Enable the BanviewR plugin**. The token stays on the LogviewR server, the browser never sees it. `BANVIEWR_URL` and `BANVIEWR_TOKEN` can set both from the environment instead.
 
-The built-in Fail2ban plugin below is deprecated: it still works in this version and will be removed in favour of the BanviewR plugin in a later release.
+The `/fail2ban` page always shows BanviewR (`/banviewr` redirects to it). Without BanviewR set up, it shows a "not configured" screen.
 
-</details>
-
-<details>
-<summary><strong>🛡️ Fail2ban</strong> - jail monitoring and banned IPs</summary>
-
-**Tabs**: Jails · Filters · Actions · IP Tracker · Map · Ban Manager · Stats · IPTables · IPSet · NFTables · Config · Audit
-
-**Requirements:** fail2ban installed and active on the host. Host setup required - see [Installation Step 2](#-installation).
-
-To verify: **Administration → Plugins → Fail2ban → Diagnostic**.
-
----
-
-**Firewall tabs in Docker (IPTables · IPSet · NFTables)**
-
-These tabs require two **cumulative** conditions - neither alone is sufficient:
-
-| Condition | Role |
-|-----------|------|
-| `network_mode: host` | Shares host network namespace - container sees host iptables/ipset/nft rules |
-| `cap_add: NET_ADMIN` | Linux capability required by the kernel for netfilter read/write |
-
-> ⚠️ **Three incompatibilities to know:**
-> - `network_mode: host` is **incompatible with `ports:`** - remove `ports:` and use `PORT=7500` in `environment:` instead
-> - `security_opt: no-new-privileges:true` is **incompatible with firewall tabs** - `sudo` cannot elevate with this flag, breaking iptables/ipset/nft commands
-> - To change the listen port: set `PORT=8080` in `.env` and point your reverse proxy to `127.0.0.1:8080`
-
-Use [`docker-compose.fail2ban.yml`](docker-compose.fail2ban.yml) — it includes `network_mode: host`, `NET_ADMIN`, and fail2ban socket/group already configured. See [Installation Step 2](#-installation).
-
-Without these options, IPTables/IPSet/NFTables tabs will show a `Permission denied` or `no new privileges` error.
+The built-in Fail2ban plugin (fail2ban socket, iptables/ipset/nftables tabs, jail editing) was removed in v0.18.17: the container needs no fail2ban socket, no `NET_ADMIN` and no `sudo` any more.
 
 </details>
 
@@ -154,7 +125,7 @@ Without these options, IPTables/IPSet/NFTables tabs will show a `Permission deni
 
 ## 🚀 Installation
 
-> **Fail2ban is optional.** LogviewR works out of the box for viewing Apache, Nginx, NPM and system logs — no extra setup needed. The Fail2ban plugin is a powerful addition that lets you fully manage fail2ban (jails, bans, IPSet lists, firewall rules) from the dashboard, but it is not required.
+> **Fail2ban is optional.** LogviewR works out of the box for viewing Apache, Nginx, NPM and system logs, no extra setup needed. To see fail2ban bans, connect a [BanviewR](Docs/BANVIEWR.md) instance (read-only); nothing has to be set up on the host for it.
 
 **Step 1 - Create the application directory**
 
@@ -173,15 +144,6 @@ wget -O docker-compose.yml https://raw.githubusercontent.com/Erreur32/LogviewR/m
 ```
 
 The container uses `network_mode: host` and listens on port `7500` (`PORT` in `.env` to change it). There is no `ports:` mapping.
-
-**Only if you still use the legacy Fail2ban plugin** (replaced by [BanviewR](Docs/BANVIEWR.md), removed in v0.18.0), run the setup script once:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Erreur32/LogviewR/main/scripts/setup-fail2ban-access.sh | sudo bash
-```
-
-> The setup script automatically creates the `fail2ban` group, sets socket/SQLite permissions, and installs a systemd drop-in for persistence across reboots. The container itself auto-detects and joins the socket's owning group at startup, so no `.env` group ID is required.
-> Run it once on the Docker host — survives reboots automatically.
 
 **Step 3 - Start**
 
@@ -214,21 +176,12 @@ Dashboard available at `http://your-ip:7500`
 
 | File | Use | What it does |
 |------|------|-------------|
-| [`docker-compose.yml`](docker-compose.yml) | **Recommended** | Log viewer + legacy Fail2ban/firewall tabs, comments for BanviewR and MCP. `network_mode: host` + `NET_ADMIN`, port `7500`. |
-| [`docker-compose.fail2ban.yml`](docker-compose.fail2ban.yml) | Legacy | Same services as `docker-compose.yml`, without the BanviewR and MCP comments. |
+| [`docker-compose.yml`](docker-compose.yml) | **Recommended** | Log viewer, comments for BanviewR and MCP. `network_mode: host`, port `7500`, `no-new-privileges`. |
 | [`docker-compose.local.yml`](docker-compose.local.yml) | Development | Builds the image locally, port `5175`, bridge mode (`ports:`) described in comments. |
 
 See [Installation Step 2](#-installation) for download commands.
 
-> **Fail2ban optional rw mounts** (fail2ban mode only): The host filesystem is mounted `:ro` for security.
-> Two features need a dedicated rw bind mount (uncomment in `docker-compose.fail2ban.yml`):
->
-> | Feature | Uncomment `source:` |
-> |---------|---------------------|
-> | SQLite VACUUM (Fail2ban Config tab) | `/var/lib/fail2ban` |
-> | Config file editing from the UI (`jail.local` / `fail2ban.local`) | `/etc/fail2ban` |
->
-> Short-form mounts cannot override a `:ro` parent — the long-form syntax with `propagation: shared` is required.
+> **Upgrading from v0.18.16 or older:** `docker-compose.fail2ban.yml` is gone. An old compose file with `cap_add: NET_ADMIN`, the fail2ban socket mount or the rw `/etc/fail2ban` / `/var/lib/fail2ban` mounts still starts, those lines are just useless and can be removed.
 
 **Changing the port**: set `PORT=8080` in `.env`, then point your reverse proxy to that port.
 
@@ -298,7 +251,7 @@ LogviewR never needs root on the host to read logs. Three things decide what it 
 
 1. **Read-only mount.** `docker-compose.yml` mounts the whole host as `/host` with `- /:/host:ro`: the host `/var/log` is `/host/var/log` in the container (`/host/logs` is a shortcut to it). LogviewR cannot write or delete anything on the host.
 2. **Unprivileged user.** The entrypoint starts as root only to prepare groups, then runs the app as `node` (uid 65532 since v0.18.3, see [Container user](#container-user-logviewr_uid)) with `su-exec`. LogviewR reads exactly what a normal user in the same groups could read on the host.
-3. **Groups.** `node` joins the `adm` group (`group_add: "${ADM_GID:-4}"`). On Debian and Ubuntu most logs are `root:adm 640` (syslog, auth.log, kern.log, fail2ban.log...), so they are readable. At startup the entrypoint also joins the group owning `apache2/`, `httpd/`, `nginx/` and the fail2ban socket. Any other file (`mysql:mysql 660`, `clamav:clamav 640`, `root 600`) stays closed.
+3. **Groups.** `node` joins the `adm` group (`group_add: "${ADM_GID:-4}"`). On Debian and Ubuntu most logs are `root:adm 640` (syslog, auth.log, kern.log, fail2ban.log...), so they are readable. At startup the entrypoint also joins the group owning `apache2/`, `httpd/` and `nginx/`. Any other file (`mysql:mysql 660`, `clamav:clamav 640`, `root 600`) stays closed.
 
 On top of that, the app only opens files under `/var/log`, under the plugin base path, or under a path added in the plugin settings (`server/services/logPathGuard.ts`). A symbolic link pointing outside these folders is refused.
 
@@ -374,13 +327,12 @@ Since v0.18.3 the app runs as uid/gid **65532** by default. The image's `node` u
 
 ### Guides
 
-- **[Fail2ban with BanviewR](Docs/BANVIEWR.md)** - move to BanviewR in 4 steps: install, token, setup, where each old tab went
-- **[MCP Server](Docs/MCP_SERVER.md)** - read-only: query fail2ban state and logs from an AI agent (Claude Code, Claude Desktop, etc.)
-  - Since v0.18.16 there is no MCP write tool (no ban, unban or jail start/stop): bans are handled by BanviewR. Log content stays untrusted data for the agent, see [Prompt injection](Docs/MCP_SERVER.md#prompt-injection).
+- **[Fail2ban with BanviewR](Docs/BANVIEWR.md)** - set up BanviewR in 4 steps: install, token, setup, where each old tab went
+- **[MCP Server](Docs/MCP_SERVER.md)** - read-only: query logs, IP info and BanviewR bans from an AI agent (Claude Code, Claude Desktop, etc.)
+  - Every MCP tool is read-only (no ban, unban or jail start/stop): bans are handled by BanviewR. Log content stays untrusted data for the agent, see [Prompt injection](Docs/MCP_SERVER.md#prompt-injection).
 - **[REST API index](Docs/API.md)** - every route group with its auth and rate limit, response envelope, WebSocket paths
 - **[Log viewer](Docs/LOG_VIEWER.md)** - sources, filters, live tail, search across all logs, custom regex and generator, error summary
 - **[Security](Docs/SECURITY.md)** - login lockout, audit log, trusted IPs, reverse proxy, hardening checklist
-- **[Notifications](Docs/NOTIFICATIONS.md)** - webhooks (Discord, generic) and Telegram
 - **[Metrics exporters](Docs/EXPORTERS.md)** - Prometheus (scrape token), InfluxDB, MQTT / Home Assistant
 - **[Database](Docs/DATABASE.md)** - where the data lives, vacuum, health, backups
 - **[Domain favicons](Docs/FAVICONS.md)** - icons fetched by the server from each site (LAN domains included, no third-party service), API and MCP tool

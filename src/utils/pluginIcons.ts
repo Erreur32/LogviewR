@@ -5,7 +5,6 @@
  */
 
 import apacheIcon from '../icons/apache.svg';
-import fail2banIcon from '../icons/fail2ban.svg';
 import banviewrIcon from '../icons/banviewr.svg';
 import nginxIcon from '../icons/nginx.svg';
 import npmIcon from '../icons/npm.svg';
@@ -29,8 +28,6 @@ export interface PluginIconInfo {
  */
 export function getPluginIcon(pluginId: string, osType?: string): string {
   switch (pluginId) {
-    case 'fail2ban':
-      return fail2banIcon;
     case 'banviewr':
       return banviewrIcon;
     case 'apache':
@@ -73,8 +70,6 @@ export function getPluginIcon(pluginId: string, osType?: string): string {
  */
 export function getPluginName(pluginId: string): string {
   switch (pluginId) {
-    case 'fail2ban':
-      return 'Fail2ban';
     case 'banviewr':
       return 'BanviewR';
     case 'apache':

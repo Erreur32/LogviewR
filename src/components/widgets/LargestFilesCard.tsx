@@ -5,8 +5,8 @@ import { api } from '../../api/client';
 import { getPluginIcon } from '../../utils/pluginIcons';
 import { Tooltip } from '../ui/Tooltip';
 import { formatBytes, displayPath } from '../../utils/constants';
-import { F2bTooltip, TT } from '../../pages/fail2ban/helpers';
-import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
+import { InfoTooltip, TT } from '../ui/InfoTooltip';
+import { DomainInitial } from '../ui/DomainInitial';
 import { Switch } from '../settings/SettingsUi';
 import { CollapsibleCard } from '../settings/SettingsUi';
 
@@ -222,7 +222,7 @@ export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
                                                     </div>
                                                 </td>
                                                 <td className="px-4 py-2.5">
-                                                    <F2bTooltip
+                                                    <InfoTooltip
                                                         title={file.path.split('/').pop() || file.path}
                                                         color="muted"
                                                         width={360}
@@ -245,7 +245,7 @@ export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
                                                         >
                                                             {displayPath(file.path)}
                                                         </a>
-                                                    </F2bTooltip>
+                                                    </InfoTooltip>
                                                 </td>
                                                 <td className="px-4 py-2.5">
                                                     {/* Web logs only (Apache, Nginx, NPM): favicon fetched by the server, LAN sites too */}

@@ -4,6 +4,8 @@ Cette page liste toutes les routes HTTP du serveur LogviewR, regroupées par poi
 
 🇬🇧 [English version](API.md)
 
+> **Changements de la 0.18.17.** Le plugin Fail2ban intégré est retiré avec toutes les routes `/api/plugins/fail2ban/*`, de même que `/api/notifications/*` (webhooks, Telegram, alertes de ban dans l'application). fail2ban se lit par `/api/banviewr`.
+
 > **Changements de la 0.17.9.** L'inscription ne crée que le premier admin, puis répond 403. Chaque requête authentifiée relit le compte (rôle lu en base ; un compte désactivé, supprimé ou dont le mot de passe a changé perd ses jetons) ; `PUT /api/users/:id` renvoie un nouveau `token` après un changement de son propre mot de passe. Les lectures brutes du plugin Fail2ban (`filters/:name`, `actions/:name`, `config`, `config/parsed`, `db-export`, sauvegardes, `backup/full`) sont réservées aux admins. `GET /api/plugins[/:id]` masque les réglages secrets aux non-admins. `/ws/logs` est réservé aux admins. `GET /files/:fileId/logs` et `/files/:id/stats` appliquent le contrôle des répertoires de logs. `/api/users/check` ne renvoie plus `userCount`.
 
 > **Changements de la 0.17.8.** `GET /api/system/server`, `/network` et `/server/docker` demandent désormais une authentification ; `GET /api/system/environment` aussi (30/min). `GET /api/metrics/prometheus` répond 404 tant que l'export est désactivé, et exige sinon le jeton de collecte (`Bearer lvr_metrics_...`) ou un JWT de session, 60/min : **les scrapers existants doivent ajouter le jeton** ([EXPORTERS.fr.md](EXPORTERS.fr.md#jeton-de-collecte)). Les lectures par chemin du visualiseur de logs n'acceptent que les fichiers situés sous les répertoires de logs configurés pour le plugin (403 sinon). Désormais réservés aux admins : les écritures du visualiseur sur les sources, les entrées de fichiers et les regex personnalisées, `POST /api/updates/config`, et toutes les routes autres que GET du plugin Fail2ban. `POST /api/system/security` vérifie ses bornes (400). L'IP du client est lue dans `X-Forwarded-For` de droite à gauche, à travers les seuls proxys de confiance ([SECURITY.fr.md](SECURITY.fr.md#ip-du-client-et-trusted_proxy_ips)).
@@ -58,7 +60,7 @@ Source : `server/routes/api-docs.ts`. Cette page couvre les autres routes.
 
 ### Nombre de routes
 
-Environ 262 routes HTTP plus 2 chemins WebSocket, dont 107 appartiennent au plugin Fail2ban, obsolète.
+Environ 147 routes HTTP plus 2 chemins WebSocket. Les 107 routes du plugin Fail2ban (`/api/plugins/fail2ban/*`) et les 8 routes de `/api/notifications/*` ont été retirées en v0.18.17.
 
 ## Résumé
 
@@ -67,7 +69,6 @@ Environ 262 routes HTTP plus 2 chemins WebSocket, dont 107 appartiennent au plug
 | `/api/health` | 1 | aucun | aucune | `server/index.ts` |
 | `/api/users` | 10 | variable | par route (en mémoire) | `server/routes/users.ts` |
 | `/api/plugins` | 9 | auth / admin | 30/min sur `npm/*` | `server/routes/plugins.ts` |
-| `/api/plugins/fail2ban` | 107 | auth (GET) / admin (écritures) | 300/min (toutes routes) | `server/plugins/fail2ban/Fail2banPlugin.ts` (obsolète) |
 | `/api/banviewr` | 8 | auth / admin | 240/min | `server/routes/banviewr.ts` |
 | `/api/log-viewer` | 41 | auth / admin | 150/min | `server/routes/log-viewer.ts` |
 | `/api/logs` | 4 | admin | 30/min | `server/routes/logs.ts` |
@@ -80,7 +81,6 @@ Environ 262 routes HTTP plus 2 chemins WebSocket, dont 107 appartiennent au plug
 | `/api/settings` | 6 | auth / admin | aucune | `server/routes/settings.ts` |
 | `/api/mcp` | 15 | admin | 30/min | `server/routes/mcp.ts` |
 | `/mcp` | 3 | jeton MCP | 60/min | `server/mcp/httpTransport.ts` |
-| `/api/notifications` | 8 | auth / admin | aucune | `server/routes/notifications.ts` |
 | `/api/updates` | 3 | auth / admin | aucune | `server/routes/updates.ts` |
 | `/api/debug` | 4 | admin | aucune | `server/routes/debug.ts` |
 | `/api/security` | 6 | admin | aucune | `server/routes/security.ts` |
@@ -130,30 +130,7 @@ Limite de débit : 30/min sur les trois routes `npm/*` seulement.
 | POST | `/npm/detect-layout` | admin | Détecter la disposition des logs NPM |
 | GET | `/npm/domain-map` | auth | Correspondance hôtes proxy NPM vers domaines |
 
-Chaque plugin peut aussi monter son propre routeur sous `/api/plugins/<id>`. Seul le plugin Fail2ban le fait. À noter : ce routeur est enregistré **après** les routes génériques ci-dessus, donc une route de plugin `GET /stats`, `POST /config` ou `POST /test` serait masquée par `/:id/stats`, `/:id/config` et `/:id/test` (Express : la première route enregistrée gagne). Le plugin Fail2ban n'a aucune de ces trois routes.
-
-## Plugin Fail2ban (obsolète) : `/api/plugins/fail2ban`
-
-> **Obsolète.** Le plugin Fail2ban intégré est remplacé par l'[intégration BanviewR](BANVIEWR.fr.md) et sera **supprimé en v0.18.0**. Ne pas construire de nouveau client sur ces routes : utiliser `/api/banviewr`.
-
-Accès : `requireAuth` sur chaque route ; depuis la 0.17.8, toute route autre que GET (ban/unban, jails, filtres, actions, config, ipset, iptables, listes de blocage, sauvegardes, restaurations, `db-import`) exige en plus **admin**. `db-import` ne garde que les vraies colonnes de chaque table (`PRAGMA table_info`) et les met entre guillemets. Limite de débit : 300/min par IP sur l'ensemble des routes (en mémoire), plus 30/min sur les routes d'audit et 10/min sur certaines routes d'écriture (`express-rate-limit`). 107 routes, par domaine :
-
-| Domaine | Routes | Contenu |
-|---|---|---|
-| `check`, `check-npm`, `status`, `sync-state`, `sync-status`, `events/since`, `history` | 7 | Diagnostic, état des jails, synchronisation et historique des bans |
-| `ban`, `unban`, `reload` | 3 | Actions fail2ban-client |
-| `jails/*` | 5 | Paramètres de jail, démarrage, arrêt, création |
-| `filters/*`, `actions/*` | 8 | Lire, enregistrer et tester filtres et actions |
-| `config/*` | 10 | Lecture et écriture de fail2ban.conf / jail.local, édition brute, vacuum, service, remise à zéro |
-| `whitelist/*` | 2 | Statistiques de liste blanche, IP sûres bannies |
-| `map/*`, `geo/:ip`, `dns/batch`, `ip/:ip`, `tracker`, `failing-ips`, `bans-today`, `tops/*` | 13 | Carte, géolocalisation, DNS inverse, vue par IP, classements |
-| `audit/*`, `app-audit`, `firewall-audit` | 5 | Vues d'audit |
-| `iptables/*` | 16 | Règles, tables, ban/unban, sauvegardes, retour arrière |
-| `ipset/*` | 14 | Ensembles, entrées, import, historique, sauvegardes |
-| `nftables` | 1 | Règles nftables |
-| `blocklists/*` | 7 | Listes de blocage externes : état, rafraîchissement, ajout, retrait, test |
-| `logs`, `logs/tail` | 2 | Journal de fail2ban |
-| `db-export`, `db-import`, `db-snapshot(s)/*`, `backup/*` | 14 | Export/import de base, instantanés, sauvegarde complète et restauration |
+Un plugin peut aussi monter son propre routeur sous `/api/plugins/<id>` (`getRoutes()`). Aucun ne le fait depuis la v0.18.17. À noter : ce routeur est enregistré **après** les routes génériques ci-dessus, donc une route de plugin `GET /stats`, `POST /config` ou `POST /test` serait masquée par `/:id/stats`, `/:id/config` et `/:id/test` (Express : la première route enregistrée gagne).
 
 ## Intégration BanviewR : `/api/banviewr`
 
@@ -164,7 +141,7 @@ Accès : `requireAuth` sur tout le routeur, `requireAdmin` là où c'est indiqu�
 | GET | `/config` | admin | URL de BanviewR, activation (le jeton n'est jamais relu) |
 | POST | `/config` | admin | Enregistrer les réglages |
 | POST | `/test` | admin | Tester les réglages enregistrés |
-| POST | `/migrate` | admin | Passer du plugin Fail2ban à BanviewR (test, activation de BanviewR, désactivation de Fail2ban) |
+| POST | `/migrate` | admin | Tester les réglages enregistrés, puis activer le plugin BanviewR (chemin gardé de l'ancienne migration) |
 | GET | `/status` | auth | Intégration utilisable ou non, URL de l'interface BanviewR |
 | GET | `/banned-ips` | auth | Adresses bannies actives (badges du visualiseur de logs) |
 | GET | `/ip/:ip` | auth | Historique, bans actifs et listes de blocage d'une adresse |
@@ -339,21 +316,6 @@ Transport Streamable HTTP, sans état, actif seulement s'il est activé dans Ré
 | POST | `/mcp` | Requêtes MCP JSON-RPC 2.0 |
 | GET | `/mcp` | 405 (sans état, pas de flux SSE) |
 | DELETE | `/mcp` | 405 (aucune session à supprimer) |
-
-## Notifications : `/api/notifications`
-
-Limite de débit : aucune.
-
-| Méthode | Chemin | Accès | Rôle |
-|---|---|---|---|
-| GET | `/prefs` | auth | Préférences de notification |
-| POST | `/prefs` | admin | Enregistrer les préférences |
-| GET | `/webhooks` | admin | Liste des webhooks |
-| POST | `/webhooks` | admin | Créer un webhook |
-| PUT | `/webhooks/:id` | admin | Modifier un webhook |
-| DELETE | `/webhooks/:id` | admin | Supprimer un webhook |
-| POST | `/webhooks/:id/test` | admin | Envoyer un message de test |
-| POST | `/telegram/verify` | admin | Vérifier un jeton de bot / chat Telegram |
 
 ## Mises à jour : `/api/updates`
 

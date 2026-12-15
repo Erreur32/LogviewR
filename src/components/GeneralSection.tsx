@@ -206,22 +206,7 @@ const UpdateCheckCard: React.FC = () => {
 // ── Default page ──────────────────────────────────────────────────────────────
 
 // Module-level cache so the card keeps its values across tab switches
-let _defaultPageCache: { defaultPage: string; defaultPluginId: string; defaultLogFile: string; defaultFail2banTab: string; rememberLastFile: boolean } | null = null;
-
-const FAIL2BAN_TABS = [
-  { id: 'jails',   label: 'Jails' },
-  { id: 'tracker', label: 'Tracker IPs' },
-  { id: 'stats',   label: 'Stats' },
-  { id: 'filtres', label: 'Filtres' },
-  { id: 'actions', label: 'Actions' },
-  { id: 'ban',     label: 'Ban Manager' },
-  { id: 'carte',   label: 'Carte' },
-  { id: 'iptables',label: 'IPTables' },
-  { id: 'ipset',   label: 'IPSet' },
-  { id: 'nftables',label: 'NFTables' },
-  { id: 'config',  label: 'Config' },
-  { id: 'audit',   label: 'Audit' },
-];
+let _defaultPageCache: { defaultPage: string; defaultPluginId: string; defaultLogFile: string; rememberLastFile: boolean } | null = null;
 
 const DefaultPageCard: React.FC = () => {
   const { t } = useTranslation();
@@ -229,10 +214,8 @@ const DefaultPageCard: React.FC = () => {
   const [defaultPage, setDefaultPage] = useState<string>(_defaultPageCache?.defaultPage ?? 'dashboard');
   const [defaultPluginId, setDefaultPluginId] = useState<string>(_defaultPageCache?.defaultPluginId ?? '');
   const [defaultLogFile, setDefaultLogFile] = useState<string>(_defaultPageCache?.defaultLogFile ?? '');
-  const [defaultFail2banTab, setDefaultFail2banTab] = useState<string>(_defaultPageCache?.defaultFail2banTab ?? 'jails');
   const [rememberLastFile, setRememberLastFile] = useState<boolean>(_defaultPageCache?.rememberLastFile ?? true);
-  const fail2banActive = plugins.some(p => p.id === 'fail2ban' && p.enabled);
-  // /fail2ban is served by BanviewR once the old plugin is off: the page stays a valid default
+  // /fail2ban is the BanviewR page: a valid default while the BanviewR plugin is on
   const banviewrActive = plugins.some(p => p.id === 'banviewr' && p.enabled);
   const [availableLogFiles, setAvailableLogFiles] = useState<Array<{ path: string; type: string }>>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -242,7 +225,7 @@ const DefaultPageCard: React.FC = () => {
   // Values as stored on the server: nothing is saved until the form differs from them
   // (opening the screen used to send a save with the values it had just read).
   const savedSnapshotRef = useRef<string | null>(null);
-  const snapshot = JSON.stringify([defaultPage, defaultPluginId, defaultLogFile, defaultFail2banTab, rememberLastFile]);
+  const snapshot = JSON.stringify([defaultPage, defaultPluginId, defaultLogFile, rememberLastFile]);
 
   useEffect(() => {
     const fetchSettings = async () => {
@@ -251,22 +234,19 @@ const DefaultPageCard: React.FC = () => {
           defaultPage?: string;
           defaultPluginId?: string;
           defaultLogFile?: string;
-          defaultFail2banTab?: string;
           rememberLastFile?: boolean;
         }>('/api/system/general');
         if (response.success && response.result) {
           const dp = response.result.defaultPage || 'dashboard';
           const dpi = response.result.defaultPluginId || '';
           const dlf = response.result.defaultLogFile || '';
-          const dft = response.result.defaultFail2banTab || 'jails';
           const rlf = response.result.rememberLastFile !== undefined ? response.result.rememberLastFile : true;
-          _defaultPageCache = { defaultPage: dp, defaultPluginId: dpi, defaultLogFile: dlf, defaultFail2banTab: dft, rememberLastFile: rlf };
+          _defaultPageCache = { defaultPage: dp, defaultPluginId: dpi, defaultLogFile: dlf, rememberLastFile: rlf };
           setDefaultPage(dp);
           setDefaultPluginId(dpi);
           setDefaultLogFile(dlf);
-          setDefaultFail2banTab(dft);
           setRememberLastFile(rlf);
-          savedSnapshotRef.current = JSON.stringify([dp, dpi, dlf, dft, rlf]);
+          savedSnapshotRef.current = JSON.stringify([dp, dpi, dlf, rlf]);
         }
       } catch (error) {
         console.error('Failed to fetch default page settings:', error);
@@ -316,11 +296,10 @@ const DefaultPageCard: React.FC = () => {
           defaultPage,
           defaultPluginId: defaultPage === 'log-viewer' ? defaultPluginId : undefined,
           defaultLogFile: defaultPage === 'log-viewer' && defaultPluginId ? defaultLogFile : undefined,
-          defaultFail2banTab: defaultPage === 'fail2ban' ? defaultFail2banTab : undefined,
           rememberLastFile
         });
         if (response.success) {
-          savedSnapshotRef.current = JSON.stringify([defaultPage, defaultPluginId, defaultLogFile, defaultFail2banTab, rememberLastFile]);
+          savedSnapshotRef.current = JSON.stringify([defaultPage, defaultPluginId, defaultLogFile, rememberLastFile]);
           setSaveState('saved');
         } else {
           console.error('Auto-save failed:', response);
@@ -331,7 +310,7 @@ const DefaultPageCard: React.FC = () => {
         setSaveState('error');
       }
     }, 500);
-  }, [defaultPage, defaultPluginId, defaultLogFile, defaultFail2banTab, rememberLastFile]);
+  }, [defaultPage, defaultPluginId, defaultLogFile, rememberLastFile]);
 
   // Auto-save on changes
   useEffect(() => {
@@ -379,8 +358,8 @@ const DefaultPageCard: React.FC = () => {
         >
           <option value="dashboard">{t('admin.general.defaultPageSection.dashboard')}</option>
           <option value="log-viewer">{t('admin.general.defaultPageSection.logViewer')}</option>
-          {(fail2banActive || banviewrActive || defaultPage === 'fail2ban') && (
-            <option value="fail2ban">{fail2banActive ? 'Fail2ban' : 'Fail2ban (BanviewR)'}</option>
+          {(banviewrActive || defaultPage === 'fail2ban') && (
+            <option value="fail2ban">Fail2ban (BanviewR)</option>
           )}
         </select>
       </SettingRow>
@@ -427,26 +406,6 @@ const DefaultPageCard: React.FC = () => {
               ))}
             </select>
           )}
-        </SettingRow>
-      )}
-
-      {defaultPage === 'fail2ban' && fail2banActive && (
-        <SettingRow
-          sub
-          label={t('admin.general.defaultPageSection.defaultFail2banTab', 'Onglet par défaut')}
-          help={t('admin.general.defaultPageSection.defaultFail2banTabDescription', "Onglet affiché à l'ouverture de la page Fail2ban")}
-          htmlFor="general-default-f2b-tab"
-        >
-          <select
-            id="general-default-f2b-tab"
-            value={defaultFail2banTab}
-            onChange={(e) => setDefaultFail2banTab(e.target.value)}
-            className={`w-48 ${FIELD_CLASS}`}
-          >
-            {FAIL2BAN_TABS.map(tab => (
-              <option key={tab.id} value={tab.id}>{tab.label}</option>
-            ))}
-          </select>
         </SettingRow>
       )}
 

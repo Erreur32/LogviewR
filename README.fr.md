@@ -111,40 +111,11 @@ LogviewR peut lire fail2ban depuis une instance [BanviewR](https://github.com/Er
 
 **Lecture seule par construction :** LogviewR n'envoie que des requêtes `GET`, prises dans une liste fermée de routes de lecture de BanviewR. Bannir, débannir, modifier une jail et la configuration fail2ban restent dans BanviewR (la configuration n'est pas affichée dans LogviewR : elle peut contenir des clés d'API). Les badges « IP bannie » du visualiseur viennent aussi de BanviewR une fois l'intégration configurée.
 
-**Mise en place** (guide pas à pas : [Docs/BANVIEWR.fr.md](Docs/BANVIEWR.fr.md)) : dans BanviewR, *Administration → Jetons API*, créez un jeton de portée `read` sans restriction d'hôte. Dans LogviewR, *Réglages → Plugins*, cliquez la carte **BanviewR** : indiquez l'adresse de BanviewR, collez le jeton, enregistrez, *Tester la connexion*, puis *Migrer maintenant* (active le plugin BanviewR, désactive le plugin Fail2ban). Les administrateurs qui ont encore le plugin Fail2ban actif se voient proposer cette migration à l'ouverture de LogviewR, et par le bouton **Migrer** de la carte Fail2ban. Le jeton reste sur le serveur LogviewR, le navigateur ne le voit jamais. `BANVIEWR_URL` et `BANVIEWR_TOKEN` peuvent aussi les fixer par l'environnement.
+**Mise en place** (guide pas à pas : [Docs/BANVIEWR.fr.md](Docs/BANVIEWR.fr.md)) : dans BanviewR, *Administration → Jetons API*, créez un jeton de portée `read` sans restriction d'hôte. Dans LogviewR, *Réglages → Plugins*, cliquez la carte **BanviewR** : indiquez l'adresse de BanviewR, collez le jeton, enregistrez, *Tester la connexion*, puis **Activer le plugin BanviewR**. Le jeton reste sur le serveur LogviewR, le navigateur ne le voit jamais. `BANVIEWR_URL` et `BANVIEWR_TOKEN` peuvent aussi les fixer par l'environnement.
 
-Le plugin Fail2ban intégré ci-dessous est obsolète : il fonctionne encore dans cette version et sera retiré au profit du plugin BanviewR dans une prochaine version.
+La page `/fail2ban` affiche toujours BanviewR (`/banviewr` y redirige). Sans BanviewR configuré, elle affiche un écran « non configuré ».
 
-</details>
-
-<details>
-<summary><strong>🛡️ Fail2ban</strong> — surveillance des jails et IPs bannies</summary>
-
-**Onglets** : Jails · Filtres · Actions · Tracker IPs · Carte · Ban Manager · Stats · IPTables · IPSet · NFTables · Config · Audit
-
-**Prérequis :** fail2ban installé et actif sur l'hôte. Configuration hôte requise — voir [Installation Étape 2](#-installation).
-
-Pour vérifier : **Administration → Plugins → Fail2ban → Diagnostic**.
-
----
-
-**Onglets Pare-feu en Docker (IPTables · IPSet · NFTables)**
-
-Ces onglets nécessitent deux conditions **cumulatives** — ni l'une ni l'autre seule ne suffit :
-
-| Condition | Rôle |
-|-----------|------|
-| `network_mode: host` | Partage l'espace réseau de l'hôte — le conteneur voit les règles iptables/ipset/nft de l'hôte |
-| `cap_add: NET_ADMIN` | Capacité Linux requise par le noyau pour la lecture/écriture netfilter |
-
-> ⚠️ **Trois incompatibilités à connaître :**
-> - `network_mode: host` est **incompatible avec `ports:`** — supprimer `ports:` et utiliser `PORT=7500` dans `environment:` à la place
-> - `security_opt: no-new-privileges:true` est **incompatible avec les onglets pare-feu** — `sudo` ne peut pas élever les privilèges avec cet indicateur, ce qui casse les commandes iptables/ipset/nft
-> - Pour changer le port d'écoute : définir `PORT=8080` dans `.env` et pointer le reverse proxy vers `127.0.0.1:8080`
-
-Utilisez [`docker-compose.fail2ban.yml`](docker-compose.fail2ban.yml) — il inclut `network_mode: host`, `NET_ADMIN`, et le socket/groupe fail2ban déjà configurés. Voir [Installation Étape 2](#-installation).
-
-Sans ces options, les onglets IPTables/IPSet/NFTables afficheront une erreur `Permission denied` ou `no new privileges`.
+Le plugin Fail2ban intégré (socket fail2ban, onglets iptables/ipset/nftables, édition des jails) a été retiré en v0.18.17 : le conteneur n'a plus besoin du socket fail2ban, ni de `NET_ADMIN`, ni de `sudo`.
 
 </details>
 
@@ -154,7 +125,7 @@ Sans ces options, les onglets IPTables/IPSet/NFTables afficheront une erreur `Pe
 
 ## 🚀 Installation
 
-> **Fail2ban est optionnel.** LogviewR fonctionne directement pour visualiser les logs Apache, Nginx, NPM et système — aucune configuration supplémentaire nécessaire. Le plugin Fail2ban est un plus puissant qui permet de gérer entièrement fail2ban (jails, bans, listes IPSet, règles pare-feu) depuis le dashboard, mais il n'est pas requis.
+> **Fail2ban est optionnel.** LogviewR fonctionne directement pour visualiser les logs Apache, Nginx, NPM et système, sans configuration supplémentaire. Pour voir les bannissements fail2ban, connectez une instance [BanviewR](Docs/BANVIEWR.fr.md) (lecture seule) ; rien n'est à préparer sur l'hôte pour cela.
 
 **Étape 1 — Créer le répertoire de l'application**
 
@@ -173,15 +144,6 @@ wget -O docker-compose.yml https://raw.githubusercontent.com/Erreur32/LogviewR/m
 ```
 
 Le conteneur utilise `network_mode: host` et écoute sur le port `7500` (`PORT` dans `.env` pour le changer). Il n'y a pas de mapping `ports:`.
-
-**Seulement si vous utilisez encore l'ancien plugin Fail2ban** (remplacé par [BanviewR](Docs/BANVIEWR.fr.md), retiré en v0.18.0), lancez une fois le script de configuration :
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Erreur32/LogviewR/main/scripts/setup-fail2ban-access.sh | sudo bash
-```
-
-> Le script crée automatiquement le groupe `fail2ban`, règle les permissions du socket/SQLite, et installe un drop-in systemd pour la persistance aux redémarrages. Le conteneur détecte et rejoint lui-même le groupe propriétaire du socket au démarrage, aucune variable de groupe n'est donc requise dans `.env`.
-> À lancer une seule fois sur l'hôte Docker — survit aux redémarrages automatiquement.
 
 **Étape 3 — Démarrer**
 
@@ -214,21 +176,12 @@ Dashboard disponible à `http://votre-ip:7500`
 
 | Fichier | Usage | Description |
 |---------|------|-------------|
-| [`docker-compose.yml`](docker-compose.yml) | **Recommandé** | Visualisation des logs + anciens onglets Fail2ban/pare-feu, commentaires pour BanviewR et MCP. `network_mode: host` + `NET_ADMIN`, port `7500`. |
-| [`docker-compose.fail2ban.yml`](docker-compose.fail2ban.yml) | Ancien | Mêmes services que `docker-compose.yml`, sans les commentaires BanviewR et MCP. |
+| [`docker-compose.yml`](docker-compose.yml) | **Recommandé** | Visualisation des logs, commentaires pour BanviewR et MCP. `network_mode: host`, port `7500`, `no-new-privileges`. |
 | [`docker-compose.local.yml`](docker-compose.local.yml) | Développement | Construit l'image en local, port `5175`, mode bridge (`ports:`) décrit en commentaire. |
 
 Voir [Installation Étape 2](#-installation) pour les commandes de téléchargement.
 
-> **Montages rw optionnels Fail2ban** (mode fail2ban uniquement) : le filesystem hôte est monté en `:ro` pour la sécurité.
-> Deux fonctionnalités nécessitent un montage rw dédié (à décommenter dans `docker-compose.fail2ban.yml`) :
->
-> | Fonctionnalité | Décommenter `source:` |
-> |----------------|----------------------|
-> | VACUUM SQLite (onglet Config Fail2ban) | `/var/lib/fail2ban` |
-> | Édition des fichiers de config depuis l'UI (`jail.local` / `fail2ban.local`) | `/etc/fail2ban` |
->
-> Les montages courts ne peuvent pas overrider un parent `:ro` — la syntaxe longue avec `propagation: shared` est obligatoire.
+> **Mise à jour depuis la v0.18.16 ou avant :** `docker-compose.fail2ban.yml` n'existe plus. Un ancien fichier compose avec `cap_add: NET_ADMIN`, le montage du socket fail2ban ou les montages rw `/etc/fail2ban` / `/var/lib/fail2ban` démarre toujours : ces lignes ne servent simplement plus et peuvent être retirées.
 
 **Changer le port** : `PORT=8080` dans `.env`, puis pointer le reverse proxy vers ce port.
 
@@ -298,7 +251,7 @@ LogviewR n'a jamais besoin d'être root sur la machine pour lire les logs. Trois
 
 1. **Montage en lecture seule.** `docker-compose.yml` monte toute la machine sous `/host` avec `- /:/host:ro` : le `/var/log` de la machine devient `/host/var/log` dans le conteneur (`/host/logs` en est un raccourci). LogviewR ne peut rien écrire ni effacer sur la machine.
 2. **Utilisateur sans privilège.** L'entrypoint démarre en root uniquement pour préparer les groupes, puis lance l'application en `node` (uid 65532 depuis la v0.18.3, voir [Utilisateur du conteneur](#utilisateur-du-conteneur-logviewr_uid)) avec `su-exec`. LogviewR lit exactement ce qu'un utilisateur normal, membre des mêmes groupes, pourrait lire sur la machine.
-3. **Groupes.** `node` rejoint le groupe `adm` (`group_add: "${ADM_GID:-4}"`). Sur Debian et Ubuntu, la plupart des logs sont en `root:adm 640` (syslog, auth.log, kern.log, fail2ban.log...), donc lisibles. Au démarrage, l'entrypoint rejoint aussi le groupe propriétaire de `apache2/`, `httpd/`, `nginx/` et de la socket fail2ban. Tout autre fichier (`mysql:mysql 660`, `clamav:clamav 640`, `root 600`) reste fermé.
+3. **Groupes.** `node` rejoint le groupe `adm` (`group_add: "${ADM_GID:-4}"`). Sur Debian et Ubuntu, la plupart des logs sont en `root:adm 640` (syslog, auth.log, kern.log, fail2ban.log...), donc lisibles. Au démarrage, l'entrypoint rejoint aussi le groupe propriétaire de `apache2/`, `httpd/` et `nginx/`. Tout autre fichier (`mysql:mysql 660`, `clamav:clamav 640`, `root 600`) reste fermé.
 
 En plus, l'application n'ouvre que les fichiers sous `/var/log`, sous le chemin de base du plugin, ou sous un chemin ajouté dans les réglages du plugin (`server/services/logPathGuard.ts`). Un lien symbolique qui sort de ces dossiers est refusé.
 
@@ -374,13 +327,12 @@ Depuis la v0.18.3, l'application tourne par défaut avec l'uid/gid **65532**. L'
 
 ### Guides
 
-- **[Fail2ban avec BanviewR](Docs/BANVIEWR.fr.md)** : passer à BanviewR en 4 étapes (installation, jeton, réglages, où retrouver chaque ancien onglet)
-- **[Serveur MCP](Docs/MCP_SERVER.fr.md)** : en lecture seule, interroger l'état de fail2ban et les logs depuis un agent IA (Claude Code, Claude Desktop, etc.)
-  - Depuis la v0.18.16, il n'y a plus aucun outil MCP d'écriture (ni ban, ni déban, ni démarrage/arrêt de jail) : les bannissements sont gérés par BanviewR. Le contenu des logs reste une donnée non fiable pour l'agent, voir [Injection de prompt](Docs/MCP_SERVER.fr.md#prompt-injection).
+- **[Fail2ban avec BanviewR](Docs/BANVIEWR.fr.md)** : mettre en place BanviewR en 4 étapes (installation, jeton, réglages, où retrouver chaque ancien onglet)
+- **[Serveur MCP](Docs/MCP_SERVER.fr.md)** : en lecture seule, interroger les logs, les infos d'une IP et les bannissements de BanviewR depuis un agent IA (Claude Code, Claude Desktop, etc.)
+  - Tous les outils MCP sont en lecture seule (ni ban, ni déban, ni démarrage/arrêt de jail) : les bannissements sont gérés par BanviewR. Le contenu des logs reste une donnée non fiable pour l'agent, voir [Injection de prompt](Docs/MCP_SERVER.fr.md#prompt-injection).
 - **[Index de l'API REST](Docs/API.fr.md)** : chaque groupe de routes avec son authentification et sa limite de requêtes, enveloppe des réponses, chemins WebSocket
 - **[Visionneuse de logs](Docs/LOG_VIEWER.fr.md)** : sources, filtres, suivi en direct, recherche dans tous les logs, regex personnalisées et générateur, résumé des erreurs
 - **[Sécurité](Docs/SECURITY.fr.md)** : blocage des connexions, journal d'audit, IP de confiance, reverse proxy, liste de durcissement
-- **[Notifications](Docs/NOTIFICATIONS.fr.md)** : webhooks (Discord, générique) et Telegram
 - **[Exports de métriques](Docs/EXPORTERS.fr.md)** : Prometheus (jeton de collecte), InfluxDB, MQTT / Home Assistant
 - **[Base de données](Docs/DATABASE.fr.md)** : emplacement des données, vacuum, santé, sauvegardes
 - **[Favicons des domaines](Docs/FAVICONS.fr.md)** : icônes récupérées par le serveur sur chaque site (domaines locaux compris, aucun service tiers), API et outil MCP

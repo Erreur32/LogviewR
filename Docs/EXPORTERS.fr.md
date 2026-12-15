@@ -10,7 +10,7 @@ LogviewR peut fournir ses propres métriques à votre supervision de trois faço
 
 Les trois se règlent dans **Paramètres > Métriques** (admin seulement). L'onglet contient trois sous-onglets : **MQTT / HA** (ouvert en premier), **Prometheus** et **InfluxDB**.
 
-> **Les éléments fail2ban sont obsolètes.** Le plugin Fail2ban est remplacé par l'intégration BanviewR en lecture seule ([BANVIEWR.fr.md](BANVIEWR.fr.md)). Tout ce qui est marqué **[fail2ban]** ci-dessous est alimenté par l'historique des bans du plugin. Une fois la migration faite (plugin désactivé), ces éléments ne reçoivent plus de nouveaux bans, et **la v0.18.0 les supprime**. Les autres métriques sont propres à LogviewR et restent.
+> **Éléments fail2ban retirés en v0.18.17.** Le plugin Fail2ban intégré n'existant plus, les métriques Prometheus `logviewr_fail2ban_*`, les lignes InfluxDB `fail2ban` / `fail2ban_jail`, les capteurs MQTT `bans_today`, `unique_ips`, `active_bans` et le message par jail ne sont plus publiés. Retirez-les de vos tableaux de bord et alertes ; pour les bans, utilisez BanviewR ([BANVIEWR.fr.md](BANVIEWR.fr.md)) et ses propres notifications. Toutes les métriques ci-dessous sont propres à LogviewR.
 
 ## Sommaire
 
@@ -111,19 +111,6 @@ Tous les noms commencent par `logviewr_`. Ce sont des gauges sauf mention contra
 | `logviewr_scan_db_entries_scans`, `_history`, `_size_bytes`, `_oldest_entry` | Taille des tables de scan réseau (normalement 0). |
 | `logviewr_scan_scheduler_enabled`, `_runs_total`, `_last_run`, `_next_run` | État du planificateur de scan (normalement 0). |
 
-**[fail2ban]** (supprimées en v0.18.0)
-
-| Métrique | Labels | Signification |
-|---|---|---|
-| `logviewr_fail2ban_available` | | 1 si la table d'historique des bans existe, sinon 0 |
-| `logviewr_fail2ban_bans_today_total` | | Bans depuis minuit (heure du serveur) |
-| `logviewr_fail2ban_unique_ips_today` | | IP distinctes bannies aujourd'hui |
-| `logviewr_fail2ban_active_bans_total` | | Bans encore actifs (permanents ou non expirés) |
-| `logviewr_fail2ban_total_bans_ever` | | Tous les bans de l'historique (counter) |
-| `logviewr_fail2ban_jail_bans_today` | `jail` | Bans du jour par jail |
-
-Après la migration vers BanviewR, ces valeurs ne sont plus alimentées : les compteurs « du jour » tombent à 0 à minuit et le nombre de bans actifs ne reflète plus que d'anciens bans. Retirez-les de vos tableaux de bord et alertes ; utilisez les notifications de BanviewR pour les bans.
-
 ## InfluxDB
 
 ### Fonctionnement
@@ -170,8 +157,6 @@ logviewr,type=auth login_success_total=12i,login_failed_total=1i,login_blocked_t
 | `security` | `settings_changed_total`, `blocked_ips_count` | |
 | `plugin_network`, `plugin_system`, `plugin_devices` (tag `plugin`) | | Hérités, normalement absents |
 | `scan_metrics`, `scan_latency`, `scan_database`, `scan_scheduler` | | Hérités, normalement absents ou à 0 |
-| `fail2ban` | `available`, `bans_today`, `unique_ips_today`, `active_bans`, `total_bans` | **[fail2ban]**, supprimé en v0.18.0 |
-| `fail2ban_jail` (tag `jail`) | `bans_today` | **[fail2ban]**, supprimé en v0.18.0 |
 
 ### Exemple : récupérer avec curl
 
@@ -217,33 +202,16 @@ Avec le préfixe par défaut `logviewr` :
 |---|---|
 | `logviewr/status` | `online` / `offline` (disponibilité, retenu) |
 | `logviewr/sensor/<id>/state` | Valeur du capteur (nombre en texte) |
-| `logviewr/jails` | JSON `{"<jail>": <nombre>}` |
 | `homeassistant/sensor/logviewr_<id>/config` | Config de discovery (appareil `LogviewR`, `unique_id` `logviewr_<id>`) |
 
 ### Capteurs
 
 | Option dans **Données à publier** | Défaut | Id du capteur | Nom dans HA | Unité |
 |---|---|---|---|---|
-| **Bans aujourd'hui** **[fail2ban]** | activé | `bans_today` | Bans aujourd'hui | |
-| **IPs uniques bannies** **[fail2ban]** | activé | `unique_ips` | IPs uniques bannies | |
-| **Bans actifs** **[fail2ban]** | activé | `active_bans` | Bans actifs | |
-| **Détail par jail** **[fail2ban]** | désactivé | aucun (JSON sur `<préfixe>/jails`, sans discovery) | | |
 | **Taille base de données** | activé | `db_size_mb` | Base de données (MB) | MB |
 | **CPU / Mémoire serveur** | désactivé | `cpu_usage`, `memory_used_mb` | CPU LogviewR (%), Mémoire LogviewR | %, MB |
 
-Les noms des entités Home Assistant sont en français quelle que soit la langue de l'interface. Les quatre options **[fail2ban]** sont supprimées en v0.18.0 ; après la migration vers BanviewR, elles ne reçoivent plus de nouveaux bans. Désactivez-les et utilisez les événements MQTT de BanviewR (**Administration > Notifications** dans BanviewR).
-
-### Exemple : template Home Assistant pour le détail par jail
-
-```yaml
-mqtt:
-  sensor:
-    - name: "LogviewR sshd bans today"
-      state_topic: "logviewr/jails"
-      value_template: "{{ value_json.sshd | default(0) }}"
-```
-
-(**[fail2ban]**, ne fonctionne plus en v0.18.0.)
+Les noms des entités Home Assistant sont en français quelle que soit la langue de l'interface. Les capteurs fail2ban (`bans_today`, `unique_ips`, `active_bans`) ont été retirés en v0.18.17 : quand il publie la discovery, LogviewR envoie pour chacun une configuration vide et retenue, pour que Home Assistant supprime les entités. Pour les bans, utilisez les événements MQTT de BanviewR (**Administration > Notifications** dans BanviewR). L'ancien message retenu `logviewr/jails`, s'il existe, s'efface en y publiant un message vide et retenu.
 
 ### Exemple : surveiller les topics
 
@@ -263,7 +231,7 @@ mosquitto_sub -h <broker-host> -u <mqtt-user> -P "$MQTT_PASSWORD" -t 'logviewr/#
 | **Tester** affiche `HTTP 401` ou `HTTP 404` | Configuration pas encore enregistrée : pas de jeton, ou export encore désactivé | Cliquez sur **Sauvegarder la configuration**, puis sur **Tester**. |
 | `logviewr_cpu_usage`, mémoire ou disque absents | La collecte des statistiques système a échoué | Cherchez `[MetricsService] Failed to fetch system stats` dans les logs du serveur. |
 | Compteurs revenus à 0 | Les compteurs auth, API et sécurité sont en mémoire | Normal après un redémarrage ; utilisez `rate()` / `increase()`. |
-| Métriques ou capteurs fail2ban figés, « du jour » à 0 | Migration vers BanviewR faite, plugin désactivé | Attendu ; retirez-les, ils disparaissent en v0.18.0. |
+| Métriques ou capteurs fail2ban disparus après la mise à jour | Retirés en v0.18.17 avec le plugin Fail2ban | Attendu ; retirez-les des tableaux de bord et utilisez BanviewR pour les bans. |
 | **Tester l'export** InfluxDB échoue | Pas connecté en admin, ou erreur serveur | Connectez-vous en admin ; consultez les logs du serveur. |
 | Rien n'arrive dans InfluxDB | LogviewR ne pousse pas | Lisez `/api/metrics/influxdb` avec Telegraf ou un script. |
 | **Tester la connexion** affiche `Timeout (10s)` | Broker injoignable (hôte, port, pare-feu, réseau Docker) | Vérifiez l'URL depuis le conteneur ; utilisez l'IP du réseau local et non `localhost` si le broker tourne ailleurs. |

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
-import { FileText, RefreshCw, Code, ChevronDown, History, Play, Square, Download, X as XIcon, Ban, CheckCircle, AlertTriangle } from 'lucide-react';
+import { FileText, RefreshCw, Code, ChevronDown, History, Play, Square, Download, X as XIcon, CheckCircle, AlertTriangle } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import logviewrLogo from '../../icons/logviewr.svg';
@@ -23,18 +23,10 @@ export type LiveMode = 'off' | 'live' | 'auto';
 
 const LOGFILE_HISTORY_MAX = 50;
 
-/** Pages showing the active-plugin icons, and their order (BanviewR replaces Fail2ban, same spot) */
+/** Pages showing the active-plugin icons (fail2ban = the BanviewR page URL) */
 const PLUGIN_ICON_PAGES = new Set(['dashboard', 'log-analytics', 'fail2ban', 'banviewr']);
 
 // ── Notification zone ─────────────────────────────────────────────────────────
-
-function fmtAge(ts: number): string {
-  const s = Math.floor((Date.now() - ts * 1000) / 1000);
-  if (s < 5)   return 'à l\'instant';
-  if (s < 60)  return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}min`;
-  return `${Math.floor(s / 3600)}h`;
-}
 
 interface NotifFrameProps {
   stripeColor: string;
@@ -66,51 +58,6 @@ const NotifFrame: React.FC<NotifFrameProps> = ({ stripeColor, borderColor, minWi
 const NotifCard: React.FC<{ n: AppNotification; onDismiss: () => void }> = ({ n, onDismiss }) => {
   const { t } = useTranslation();
   const closeTitle = t('common.hide');
-
-  if (n.type === 'ban') {
-    const isRecidive = n.jail === 'recidive';
-    const banColor   = isRecidive ? '#e3b341' : '#e86a65';
-    const banBorder  = isRecidive ? 'rgba(227,179,65,.45)' : 'rgba(232,106,101,.4)';
-    const handleBanClick = () => {
-      if (n.ip) window.dispatchEvent(new CustomEvent('open-ip-modal', { detail: { ip: n.ip } }));
-      onDismiss();
-    };
-    return (
-      <NotifFrame stripeColor={banColor} borderColor={banBorder} minWidth={320} onDismiss={onDismiss} closeTitle={closeTitle}>
-        <button onClick={handleBanClick} title={t('header.seeIpDetail')}
-          style={{ flex: 1, background: 'none', border: 'none', cursor: 'pointer', padding: '.45rem .6rem', textAlign: 'left', minWidth: 0, display: 'flex', alignItems: 'center', gap: '.45rem' }}>
-          <Ban style={{ width: 11, height: 11, color: banColor, flexShrink: 0 }} />
-          <span style={{ fontFamily: 'monospace', fontSize: '.8rem', fontWeight: 700, color: '#e6edf3', flexShrink: 0, whiteSpace: 'nowrap' }}>{n.ip}</span>
-          <span style={{ fontSize: '.65rem', padding: '.05rem .3rem', borderRadius: 3, background: isRecidive ? 'rgba(227,179,65,.12)' : 'rgba(63,185,80,.1)', color: isRecidive ? '#e3b341' : '#3fb950', border: `1px solid ${isRecidive ? 'rgba(227,179,65,.25)' : 'rgba(63,185,80,.2)'}`, fontFamily: 'monospace', flexShrink: 0, whiteSpace: 'nowrap' }}>{n.jail}</span>
-          {n.failures !== null && n.failures !== undefined && n.failures > 0 && (
-            <span style={{ fontSize: '.62rem', color: '#8b949e', flexShrink: 0, whiteSpace: 'nowrap' }}>{n.failures}✕</span>
-          )}
-          <span style={{ fontSize: '.62rem', color: '#555d69', flexShrink: 0, marginLeft: 'auto', whiteSpace: 'nowrap' }}>
-            {n.timeofban ? fmtAge(n.timeofban) : ''}
-          </span>
-        </button>
-      </NotifFrame>
-    );
-  }
-
-  if (n.type === 'attempt') {
-    return (
-      <NotifFrame stripeColor="#e3b341" borderColor="rgba(227,179,65,.4)" onDismiss={onDismiss} closeTitle={closeTitle}>
-        <div style={{ flex: 1, padding: '.45rem .6rem', display: 'flex', alignItems: 'center', gap: '.45rem', minWidth: 0 }}>
-          <AlertTriangle style={{ width: 11, height: 11, color: '#e3b341', flexShrink: 0 }} />
-          <span style={{ fontSize: '.75rem', color: '#e3b341', fontWeight: 600, flexShrink: 0 }}>
-            +{n.delta} tentative{(n.delta ?? 0) > 1 ? 's' : ''}
-          </span>
-          {n.jail && (
-            <span style={{ fontSize: '.65rem', padding: '.05rem .3rem', borderRadius: 3, background: 'rgba(227,179,65,.12)', color: '#e3b341', border: '1px solid rgba(227,179,65,.25)', fontFamily: 'monospace', flexShrink: 0, whiteSpace: 'nowrap' }}>{n.jail}</span>
-          )}
-          {n.domain && (
-            <span style={{ fontSize: '.62rem', color: '#8b949e', flexShrink: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 140 }}>{n.domain}</span>
-          )}
-        </div>
-      </NotifFrame>
-    );
-  }
 
   const okColor = n.ok ? '#3fb950' : '#e86a65';
   const okBord  = n.ok ? 'rgba(63,185,80,.45)' : 'rgba(232,106,101,.45)';
@@ -332,7 +279,7 @@ export const Header: React.FC<HeaderProps> = ({
     } else if (pageType === 'logs') {
       document.title = t('header.pageTitles.logs');
     } else if (pageType === 'fail2ban') {
-      document.title = 'Fail2ban - LogviewR';
+      document.title = 'Fail2ban (BanviewR) - LogviewR';
     } else if (pageType === 'banviewr') {
       document.title = 'BanviewR - LogviewR';
     } else {

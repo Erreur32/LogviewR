@@ -24,7 +24,7 @@ La variable d'environnement `HOST_ROOT_PATH` est utilisée pour accéder aux fic
 
 ## 📦 Configuration dans docker-compose
 
-### Production (`docker-compose.yml`, identique dans `docker-compose.fail2ban.yml`)
+### Production (`docker-compose.yml`)
 ```yaml
 environment:
   HOST_ROOT_PATH: ${HOST_ROOT_PATH:-/host}

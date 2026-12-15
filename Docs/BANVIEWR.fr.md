@@ -4,9 +4,7 @@
 
 Depuis la version 0.17, LogviewR lit fail2ban depuis **BanviewR**, par le **plugin BanviewR** (Réglages → Plugins), une application à part qui gère fail2ban sur une ou plusieurs machines. LogviewR l'affiche **en lecture seule** : bans, historique, stats, menaces, pare-feu, blocklists et `fail2ban.log`.
 
-Le plugin Fail2ban intégré à LogviewR fonctionne encore en 0.17, mais **il est obsolète et sera retiré dans une prochaine version**. Ce guide explique comment migrer vers le plugin BanviewR en quelques minutes.
-
-**Où LogviewR le propose** (0.17.1) : les administrateurs qui ont encore le plugin Fail2ban actif voient une fenêtre « Migrer le plugin Fail2ban vers BanviewR » à l'ouverture de LogviewR (« Plus tard » la repousse d'une semaine). On la retrouve à tout moment par le bouton **Migrer** de la carte Fail2ban dans **Réglages → Plugins**, ou par le bandeau de la page Fail2ban.
+Le plugin Fail2ban qui était intégré à LogviewR a été **retiré en v0.18.17** (il était obsolète depuis la 0.17). Ce guide explique comment mettre en place le plugin BanviewR en quelques minutes.
 
 - [Pourquoi ce changement](#pourquoi-ce-changement)
 - [Calendrier](#calendrier)
@@ -22,7 +20,7 @@ Le plugin Fail2ban intégré à LogviewR fonctionne encore en 0.17, mais **il es
 
 - **Une seule application gère fail2ban** : BanviewR. Bannir, débannir, régler une jail, éditer la configuration, gérer les blocklists, tout s'y fait, avec comptes, double authentification et journal d'audit.
 - **Plusieurs machines** : une seule instance BanviewR suit fail2ban sur toutes vos machines (agents). LogviewR voit tout par une seule adresse.
-- **LogviewR plus sûr et plus léger** : il ne touche plus au pare-feu ni à fail2ban. À terme, son image Docker n'aura plus besoin de `sudo`, d'iptables ni du droit `NET_ADMIN`.
+- **LogviewR plus sûr et plus léger** : il ne touche plus au pare-feu ni à fail2ban. Depuis la v0.18.17, son image Docker ne contient plus `sudo`, fail2ban, iptables, ipset ni nftables, et le conteneur n'a plus besoin du droit `NET_ADMIN`.
 - **Le meilleur des deux** : dans LogviewR, la fiche d'une IP montre ses bans (BanviewR) **et** ce qu'elle a fait dans vos journaux web (domaines visés, requêtes).
 
 ## Calendrier
@@ -33,13 +31,13 @@ Le plugin Fail2ban intégré à LogviewR fonctionne encore en 0.17, mais **il es
 | **0.17.1** | BanviewR devient un plugin (Réglages → Plugins). Le plugin Fail2ban est marqué obsolète et LogviewR propose la migration aux administrateurs, en un clic. Les deux peuvent encore tourner côte à côte. |
 | **0.17.3** | Une fois le plugin Fail2ban désactivé, `/fail2ban` est servi par BanviewR. Les anciens liens `/banviewr` y redirigent. |
 | **0.17.4, 0.17.5** | Icône BanviewR dans l'en-tête (résumé sur 24 h), carte BanviewR sur le tableau de bord, graphique « Bans dans le temps ». |
-| **0.17.6** (dernière version) | Drapeaux affichés en images, une couleur par machine, le jeton doit commencer par `bvr_`. |
+| **0.17.6** | Drapeaux affichés en images, une couleur par machine, le jeton doit commencer par `bvr_`. |
 | **0.18.16** | Les outils MCP `f2b_*` d'écriture (ban, unban, démarrage et arrêt de jail) sont retirés : le MCP est en lecture seule. |
-| **Plus tard** | Le plugin Fail2ban est retiré, avec ses capteurs MQTT, ses métriques Prometheus, les événements webhook `ban` et les outils MCP `f2b_*` de lecture. |
+| **0.18.17** | Le plugin Fail2ban est retiré, avec sa page, l'assistant de migration, l'onglet Notifications (webhooks), ses capteurs MQTT, ses métriques Prometheus et les outils MCP `f2b_*` de lecture. `/fail2ban` affiche toujours BanviewR. De nouveaux outils MCP `banviewr_*`, en lecture seule, lisent BanviewR. |
 
 ## Mise en place en 4 étapes
 
-Les mêmes étapes sont affichées dans LogviewR : **Réglages → Plugins → BanviewR** (cliquer la carte), dans la fenêtre de migration, ou sur la page BanviewR tant qu'elle n'est pas configurée.
+Les mêmes étapes sont affichées dans LogviewR : **Réglages → Plugins → BanviewR** (cliquer la carte), ou sur la page `/fail2ban` tant que BanviewR n'est pas configuré.
 
 ### 1. Installer BanviewR
 
@@ -66,16 +64,16 @@ Dans BanviewR : **Administration → Jetons API → Nouveau jeton**.
 - **Aucune restriction d'hôte** : sinon les bans ne disent plus de quelle machine ils viennent.
 - Copiez le jeton : BanviewR ne l'affiche qu'une fois.
 
-### 4. Le coller dans LogviewR et migrer
+### 4. Le coller dans LogviewR et activer le plugin
 
 Dans LogviewR : **Réglages → Plugins**, cliquez la carte **BanviewR**.
 
 1. **Adresse de BanviewR** : voir [la section suivante](#quelle-adresse-indiquer).
 2. **Jeton API** : collez le jeton.
 3. Cliquez **Enregistrer**, puis **Tester la connexion**.
-4. Le test affiche la version de BanviewR et le nombre de machines vues. Cliquez **Migrer maintenant** : LogviewR active le plugin BanviewR et désactive le plugin Fail2ban (il n'est pas supprimé, vous pouvez le réactiver jusqu'à son retrait). Sans le plugin Fail2ban, le bouton s'appelle **Activer le plugin BanviewR**.
+4. Le test affiche la version de BanviewR et le nombre de machines vues. Cliquez **Activer le plugin BanviewR**.
 
-Si BanviewR ne répond pas, rien n'est changé : le plugin Fail2ban reste actif. Le bouton **BanviewR** apparaît en bas à droite de LogviewR, à la place du bouton Fail2ban.
+Si BanviewR ne répond pas, le plugin n'est pas activé. Une fois activé, le bouton **BanviewR** apparaît en bas à droite de LogviewR.
 
 Le jeton reste sur le serveur LogviewR : le navigateur ne le voit jamais. Vous pouvez aussi le fixer par l'environnement (`BANVIEWR_URL` et `BANVIEWR_TOKEN` dans le `docker-compose.yml` de LogviewR).
 
@@ -91,7 +89,7 @@ Indiquez l'adresse de l'interface, **sans** `/api` à la fin.
 
 ## Où retrouver chaque ancien onglet
 
-| Ancien onglet (module Fail2ban) | Dans LogviewR (lecture) | Dans BanviewR (actions) |
+| Ancien onglet (module Fail2ban, jusqu'à la v0.18.16) | Dans LogviewR (lecture) | Dans BanviewR (actions) |
 |---|---|---|
 | Jails | Vue d'ensemble (tableau des jails) | Jails : réglages, démarrer, arrêter |
 | Tracker IPs | Bans actifs, Historique, fiche IP | Live, Adresses |
@@ -108,20 +106,19 @@ Les badges « IP bannie » du visualiseur de logs viennent de BanviewR dès que 
 
 ## Ce que montre le plugin BanviewR
 
-- **Adresse** : une fois le plugin Fail2ban désactivé, la page reste sur `/fail2ban` et c'est BanviewR qui la sert. Les anciens liens `/banviewr` y redirigent, et le bouton BanviewR du pied de page l'ouvre. Tant que les deux plugins tournent, `/fail2ban` est l'ancienne page et `/banviewr` celle de BanviewR.
+- **Adresse** : la page est `/fail2ban`, toujours servie par BanviewR. Les anciens liens `/banviewr` y redirigent, et le bouton BanviewR du pied de page l'ouvre. Sans BanviewR configuré, `/fail2ban` affiche un écran « non configuré » avec les étapes de mise en place.
 - **Icône de l'en-tête** : son infobulle montre les dernières 24 h (bans, IP uniques), les bans actifs en ce moment et les jails les plus actives. Le badge rouge compte les bans des dernières 24 h. Un clic ouvre `/fail2ban`.
 - **Tableau de bord** : une carte BanviewR dans les **statistiques rapides des plugins** (bans et IP sur 24 h, bans actifs, top jails, lien **Ouvrir**).
 - **Bans dans le temps** : graphique de l'onglet Vue d'ensemble. Une barre par heure sur 24 h, par 6 h sur 7 jours, par jour sur 30 jours. Survolez une barre pour voir ses bans et ses top jails. La période de 365 jours n'a pas de graphique.
 - **Drapeaux** : les drapeaux des pays sont des images, ils s'affichent donc aussi sous Windows.
 - **Machines** : chaque machine a sa couleur. En vue multi-hôtes, les jails portent un badge coloré avec le nom de la machine.
+- **MCP** : les outils `banviewr_*` en lecture seule du [serveur MCP](MCP_SERVER.fr.md) passent par la même connexion et le même jeton.
 
 ## Home Assistant et MQTT
 
-- **Avant la migration** (plugin Fail2ban actif), les capteurs fail2ban que LogviewR publie en MQTT (bans du jour, IP uniques, bans actifs, détail par jail) fonctionnent comme avant.
-- **Une fois migré** (plugin Fail2ban désactivé), LogviewR arrête ses capteurs MQTT fail2ban, ses métriques Prometheus fail2ban et ses événements webhook `ban`. Les outils MCP `f2b_*` ne voient plus que l'historique déjà importé.
+- Depuis la v0.18.17, LogviewR ne publie plus aucun capteur fail2ban en MQTT (bans du jour, IP uniques, bans actifs, détail par jail) : au démarrage, il envoie une configuration de découverte vide et retenue pour que Home Assistant les supprime. Ses exports Prometheus et InfluxDB n'ont plus de métrique fail2ban non plus.
 - **BanviewR** prend le relais : il sait envoyer chaque nouveau ban et chaque action vers un broker MQTT (**Administration → Notifications**), sous forme d'événements.
-- LogviewR garde ses propres statistiques de logs (MQTT, API) : elles ne changent pas.
-- **Depuis 0.18.16**, les outils MCP `f2b_*` d'écriture ont disparu. **Plus tard**, le plugin Fail2ban sera retiré, avec ces capteurs, ces métriques, le webhook `ban` et les outils MCP `f2b_*` de lecture.
+- LogviewR garde ses propres capteurs et statistiques (taille de la base, charge système, statistiques de logs) : ils ne changent pas.
 
 ## En cas de problème
 
@@ -142,10 +139,10 @@ Le bouton **Tester la connexion** explique l'erreur et ce qu'il faut faire. Les 
 Oui : l'installation tient en deux commandes, et BanviewR apporte ce que l'ancien module n'avait pas (comptes et double authentification, journal d'audit, mode lecture seule, notifications).
 
 **Je ne veux pas installer BanviewR.**
-L'ancien module fonctionne jusqu'à son retrait (v0.18.0). Ensuite, LogviewR continuera de lire `fail2ban.log` comme un journal ordinaire (plugin Système), sans la page Fail2ban.
+LogviewR continue de lire `fail2ban.log` comme un journal ordinaire (plugin Système). Sans BanviewR, il n'y a plus de page Fail2ban depuis la v0.18.17.
 
 **Je perds mon historique de bans ?**
-BanviewR lit la base de fail2ban dès son installation et garde ensuite son propre historique, même quand fail2ban purge le sien. L'historique que l'ancien module avait copié dans LogviewR n'est pas transféré.
+BanviewR lit la base de fail2ban dès son installation et garde ensuite son propre historique, même quand fail2ban purge le sien. L'historique que l'ancien module avait copié dans LogviewR (tables `f2b_*`) n'est pas transféré : il reste dans la base de LogviewR, inutilisé.
 
 **Puis-je bannir depuis LogviewR ?**
 Non, par choix : LogviewR lit, BanviewR agit. Chaque fiche IP et chaque page ont un lien « Ouvrir dans BanviewR ».

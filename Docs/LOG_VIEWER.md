@@ -16,7 +16,7 @@ The log viewer reads log files straight from disk (host files, through the read-
 | `nginx` | access and error logs | `/var/log/nginx` |
 | `npm` | Nginx Proxy Manager proxy-host, default-host, fallback, dead-host, letsencrypt logs | `/var/log/npm` (the plugin form pre-fills `/data/logs`) |
 
-`fail2ban.log` is a normal file of `host-system` and stays viewable. The Fail2ban plugin itself is deprecated: fail2ban data comes from the read-only BanviewR integration ([BANVIEWR.md](BANVIEWR.md)), and v0.18.0 removes the plugin.
+`fail2ban.log` is a normal file of `host-system` and stays viewable, with its parser. The Fail2ban plugin was removed in v0.18.17: bans and jails come from the read-only BanviewR integration ([BANVIEWR.md](BANVIEWR.md)).
 
 ### Which files can be read
 
@@ -79,7 +79,7 @@ Filters work on the lines already loaded. Each one only offers the values found 
 
 **Reset** clears every filter. Module and Action filters are cleared when another file is opened.
 
-Click an IP in the table for **IP actions**: **Exclude from logs** (hides its lines, undo with **Remove from excluded list**) or **IP details**.
+Click an IP in the table for **IP actions**: **Exclude from logs** (hides its lines, undo with **Remove from excluded list**) or **IP details**. **IP details** opens the BanviewR IP panel: active bans, history and blocklists from BanviewR (when it is set up), whois and location (`/api/ip/:ip/lookup`), and a search of the IP in your web logs. There is no ban button: bans are done in BanviewR.
 
 ### Settings
 
@@ -112,8 +112,6 @@ Dashboard card **Search** ("Search across all active logs"). Type a term, open *
 | **Include .gz files** | Off | Also search `.gz` files, only for plugins where **Read compressed files (.gz)** is on |
 
 Limits (server side): up to 50 files per plugin, the last 5000 lines of each file, 100 results in total. Each result shows the file, line number and, for Apache, Nginx and NPM, the domain; **Open in log viewer** jumps to the file.
-
-The `fail2ban` entry of the plugin list searches the ban history of the deprecated Fail2ban plugin (not a log file). It stops being updated once you migrate to BanviewR and disappears in v0.18.0.
 
 ## Custom regex per file
 

@@ -10,7 +10,7 @@ import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Info, X, ExternalLink, Server, ShieldAlert } from 'lucide-react';
-import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
+import { DomainInitial } from '../ui/DomainInitial';
 import { formatBytes } from '../../utils/constants';
 import { getErrorExplanation } from '../../utils/errorExplanations';
 import type { ErrorFileSummary, UniqueErrorSample } from './ErrorFilesCard';

@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { Loader2, Maximize2, Minimize2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { RankBadge } from '../../components/widgets/RankBadge';
-import { DomainInitial } from '../fail2ban/DomainInitial';
+import { DomainInitial } from '../../components/ui/DomainInitial';
 import type { AnalyticsTopItem, AnalyticsTopUrlItem, AnalyticsDistribution, AnalyticsUrlOrigin } from '../../types/analytics';
 import { formatBytes, getMethodColor, getStatusColor } from './utils';
 

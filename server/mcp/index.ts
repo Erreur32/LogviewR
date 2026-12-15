@@ -3,7 +3,7 @@
  * LogviewR MCP server entrypoint (stdio transport)
  *
  * Launched by the MCP client (Claude Code / Claude Desktop config), not by
- * `npm run dev`. Exposes read-only tools only (logs, fail2ban state, favicons).
+ * `npm run dev`. Exposes read-only tools only (logs, BanviewR fail2ban state, IP lookup, favicons).
  */
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';

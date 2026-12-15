@@ -8,7 +8,6 @@
 import { pluginManager } from './pluginManager.js';
 import { logReaderService } from './logReaderService.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
-import { getDatabase } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { compileSafeRegex } from '../utils/safeRegex.js';
 import { RegexMatcher, RegexTimeoutError } from '../utils/regexWorker.js';
@@ -17,7 +16,7 @@ import * as path from 'node:path';
 import * as fsSync from 'node:fs';
 
 // KEEP IN SYNC with src/components/widgets/DashboardSearchCard.tsx (LOG_SOURCE_PLUGIN_IDS)
-const LOG_SOURCE_PLUGINS = ['host-system', 'apache', 'npm', 'nginx', 'fail2ban'] as const;
+const LOG_SOURCE_PLUGINS = ['host-system', 'apache', 'npm', 'nginx'] as const;
 
 /** Detect if running in Docker (same logic as BasePlugin). */
 function isDocker(): boolean {
@@ -160,8 +159,6 @@ interface PluginSearchResult {
 
 const MAX_FILES_PER_PLUGIN = 50;
 export const SEARCH_REGEX_LIMITS = { maxLength: 200, maxUnboundedQuantifiers: 3 } as const;
-const FAIL2BAN_MAX_ROWS = 50000;
-const FAIL2BAN_BATCH = 5000;
 
 /** Returns null when a regex search cannot start now (too many regex workers running). */
 function buildLineMatcher(query: string, caseSensitive: boolean, useRegex: boolean): LineMatcher | null {
@@ -198,71 +195,6 @@ function extractDomain(pluginId: string, plugin: LogSourcePlugin, line: string, 
         }
     } catch { /* parser may throw on malformed lines */ }
     return undefined;
-}
-
-function formatFail2banLine(row: { ip: string; jail: string; timeofban: number; failures: number | null }): string {
-    const date = new Date(row.timeofban * 1000).toISOString().replace('T', ' ').slice(0, 16);
-    return `[ban] ${row.ip} | jail: ${row.jail} | failures: ${row.failures ?? 0} | ${date}`;
-}
-
-/**
- * Search fail2ban bans. For literal queries, narrows rows via indexed LIKE on ip/jail
- * before JS verification — avoids scanning 50k rows when the user types an IP or jail name.
- */
-async function searchFail2ban(query: string, useRegex: boolean, matchLines: MatchFn, maxResults: number): Promise<PluginSearchResult> {
-    const matches: LogSearchMatch[] = [];
-    const matchCountByFile = new Map<string, number>();
-
-    try {
-        const db = getDatabase();
-        const rows = useRegex
-            ? db.prepare(
-                `SELECT id, ip, jail, timeofban, failures FROM f2b_events ORDER BY timeofban DESC LIMIT ?`
-            ).all(FAIL2BAN_MAX_ROWS)
-            : db.prepare(
-                `SELECT id, ip, jail, timeofban, failures FROM f2b_events
-                 WHERE ip LIKE ? OR jail LIKE ?
-                 ORDER BY timeofban DESC LIMIT ?`
-            ).all(`%${query}%`, `%${query}%`, FAIL2BAN_MAX_ROWS);
-
-        const typed = rows as { id: number; ip: string; jail: string; timeofban: number; failures: number | null }[];
-        for (let start = 0; start < typed.length && matches.length < maxResults; start += FAIL2BAN_BATCH) {
-            const batch = typed.slice(start, start + FAIL2BAN_BATCH);
-            const lines = batch.map(formatFail2banLine);
-            const hits = await matchLines(lines);
-            collectFail2banMatches(batch, lines, hits, maxResults, matches, matchCountByFile);
-        }
-        return { matches, filesSearched: 1, matchCountByFile };
-    } catch (err) {
-        if (err instanceof RegexTimeoutError) throw err;
-        logger.warn('LogSearch', 'fail2ban f2b_events search failed:', err);
-        return { matches, filesSearched: 0, matchCountByFile };
-    }
-}
-
-function collectFail2banMatches(
-    rows: { id: number; ip: string; jail: string }[],
-    lines: string[],
-    hits: boolean[],
-    maxResults: number,
-    matches: LogSearchMatch[],
-    matchCountByFile: Map<string, number>
-): void {
-    for (let i = 0; i < rows.length; i++) {
-        if (matches.length >= maxResults) break;
-        if (!hits[i]) continue;
-        const row = rows[i];
-        const fileKey = `fail2ban:${row.ip}`;
-        matchCountByFile.set(fileKey, (matchCountByFile.get(fileKey) ?? 0) + 1);
-        matches.push({
-            pluginId: 'fail2ban',
-            filePath: row.ip,
-            fileName: row.jail,
-            logType: 'ban',
-            lineNumber: row.id,
-            content: lines[i]
-        });
-    }
 }
 
 async function resolveFilesForPlugin(
@@ -408,7 +340,6 @@ function buildMatchCountPerFile(matchCountByFile: Map<string, number>): LogSearc
 /**
  * Search across all active log files from enabled plugins.
  * Plugins run in parallel; within each plugin, files are processed serially to cap peak memory.
- * Fail2ban uses an indexed SQL filter for literal queries (avoids scanning 50k rows in JS).
  */
 export async function searchAllLogs(options: LogSearchOptions): Promise<LogSearchResult> {
     const {
@@ -448,12 +379,7 @@ export async function searchAllLogs(options: LogSearchOptions): Promise<LogSearc
     let perPluginResults: PluginSearchResult[];
     try {
         perPluginResults = await Promise.all(
-            active.map((pluginId) => {
-                if (pluginId === 'fail2ban') {
-                    return searchFail2ban(trimmedQuery, useRegex, ctx.matchLines, maxResults);
-                }
-                return searchLogSourcePlugin(pluginId, configByPlugin.get(pluginId) ?? null, ctx);
-            })
+            active.map((pluginId) => searchLogSourcePlugin(pluginId, configByPlugin.get(pluginId) ?? null, ctx))
         );
     } catch (err) {
         if (!(err instanceof RegexTimeoutError)) throw err;

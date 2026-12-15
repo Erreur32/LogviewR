@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 
-/** Hash string → stable hue (0–359) */
+/** Hash string → stable hue (0-359) */
 function domainHue(domain: string): number {
     let h = 0;
     for (let i = 0; i < domain.length; i++) h = (h * 31 + domain.charCodeAt(i)) >>> 0;
     return h % 360;
 }
 
-/** Letter avatar SVG — final fallback when all favicon sources fail */
+/** Letter avatar SVG: final fallback when all favicon sources fail */
 const LetterAvatar: React.FC<{ domain: string; size: number }> = ({ domain, size }) => {
     const root = domain.replace(/^(www\.|m\.)/, '').split('.')[0] ?? '?';
     const letter = root[0]?.toUpperCase() ?? '?';

@@ -2,7 +2,7 @@
  * Settings > Plugins > BanviewR (options panel of the BanviewR plugin)
  *
  * Read-only link to a BanviewR instance: URL, API token (write-only, never shown back), connection
- * test, and the switch from the Fail2ban plugin. On/off is the plugin card's toggle. Every fail2ban change stays in BanviewR.
+ * test, and a button to enable the plugin once the test passes. On/off is the plugin card's toggle. Every fail2ban change stays in BanviewR.
  */
 
 import React, { useEffect, useState } from 'react';
@@ -11,7 +11,7 @@ import { ArrowRightLeft, CheckCircle2, ExternalLink, Loader2, PlugZap, Save, Shi
 import { api } from '../api/client';
 import { Section, SettingRow } from './SettingsSection';
 import { useNotificationStore } from '../stores/notificationStore';
-import { banviewrHintKey, runBanviewrMigration, useBanviewrStore } from '../stores/banviewrStore';
+import { banviewrHintKey, enableBanviewr, useBanviewrStore } from '../stores/banviewrStore';
 import { usePluginStore } from '../stores/pluginStore';
 import { BanviewrSetupGuide } from './BanviewrSetupGuide';
 
@@ -38,7 +38,6 @@ export const BanviewrSection: React.FC = () => {
   const { t } = useTranslation();
   const plugins = usePluginStore((s) => s.plugins);
   const fetchPlugins = usePluginStore((s) => s.fetchPlugins);
-  const fail2banOn = plugins.some((p) => p.id === 'fail2ban' && p.enabled);
   const banviewrOn = plugins.some((p) => p.id === 'banviewr' && p.enabled);
   const [switching, setSwitching] = useState(false);
   const { addAction } = useNotificationStore();
@@ -105,12 +104,12 @@ export const BanviewrSection: React.FC = () => {
     }
   };
 
-  /** Enables the plugin (and disables Fail2ban when it still runs), after a server-side test */
+  /** Enables the plugin, after a server-side test */
   const switchOn = async () => {
     setSwitching(true);
     try {
-      const result = await runBanviewrMigration();
-      if (result.ok) addAction(fail2banOn ? t('banviewr.migration.done') : t('banviewr.settings.enabledOk'), true);
+      const result = await enableBanviewr();
+      if (result.ok) addAction(t('banviewr.settings.enabledOk'), true);
       else setTest({ ok: false, code: result.code, error: result.error });
     } finally {
       setSwitching(false);
@@ -213,7 +212,7 @@ export const BanviewrSection: React.FC = () => {
                 className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-medium disabled:opacity-60"
               >
                 {switching ? <Loader2 size={14} className="animate-spin" /> : <ArrowRightLeft size={14} />}
-                {fail2banOn ? t('banviewr.settings.migrateNow') : t('banviewr.settings.enableNow')}
+                {t('banviewr.settings.enableNow')}
               </button>
             )}
           </div>

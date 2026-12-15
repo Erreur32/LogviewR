@@ -8,34 +8,25 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Settings, XCircle, AlertCircle, Archive, Loader2, ArrowRightLeft, ChevronDown, X } from 'lucide-react';
+import { Settings, AlertCircle, Archive, Loader2, ChevronDown, X } from 'lucide-react';
 import { usePluginStore } from '../stores/pluginStore';
 import { Section } from './SettingsSection';
 import { PluginOptionsPanel } from './PluginOptionsPanel';
 import { getPluginIcon } from '../utils/pluginIcons';
 import { Tooltip } from './ui/Tooltip';
 import { useNotificationStore } from '../stores/notificationStore';
-import { useBanviewrMigrationStore } from '../stores/banviewrStore';
 import { BanviewrSection } from './BanviewrSection';
 import { Switch, SettingsModal } from './settings/SettingsUi';
 import { fetchOsType } from '../utils/osType';
 
-interface F2bWarnState {
-    errors: { label: string; fix: string | null }[];
-}
-
 /** Plugins whose card shows their own SVG icon */
-const ICON_PLUGINS = new Set(['host-system', 'nginx', 'apache', 'npm', 'fail2ban', 'banviewr']);
+const ICON_PLUGINS = new Set(['host-system', 'nginx', 'apache', 'npm', 'banviewr']);
 
 export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | null }> = ({ initialExpandedId = null }) => {
     const { t } = useTranslation();
     const { plugins, isLoading, fetchPlugins, updatePluginConfig } = usePluginStore();
-    const showMigration = useBanviewrMigrationStore(s => s.show);
-    // Done once BanviewR runs and the old plugin is off: the card keeps its badge, not the button
-    const migrated = plugins.some(p => p.id === 'banviewr' && p.enabled) && !plugins.some(p => p.id === 'fail2ban' && p.enabled);
     const [expandedPluginId, setExpandedPluginId] = useState<string | null>(initialExpandedId);
     const [osType, setOsType] = useState<string | undefined>(undefined);
-    const [f2bWarn, setF2bWarn] = useState<F2bWarnState | null>(null);
     const [testingId, setTestingId]         = useState<string | null>(null);
     const [togglingId, setTogglingId]       = useState<string | null>(null);
     const [notConfiguredId, setNotConfiguredId] = useState<string | null>(null);
@@ -65,7 +56,7 @@ export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | n
         if (initialExpandedId) setExpandedPluginId(initialExpandedId);
     }, [initialExpandedId]);
 
-    // Sort plugins: host-system, apache, npm, nginx, banviewr, then others (fail2ban, deprecated)
+    // Sort plugins: host-system, apache, npm, nginx, banviewr, then others
     const sortedPlugins = useMemo(() => {
         const order = ['host-system', 'apache', 'npm', 'nginx', 'banviewr'];
         const sorted = [...plugins].sort((a, b) => {
@@ -112,31 +103,6 @@ export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | n
 
         setTogglingId(pluginId);
 
-        // Fail2ban: detailed permission check first
-        if (pluginId === 'fail2ban') {
-            try {
-                const token = localStorage.getItem('dashboard_user_token') ?? '';
-                const res = await fetch('/api/plugins/fail2ban/check', {
-                    headers: { Authorization: `Bearer ${token}` }
-                });
-                if (res.ok) {
-                    const data = await res.json();
-                    const result = data.result ?? data;
-                    if (!result.ok && result.checks) {
-                        const CHECK_LABELS: Record<string, string> = {
-                            socket: t('admin.pluginsSection.checkLabels.socket'), client: t('admin.pluginsSection.checkLabels.client'),
-                            daemon: t('admin.pluginsSection.checkLabels.daemon'), sqlite: t('admin.pluginsSection.checkLabels.sqlite'), dropin: t('admin.pluginsSection.checkLabels.dropin'),
-                        };
-                        const errors = Object.entries(result.checks as Record<string, { ok: boolean; fix?: string | null }>)
-                            .filter(([, c]) => !c.ok)
-                            .map(([key, c]) => ({ label: CHECK_LABELS[key] ?? key, fix: c.fix ?? null }));
-                        setTogglingId(null);
-                        setF2bWarn({ errors });
-                        return; // Block, modal shown
-                    }
-                }
-            } catch { /* ignore network errors, fall through to connection test */ }
-        }
 
         // Test connection before enabling, blocks activation on failure
         try {
@@ -224,50 +190,6 @@ export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | n
 
     return (
         <>
-            {/* ── Fail2ban enable warning modal ── */}
-            {f2bWarn && (
-                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.7)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
-                    <div style={{ background: '#161b22', border: '1px solid rgba(232,106,101,.4)', borderRadius: 10, maxWidth: 520, width: '100%', overflow: 'hidden', boxShadow: '0 20px 60px rgba(0,0,0,.6)' }}>
-                        <div style={{ background: 'rgba(232,106,101,.12)', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '.75rem', borderBottom: '1px solid rgba(232,106,101,.25)' }}>
-                            <AlertCircle size={20} style={{ color: '#e86a65', flexShrink: 0 }} />
-                            <div>
-                                <div style={{ fontWeight: 700, color: '#e86a65', fontSize: '.95rem' }}>{t('admin.pluginsSection.f2bModalTitle')}</div>
-                                <div style={{ fontSize: '.75rem', color: '#8b949e', marginTop: 2 }}>{t('admin.pluginsSection.f2bModalHint')}</div>
-                            </div>
-                        </div>
-                        <div style={{ padding: '1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '.6rem' }}>
-                            {f2bWarn.errors.map((e, i) => (
-                                <div key={i} style={{ borderRadius: 6, border: '1px solid rgba(232,106,101,.25)', overflow: 'hidden' }}>
-                                    <div style={{ padding: '.4rem .75rem', background: 'rgba(232,106,101,.08)', display: 'flex', alignItems: 'center', gap: '.4rem' }}>
-                                        <XCircle size={13} style={{ color: '#e86a65', flexShrink: 0 }} />
-                                        <span style={{ fontWeight: 600, fontSize: '.82rem', color: '#e86a65' }}>{e.label}</span>
-                                    </div>
-                                    {e.fix && (
-                                        <pre style={{ margin: 0, padding: '.5rem .75rem', fontSize: '.72rem', fontFamily: 'monospace', color: '#e6edf3', lineHeight: 1.55, whiteSpace: 'pre-wrap', background: '#0d1117' }}>
-                                            {e.fix}
-                                        </pre>
-                                    )}
-                                </div>
-                            ))}
-                        </div>
-                        <div style={{ padding: '.75rem 1.25rem', borderTop: '1px solid #30363d', display: 'flex', gap: '.5rem', justifyContent: 'flex-end' }}>
-                            <button onClick={() => setF2bWarn(null)}
-                                style={{ padding: '.35rem .85rem', borderRadius: 6, border: '1px solid #30363d', background: 'transparent', color: '#8b949e', cursor: 'pointer', fontSize: '.82rem' }}>
-                                {t('admin.pluginsSection.f2bModalCancel')}
-                            </button>
-                            <button onClick={async () => {
-                                setF2bWarn(null);
-                                const ok = await updatePluginConfig('fail2ban', { enabled: true });
-                                addAction(ok ? t('admin.pluginsSection.f2bToastEnabledIncomplete') : t('admin.pluginsSection.f2bToastEnableError'), ok);
-                            }}
-                                style={{ padding: '.35rem .85rem', borderRadius: 6, border: '1px solid rgba(232,106,101,.4)', background: 'rgba(232,106,101,.15)', color: '#e86a65', cursor: 'pointer', fontSize: '.82rem', fontWeight: 600 }}>
-                                {t('admin.pluginsSection.f2bModalEnableAnyway')}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
             <Section
                 title={t('admin.pluginsSection.title')}
                 icon={Settings}
@@ -310,11 +232,6 @@ export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | n
                                 <div className="flex-1 min-w-0">
                                     <div className="flex items-center gap-1.5 min-w-0">
                                         <span className="font-semibold text-white text-sm truncate">{plugin.name}</span>
-                                        {plugin.id === 'fail2ban' && (
-                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30 flex-shrink-0">
-                                                {t('banviewr.migration.deprecatedBadge')}
-                                            </span>
-                                        )}
                                     </div>
                                     <div className="flex items-center gap-1.5 mt-0.5 text-xs">
                                         {notConfiguredId === plugin.id ? (
@@ -331,18 +248,6 @@ export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | n
 
                                 {/* Actions (never open the panel) */}
                                 <div className="flex items-center gap-2 flex-shrink-0" role="button" tabIndex={0} onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); } }}>
-                                    {plugin.id === 'fail2ban' && !migrated && (
-                                        <Tooltip content={t('banviewr.migration.cardTooltip')}>
-                                            <button
-                                                type="button"
-                                                onClick={() => showMigration()}
-                                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-red-500/15 border border-red-500/40 text-red-300 hover:bg-red-500/25"
-                                            >
-                                                <ArrowRightLeft size={11} />
-                                                {t('banviewr.migration.cardButton')}
-                                            </button>
-                                        </Tooltip>
-                                    )}
                                     {['host-system', 'apache', 'nginx', 'npm'].includes(plugin.id) && (
                                         <Tooltip content={(plugin.settings?.readCompressed as boolean) ? t('admin.pluginsSection.tooltipCompressedOn') : t('admin.pluginsSection.tooltipCompressedOff')}>
                                             <button

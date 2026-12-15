@@ -5,10 +5,9 @@
  * Displays plugin options directly under the plugin card
  */
 
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Settings, CheckCircle, XCircle, RefreshCw, AlertCircle, Save, Plus, Trash2, FileText, Code, ChevronDown, X, RotateCw, Shield, ShieldAlert, Terminal, Database, Cpu, Layers, Network, Search, FolderOpen, SlidersHorizontal, Filter, ScanSearch } from 'lucide-react';
-import { Fail2banPathConfig } from '../pages/fail2ban/Fail2banPathConfig';
+import { CheckCircle, XCircle, RefreshCw, AlertCircle, Save, Plus, Trash2, FileText, Code, X, RotateCw, Database, Search, FolderOpen, SlidersHorizontal, Filter, ScanSearch } from 'lucide-react';
 import { usePluginStore } from '../stores/pluginStore';
 import { api } from '../api/client';
 import { usePathAccess } from '../hooks/usePathAccess';
@@ -264,10 +263,6 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                 maxLines: defaults.maxLines ?? 0,
                 readCompressed: defaults.readCompressed ?? false,
                 excludedIps: (defaults as any).excludedIps ?? ''
-            });
-        } else if (plugin && pluginId === 'fail2ban') {
-            setFormData({
-                sqliteDbPath: (plugin.settings?.sqliteDbPath as string) ?? '',
             });
         }
     }, [plugin, isLogSourcePlugin, pluginId]);
@@ -676,7 +671,6 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
     // NPM full-layout discovery from NPM root path
     // - Detects logs/ dir and a domain source (database.sqlite or nginx/proxy_host/)
     // - Auto-fills basePath (logs dir)
-    // - Auto-updates fail2ban's npmDataPath (if fail2ban plugin is enabled)
     // - Notifies the user to save
     const discoverNpmLayout = async () => {
         const root = npmRootInput.trim();
@@ -697,30 +691,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                 // Auto-fill NPM basePath (logs dir)
                 handleInputChange('basePath', result.logsPath);
 
-                // Try to propagate npmDataPath to fail2ban plugin (if enabled)
-                let fail2banUpdated = false;
-                try {
-                    const f2bResp = await fetch('/api/plugins/fail2ban', {
-                        headers: { Authorization: `Bearer ${token}` },
-                    });
-                    const f2bData = await f2bResp.json();
-                    const f2bEnabled = !!f2bData?.result?.enabled;
-                    if (f2bEnabled && result.dataPath) {
-                        const saveResp = await fetch('/api/plugins/fail2ban/config', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                            body: JSON.stringify({ settings: { npmDataPath: result.dataPath } }),
-                        });
-                        fail2banUpdated = saveResp.ok;
-                    }
-                } catch { /* fail2ban optional */ }
-
-                addAction(
-                    fail2banUpdated
-                        ? 'NPM détecté : basePath + fail2ban.npmDataPath mis à jour.'
-                        : 'NPM détecté : basePath mis à jour.',
-                    true,
-                );
+                addAction('NPM détecté : basePath mis à jour.', true);
             } else if (result) {
                 addAction(result.message || 'Layout NPM non détecté', false);
             }
@@ -816,9 +787,6 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
     const handleInputChange = (field: string, value: string | number | boolean, elementRef?: HTMLElement | null) => {
         setFormData(prev => ({ ...prev, [field]: value }));
         setTestResult(null);
-        // fail2ban persists its own settings (Fail2banPathConfig)
-        if (pluginId === 'fail2ban') return;
-
         if (field === 'readCompressed' || field === 'maxLines') {
             scheduleSave();
             const fieldLabels: Record<string, string> = {
@@ -1245,11 +1213,9 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                 help={t('pluginConfig.subtitle')}
                 right={
                     <div className="flex flex-wrap items-center justify-end gap-3">
-                        {pluginId !== 'fail2ban' && (
-                            <SaveStatusBadge state={saveStatus === 'pending' ? 'saving' : saveStatus} labels={saveLabels} />
-                        )}
+                        <SaveStatusBadge state={saveStatus === 'pending' ? 'saving' : saveStatus} labels={saveLabels} />
                         {/* Manual save only while a change is waiting (debounce) or failed */}
-                        {pluginId !== 'fail2ban' && (saveStatus === 'pending' || saveStatus === 'error') && (
+                        {(saveStatus === 'pending' || saveStatus === 'error') && (
                             <button
                                 type="button"
                                 onClick={handleSave}
@@ -1259,7 +1225,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                 {t('pluginConfig.saveButton')}
                             </button>
                         )}
-                        {(pluginId === 'host-system' || pluginId === 'fail2ban') && (
+                        {pluginId === 'host-system' && (
                             <button
                                 type="button"
                                 onClick={handleTest}
@@ -1295,13 +1261,6 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
 
             {/* Form: Enter in a field runs the connection test */}
             <form onSubmit={(e) => { e.preventDefault(); void handleTest(); }} className="space-y-5">
-                {pluginId === 'fail2ban' && (
-                    <Fail2banConfigPanel
-                        sqliteDbPath={String(formData.sqliteDbPath ?? '')}
-                        onSqliteDbPathChange={(v) => handleInputChange('sqliteDbPath', v)}
-                    />
-                )}
-
                 {isLogSourcePlugin && (
                     <>
                         <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
@@ -1754,263 +1713,4 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
     );
 };
 
-// ── Fail2ban Config Panel ──────────────────────────────────────────────────────
-
-interface F2bCheck {
-    ok: boolean;
-    exists?: boolean;
-    readable?: boolean;
-    writable?: boolean;
-    perms?: string;
-    path?: string;
-    fix?: string | null;
-}
-
-interface F2bCheckResult {
-    ok: boolean;
-    checks: {
-        socket:  F2bCheck;
-        client:  F2bCheck;
-        daemon:  F2bCheck;
-        sqlite:  F2bCheck;
-        dropin:  F2bCheck;
-    };
-}
-
 type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
-
-interface Fail2banConfigPanelProps {
-    sqliteDbPath: string;
-    onSqliteDbPathChange: (v: string) => void;
-    onSqliteStatusChange?: (status: 'idle' | 'ok' | 'error') => void;
-}
-
-const FW_ITEMS = [
-    { key: 'iptables', label: 'IPTables', Icon: Shield,  color: '#58a6ff', route: '/api/plugins/fail2ban/iptables',  detail: 'Règles netfilter (iptables-save)' },
-    { key: 'ipset',    label: 'IPSet',    Icon: Layers,  color: '#bc8cff', route: '/api/plugins/fail2ban/ipset/info', detail: 'Sets netfilter (f2b-*, blacklist…)' },
-    { key: 'nftables', label: 'NFTables', Icon: Network, color: '#39c5cf', route: '/api/plugins/fail2ban/nftables',  detail: 'Ruleset nftables du host' },
-];
-
-const Fail2banConfigPanel: React.FC<Fail2banConfigPanelProps> = ({ sqliteDbPath, onSqliteDbPathChange, onSqliteStatusChange }) => {
-    const [checkResult, setCheckResult] = useState<F2bCheckResult | null>(null);
-    const [sqliteCardStatus, setSqliteCardStatus] = useState<'idle' | 'ok' | 'error'>('idle');
-    const [checking, setChecking] = useState(false);
-    const [expandedFix, setExpandedFix] = useState<string | null>(null);
-
-    // Firewall checks, optional (require NET_ADMIN + network_mode: host)
-    const [fwOpen,     setFwOpen]     = useState(false);
-    const [fwLoading,  setFwLoading]  = useState(false);
-    const [fwStatuses, setFwStatuses] = useState<Record<string, 'idle'|'loading'|'ok'|'error'>>({});
-    const [fwErrors,   setFwErrors]   = useState<Record<string, string>>({});
-
-    const checkFirewall = useCallback(async () => {
-        setFwLoading(true);
-        setFwStatuses({ iptables: 'loading', ipset: 'loading', nftables: 'loading' });
-        setFwErrors({});
-        const results = await Promise.all(
-            FW_ITEMS.map(async c => {
-                try {
-                    const res = await fetch(c.route, { headers: { Authorization: `Bearer ${localStorage.getItem('dashboard_user_token') ?? ''}` } });
-                    const data = res.ok ? await res.json() : null;
-                    const ok = data?.result?.ok === true || data?.ok === true;
-                    return { key: c.key, status: ok ? 'ok' : 'error', error: data?.result?.error ?? data?.error ?? '' };
-                } catch (e) {
-                    return { key: c.key, status: 'error', error: e instanceof Error ? e.message : String(e) };
-                }
-            })
-        );
-        const st: Record<string, 'idle'|'loading'|'ok'|'error'> = {};
-        const er: Record<string, string> = {};
-        for (const r of results) { st[r.key] = r.status as 'ok'|'error'; if (r.error) er[r.key] = r.error as string; }
-        setFwStatuses(st);
-        setFwErrors(er);
-        setFwLoading(false);
-    }, []);
-
-    const runCheck = useCallback(async () => {
-        setChecking(true);
-        try {
-            const res = await fetch('/api/plugins/fail2ban/check', {
-                headers: { Authorization: `Bearer ${localStorage.getItem('dashboard_user_token') ?? ''}` }
-            });
-            if (res.ok) {
-                const data = await res.json();
-                setCheckResult(data.result ?? data);
-            }
-        } catch {
-            setCheckResult(null);
-        } finally {
-            setChecking(false);
-        }
-    }, []);
-
-    // Auto-run on mount
-    useEffect(() => { runCheck(); }, [runCheck]);
-
-    const checks: { key: keyof F2bCheckResult['checks']; label: string; icon: React.ElementType }[] = [
-        { key: 'socket',  label: 'Socket Unix',         icon: Shield      },
-        { key: 'client',  label: 'fail2ban-client',     icon: Terminal    },
-        { key: 'daemon',  label: 'Daemon fail2ban',      icon: Cpu         },
-        { key: 'sqlite',  label: 'Base SQLite',          icon: Database    },
-        { key: 'dropin',  label: 'Drop-in systemd host', icon: ShieldAlert },
-    ];
-
-    const sqliteColor = sqliteCardStatus === 'ok'
-        ? 'bg-green-500/15 text-green-400'
-        : sqliteCardStatus === 'error' ? 'bg-red-500/15 text-red-400' : 'bg-gray-500/15 text-gray-400';
-
-    return (
-        <div className="space-y-5">
-            {/* Config fields: icon color follows the SQLite check status */}
-            <SettingsCard icon={Settings} color={sqliteColor} title="Configuration Fail2ban">
-                <div className="py-3.5">
-                    <Fail2banPathConfig
-                        sqliteDbPath={sqliteDbPath}
-                        onSqliteDbPathChange={onSqliteDbPathChange}
-                        onSqliteStatusChange={(s) => {
-                            setSqliteCardStatus(s);
-                            onSqliteStatusChange?.(s);
-                        }}
-                    />
-                </div>
-            </SettingsCard>
-
-            {/* Diagnostic */}
-            <SettingsCard
-                icon={Shield}
-                color="bg-orange-500/15 text-orange-400"
-                title="Diagnostic permissions"
-                actions={
-                    <button type="button" onClick={runCheck} disabled={checking} className={`${SMALL_BUTTON} !border-orange-500/40 !text-orange-300`}>
-                        <RefreshCw size={12} className={checking ? 'animate-spin' : ''} />
-                        {checking ? 'Vérification…' : checkResult ? 'Relancer' : 'Vérifier'}
-                    </button>
-                }
-            >
-                {/* Setup command */}
-                <SettingBlock label="Setup rapide sur le host" icon={Terminal} help="(à exécuter une seule fois)">
-                    <pre className="text-[11px] text-green-400 lv-inset border lv-border rounded-lg px-3 py-2 m-0 whitespace-pre-wrap break-all select-all leading-relaxed">
-                        {'curl -fsSL https://raw.githubusercontent.com/Erreur32/LogviewR/main/scripts/setup-fail2ban-access.sh | sudo bash'}
-                    </pre>
-                </SettingBlock>
-
-                {!checkResult && checking && (
-                    <p className="py-6 text-center text-xs text-gray-500 flex items-center justify-center gap-2">
-                        <RefreshCw size={12} className="animate-spin" /> Analyse en cours…
-                    </p>
-                )}
-
-                {checkResult && (
-                    <p className={`py-3.5 flex items-center gap-2 text-sm font-medium ${checkResult.ok ? 'text-green-300' : 'text-red-300'}`}>
-                        {checkResult.ok
-                            ? <><CheckCircle size={16} className="text-green-400" /> Tout est OK, fail2ban prêt depuis Docker</>
-                            : <><AlertCircle size={16} className="text-red-400" /> Des problèmes ont été détectés</>
-                        }
-                    </p>
-                )}
-
-                {checkResult && checks.map(({ key, label, icon: Icon }) => {
-                    const c = checkResult.checks[key];
-                    const hasFix = !!c.fix;
-                    const isExpanded = expandedFix === key;
-                    return (
-                        <div key={key} className="py-3">
-                            <div className="flex items-center gap-3">
-                                <Icon size={15} className={c.ok ? 'text-green-400' : 'text-red-400'} />
-                                <span className="text-sm text-gray-100 flex-1">{label}</span>
-                                {c.perms && (() => {
-                                    const m = c.perms.match(/^(\d+)\s+uid=(\d+)\s+gid=(\d+)$/);
-                                    if (!m) return <code className="text-xs text-gray-600 flex-shrink-0">{c.perms}</code>;
-                                    const [, mode, uid, gid] = m;
-                                    const modeNum = Number.parseInt(mode, 8);
-                                    const worldOk = (modeNum & 0o006) === 0o006;
-                                    const groupRoot = gid === '0';
-                                    const modeColor = worldOk ? '#3fb950' : groupRoot ? '#e86a65' : '#e3b341';
-                                    return (
-                                        <span className="flex items-center gap-1 flex-shrink-0">
-                                            <span style={{ fontSize: '.68rem', fontWeight: 700, fontFamily: 'monospace', padding: '1px 6px', borderRadius: 4, border: `1px solid ${modeColor}40`, background: `${modeColor}18`, color: modeColor }}>{mode}</span>
-                                            <span style={{ fontSize: '.68rem', padding: '1px 5px', borderRadius: 4, border: '1px solid #30363d', background: '#161b22', color: uid === '0' ? '#8b949e' : '#3fb950' }}>uid={uid}</span>
-                                            <span style={{ fontSize: '.68rem', padding: '1px 5px', borderRadius: 4, border: `1px solid ${groupRoot ? '#e86a6540' : '#30363d'}`, background: groupRoot ? '#e86a6518' : '#161b22', color: groupRoot ? '#e86a65' : '#3fb950' }}>gid={gid}{groupRoot ? ' ⚠' : ''}</span>
-                                        </span>
-                                    );
-                                })()}
-                                {c.ok
-                                    ? <CheckCircle size={16} className="text-green-400 flex-shrink-0" />
-                                    : <XCircle size={16} className="text-red-400 flex-shrink-0" />
-                                }
-                            </div>
-                            {c.path && (
-                                <div className="mt-1 ml-7">
-                                    <code className="text-xs text-gray-500 break-all">{c.path}</code>
-                                </div>
-                            )}
-
-                            {/* Fix instructions, only shown when the check failed */}
-                            {hasFix && !c.ok && (
-                                <div className="mt-2 ml-7">
-                                    <button
-                                        type="button"
-                                        onClick={() => setExpandedFix(isExpanded ? null : key)}
-                                        className="text-xs text-orange-400 hover:text-orange-300 flex items-center gap-1"
-                                    >
-                                        <ChevronDown size={12} className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
-                                        {isExpanded ? 'Masquer la solution' : 'Voir comment corriger'}
-                                    </button>
-                                    {isExpanded && (
-                                        <pre className="mt-2 p-3 lv-inset border border-orange-900/50 rounded-lg text-xs text-orange-200 whitespace-pre-wrap break-all font-mono leading-relaxed">
-                                            {c.fix}
-                                        </pre>
-                                    )}
-                                </div>
-                            )}
-                        </div>
-                    );
-                })}
-            </SettingsCard>
-
-            {/* Netfilter firewall, optional (checked when the card is opened) */}
-            <FoldableCard
-                icon={Layers}
-                color="bg-cyan-500/15 text-cyan-400"
-                title="Pare-feu Netfilter"
-                description="IPTables · IPSet · NFTables"
-                open={fwOpen}
-                onToggle={() => { setFwOpen(o => !o); if (!fwOpen) checkFirewall(); }}
-                actions={<span className="text-[10px] px-2 py-0.5 rounded border border-gray-600 text-gray-500">Optionnel</span>}
-            >
-                <p className="py-3 text-xs text-gray-500 flex items-start gap-2">
-                    <AlertCircle size={12} className="text-yellow-500 mt-0.5 flex-shrink-0" />
-                    <span>Requiert <code className="text-yellow-400">NET_ADMIN</code> + <code className="text-yellow-400">network_mode: host</code> dans docker-compose.yml</span>
-                </p>
-                <div className="py-3 flex items-center justify-between gap-3">
-                    <span className="text-xs text-gray-400">Accès aux règles netfilter du host</span>
-                    <button type="button" onClick={checkFirewall} disabled={fwLoading} className={`${SMALL_BUTTON} !border-cyan-500/40 !text-cyan-300`}>
-                        <RefreshCw size={12} className={fwLoading ? 'animate-spin' : ''} />
-                        Relancer
-                    </button>
-                </div>
-                {FW_ITEMS.map(({ key, label, Icon, color, detail }) => {
-                    const st = fwStatuses[key] ?? 'idle';
-                    const err = fwErrors[key] ?? '';
-                    return (
-                        <div key={key} className="py-2.5">
-                            <div className="flex items-center gap-3">
-                                <Icon size={13} style={{ color, flexShrink: 0 }} />
-                                <span className="text-sm font-medium text-gray-200 w-20 flex-shrink-0">{label}</span>
-                                <span className="text-xs text-gray-500 flex-1">{detail}</span>
-                                {st === 'loading' && <RefreshCw size={13} className="animate-spin text-gray-500 flex-shrink-0" />}
-                                {st === 'ok' && <CheckCircle size={14} className="text-green-400 flex-shrink-0" />}
-                                {st === 'error' && <XCircle size={14} className="text-red-400 flex-shrink-0" />}
-                            </div>
-                            {st === 'error' && err && (
-                                <div className="mt-1.5 ml-8 text-[10px] text-orange-400 font-mono bg-orange-900/10 border border-orange-900/30 rounded px-2 py-1 break-all">
-                                    {err}
-                                </div>
-                            )}
-                        </div>
-                    );
-                })}
-            </FoldableCard>
-        </div>
-    );
-};

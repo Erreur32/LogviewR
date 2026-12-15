@@ -3,7 +3,7 @@
  *
  * SQLite overview, engine statistics, health checks and VACUUM, performance tuning
  * (PRAGMA settings, saved with an explicit button) and backups (logviewr.conf export/import,
- * Fail2ban snapshot counters, manual copy of the SQLite file).
+ * manual copy of the SQLite file).
  * Layout follows /settings/analysis: one card per topic, every row = label + help on the left,
  * value or control in the fixed right column.
  */
@@ -11,17 +11,14 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-    AlertCircle, Archive, BarChart3, CheckCircle, Database, Download, ExternalLink, FileText,
+    AlertCircle, Archive, BarChart3, CheckCircle, Database, Download, FileText,
     HardDrive, HardDriveDownload, Loader2, RefreshCw, Save, Server, Shield, Table2, Upload
 } from 'lucide-react';
 import { api } from '../api/client';
 import { formatBytes } from '../utils/constants';
 import { getVersionString } from '../constants/version';
-import { usePluginStore } from '../stores/pluginStore';
 import { Section } from './SettingsSection';
 import { Switch, NumberField, SettingRow, SettingBlock, SettingsCard, SaveStatus, MasterBar, FIELD_CLASS, type SaveState } from './settings/SettingsUi';
-
-type NavigateTarget = 'plugins' | 'users' | 'fail2ban';
 
 // Database stats from /api/database/stats (engine stats, not purge)
 interface DbEngineStats {
@@ -56,13 +53,6 @@ type DatabaseConfig = {
     tempStore: 0 | 1 | 2;
     optimizeForDocker: boolean;
 };
-
-interface F2bCounts {
-    configSnapshots: number;
-    dbSnapshots: number;
-    iptablesBackups: number;
-    ipsetBackups: number;
-}
 
 /** Small outlined action button, tinted by `tone`. */
 const TONES = {
@@ -222,34 +212,11 @@ const PerformanceCard: React.FC = () => {
 
 // ── Backups card ────────────────────────────────────────────────────────────
 
-const BackupsCard: React.FC<{ fail2banEnabled: boolean; onNavigateToPage?: (page: NavigateTarget) => void }> = ({ fail2banEnabled, onNavigateToPage }) => {
+const BackupsCard: React.FC = () => {
     const { t } = useTranslation();
     const [isExporting, setIsExporting] = useState(false);
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [configMsg, setConfigMsg] = useState<{ ok: boolean; text: string } | null>(null);
-    const [f2bCounts, setF2bCounts] = useState<F2bCounts | null>(null);
-    const [f2bLoading, setF2bLoading] = useState(false);
-
-    useEffect(() => {
-        if (!fail2banEnabled) return;
-        setF2bLoading(true);
-        const base = '/api/plugins/fail2ban';
-        Promise.all([
-            api.get<{ snapshots: unknown[] }>(`${base}/backup/snapshots`),
-            api.get<{ snapshots: unknown[] }>(`${base}/db-snapshots`),
-            api.get<unknown[]>(`${base}/iptables/backups`),
-            api.get<unknown[]>(`${base}/ipset/backups`),
-        ]).then(([cfg, db, ipt, ips]) => {
-            setF2bCounts({
-                configSnapshots: (cfg.result?.snapshots ?? []).length,
-                dbSnapshots: (db.result?.snapshots ?? []).length,
-                iptablesBackups: Array.isArray(ipt.result) ? ipt.result.length : 0,
-                ipsetBackups: Array.isArray(ips.result) ? ips.result.length : 0,
-            });
-        }).catch(() => setF2bCounts(null))
-            .finally(() => setF2bLoading(false));
-    }, [fail2banEnabled]);
-
     const handleExport = async () => {
         setIsExporting(true); setConfigMsg(null);
         try {
@@ -284,13 +251,6 @@ const BackupsCard: React.FC<{ fail2banEnabled: boolean; onNavigateToPage?: (page
         e.target.value = '';
     };
 
-    const counters: [number, string][] = f2bCounts ? [
-        [f2bCounts.configSnapshots, t('database.backups.configSnapshots')],
-        [f2bCounts.dbSnapshots, t('database.backups.dbSnapshots')],
-        [f2bCounts.iptablesBackups, t('database.backups.iptablesBackups')],
-        [f2bCounts.ipsetBackups, t('database.backups.ipsetBackups')],
-    ] : [];
-
     return (
         <SettingsCard icon={Archive} color="bg-amber-500/15 text-amber-400" title={t('database.backups.title')}>
             {/* logviewr.conf export / import */}
@@ -311,43 +271,6 @@ const BackupsCard: React.FC<{ fail2banEnabled: boolean; onNavigateToPage?: (page
                         {configMsg.ok ? <CheckCircle size={12} /> : <AlertCircle size={12} />}
                         {configMsg.text}
                     </p>
-                )}
-            </SettingBlock>
-
-            {/* Fail2ban snapshots */}
-            <SettingBlock
-                icon={Shield}
-                label="Fail2ban"
-                help={fail2banEnabled
-                    ? <>{t('database.backups.f2bManaged')} <strong className="text-gray-300">{t('database.backups.f2bManagedTab')}</strong>{t('database.backups.f2bManagedSuffix')}</>
-                    : t('database.backups.f2bDisabledHint')}
-            >
-                <div className="flex flex-wrap items-center gap-3">
-                    <span className={`text-xs px-1.5 py-0.5 rounded font-medium ${fail2banEnabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}`}>
-                        {fail2banEnabled ? t('database.backups.f2bActive') : t('database.backups.f2bInactive')}
-                    </span>
-                    {fail2banEnabled ? (
-                        <button type="button" onClick={() => onNavigateToPage?.('fail2ban')} className="inline-flex items-center gap-1 text-xs text-cyan-400 hover:text-cyan-300 transition-colors">
-                            {t('database.backups.open')} <ExternalLink size={11} />
-                        </button>
-                    ) : (
-                        <button type="button" onClick={() => onNavigateToPage?.('plugins')} className="inline-flex items-center gap-1 text-xs text-amber-400 hover:text-amber-300 transition-colors">
-                            {t('database.backups.enableInPlugins')} <ExternalLink size={11} />
-                        </button>
-                    )}
-                </div>
-                {fail2banEnabled && f2bLoading && (
-                    <p className="flex items-center gap-1.5 mt-2 text-xs text-gray-500"><Loader2 size={11} className="animate-spin" /> {t('database.backups.loadingCounts')}</p>
-                )}
-                {fail2banEnabled && !f2bLoading && counters.length > 0 && (
-                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6">
-                        {counters.map(([n, label]) => (
-                            <div key={label} className="flex items-center justify-between py-1.5 border-b lv-border">
-                                <span className="text-xs text-gray-400">{label}</span>
-                                <span className={`text-xs font-mono font-semibold px-1.5 py-0.5 rounded ${n > 0 ? 'bg-emerald-500/12 text-emerald-400' : 'bg-gray-700/40 text-gray-500'}`}>{n}</span>
-                            </div>
-                        ))}
-                    </div>
                 )}
             </SettingBlock>
 
@@ -375,9 +298,8 @@ const TABLES: [string, string][] = [
     ['app_config', 'database.tableAppConfig'],
 ];
 
-export const DatabaseSection: React.FC<{ onNavigateToPage?: (page: NavigateTarget) => void }> = ({ onNavigateToPage }) => {
+export const DatabaseSection: React.FC = () => {
     const { t } = useTranslation();
-    const { plugins } = usePluginStore();
 
     const [dbStats, setDbStats] = useState<DbEngineStats | null>(null);
     const [statsLoading, setStatsLoading] = useState(false);
@@ -387,8 +309,6 @@ export const DatabaseSection: React.FC<{ onNavigateToPage?: (page: NavigateTarge
     const [vacuuming, setVacuuming] = useState(false);
     const [vacuumResult, setVacuumResult] = useState<VacuumResult | null>(null);
     const [vacuumErr, setVacuumErr] = useState<string | null>(null);
-
-    const fail2banEnabled = plugins.some(p => p.id === 'fail2ban' && p.enabled);
 
     useEffect(() => {
         let cancelled = false;
@@ -563,7 +483,7 @@ export const DatabaseSection: React.FC<{ onNavigateToPage?: (page: NavigateTarge
 
                     <PerformanceCard />
 
-                    <BackupsCard fail2banEnabled={fail2banEnabled} onNavigateToPage={onNavigateToPage} />
+                    <BackupsCard />
 
                     {/* Tables used by LogviewR */}
                     <SettingsCard icon={Table2} color="bg-blue-500/15 text-blue-400" title={t('database.tablesTitle')} className="xl:col-span-2">

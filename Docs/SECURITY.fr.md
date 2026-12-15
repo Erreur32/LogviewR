@@ -164,7 +164,7 @@ CORS : depuis la v0.17.11, une origine `*` est ignorée (avec un avertissement d
 
 ### IP du client et `TRUSTED_PROXY_IPS`
 
-Depuis la v0.17.8, ces endroits appliquent la même règle (`clientIpFromChain` dans `server/utils/clientIp.ts`) : blocage des connexions, limites de débit de `/api/users` (connexion, inscription...), IP du journal d'audit, limites de débit du visualiseur de logs, de BanviewR, de l'administration MCP et du plugin Fail2ban, ainsi que la limite de débit et la liste d'IP autorisées de `/mcp`. Les autres limites par IP (`/api/system`, `/api/metrics/prometheus`, `/api/ip`, `/api/favicon`, `/api/logs`, `/api/plugins/npm/*`) et la protection contre l'auto-bannissement des listes de blocage Fail2ban l'utilisent aussi : plus rien ne se base sur `req.ip` d'Express.
+Depuis la v0.17.8, ces endroits appliquent la même règle (`clientIpFromChain` dans `server/utils/clientIp.ts`) : blocage des connexions, limites de débit de `/api/users` (connexion, inscription...), IP du journal d'audit, limites de débit du visualiseur de logs, de BanviewR et de l'administration MCP, ainsi que la limite de débit et la liste d'IP autorisées de `/mcp`. Les autres limites par IP (`/api/system`, `/api/metrics/prometheus`, `/api/ip`, `/api/favicon`, `/api/logs`, `/api/plugins/npm/*`) l'utilisent aussi : plus rien ne se base sur `req.ip` d'Express.
 
 1. On part du pair TCP réel. S'il n'est pas un proxy de confiance, c'est l'IP du client et `X-Forwarded-For` est ignoré.
 2. S'il est un proxy de confiance, `X-Forwarded-For` est lu **de droite à gauche**. Les proxys comme Nginx et NPM ajoutent l'adresse qu'ils ont vue (`$proxy_add_x_forwarded_for`), donc les entrées les plus à droite ont été écrites par vos proxys.
@@ -189,22 +189,21 @@ Changements de la v0.17.8 (liste complète par route dans [API.fr.md](API.fr.md)
 | Écritures du visualiseur de logs (sources, entrées de fichiers, regex personnalisées) | Admin uniquement. Un `basePath` envoyé avec une liste de fichiers ou un scan n'est pris en compte que pour un admin. |
 | `POST /api/updates/config` | Admin uniquement. |
 | `POST /api/users/register` (v0.17.9) | Seulement tant qu'aucun compte n'existe (premier admin) ; 403 `REGISTRATION_CLOSED` ensuite. |
-| Lectures brutes du plugin Fail2ban (v0.17.9) : `filters/:name`, `actions/:name`, `config`, `config/parsed`, `db-export`, listes et téléchargements de sauvegardes et d'instantanés, `backup/full` | Admin uniquement : ces fichiers peuvent contenir des identifiants (clés d'API dans les actions). |
 | `GET /api/plugins`, `/api/plugins/:id` (v0.17.9) | Les réglages secrets (clés finissant par pass, password, secret, token, apiKey, comme `npmMysqlPass`) ne sont envoyés qu'aux admins. |
 | `/ws/logs` (v0.17.9) | Admin uniquement, comme `GET /api/debug/logs`. |
-| Toutes les routes autres que GET du plugin Fail2ban obsolète (`/api/plugins/fail2ban/*`) | Admin uniquement (ban/unban, jails, filtres, actions, config, ipset, iptables, listes de blocage, sauvegardes, restaurations, `db-import`). `db-import` ne garde en plus que les vraies colonnes de chaque table et les met entre guillemets. |
+
+Les routes du plugin Fail2ban (`/api/plugins/fail2ban/*` : ban/unban, édition des jails, filtres, actions et configuration, pare-feu, sauvegardes) n'existent plus depuis la v0.18.17 : aucune n'est donc joignable. LogviewR ne fait que lire BanviewR, par des requêtes `GET`.
 
 Le jeton de collecte Prometheus et le mot de passe InfluxDB ne sont pas écrits dans le journal des actions.
 
 ## Durcissement de l'image Docker
 
-Depuis la v0.17.10 :
+- **Ni sudo, ni outils pare-feu** (v0.18.17). L'image ne contient plus `sudo`, fail2ban, iptables, ipset ni nftables, ni le script root `/usr/local/sbin/logviewr-net` et sa règle sudoers (utilisés par les onglets pare-feu de la v0.17.10 à la v0.18.16). Le conteneur n'a plus besoin du droit `NET_ADMIN`.
+- **`no-new-privileges`** (v0.18.17). `docker-compose.yml` et `docker-compose.local.yml` fixent `security_opt: no-new-privileges:true` : aucun processus du conteneur ne peut gagner de privilèges (binaires setuid compris). L'entrypoint démarre en root uniquement pour préparer les groupes et les propriétaires, puis passe à `node` avec `su-exec`.
+- **Code en lecture seule** (v0.17.10). `/app` (code serveur, `node_modules`, interface compilée) appartient à root ; seuls `/app/data` et `/app/config` sont modifiables par `node` : un processus compromis ne peut pas réécrire l'application.
+- **Données privées** (v0.17.10). `/app/data` est remis à `750` pour les dossiers et `640` pour les fichiers à chaque démarrage, et l'application tourne avec `umask 027` : la base (empreintes de mots de passe, secret JWT, identifiants des plugins) n'est plus lisible par les autres utilisateurs du conteneur.
 
-- **Une seule règle sudo.** L'utilisateur `node` ne peut lancer en root que `/usr/local/sbin/logviewr-net` (`/etc/sudoers.d/logviewr-nettools`). Ce script, propriété de root, laisse passer les commandes pare-feu utilisées par LogviewR (`iptables`, `ipset` list/add/del/test/create/destroy/swap/flush/save/restore, `iptables-save`, `iptables-restore`, `nft list ruleset`) et refuse les options qui donneraient un accès root : `iptables --modprobe` / `-M` (lance n'importe quel programme), `ipset -file` (lit ou écrit n'importe quel fichier), `nft -f`, et tout argument à `iptables-save`, `iptables-restore`, `ipset save`/`restore` (les règles passent par l'entrée standard). Avant, la règle autorisait ces cinq binaires avec n'importe quel argument.
-- **Code en lecture seule.** `/app` (code serveur, `node_modules`, interface compilée) appartient à root ; seuls `/app/data` et `/app/config` sont modifiables par `node` : un processus compromis ne peut pas réécrire l'application.
-- **Données privées.** `/app/data` est remis à `750` pour les dossiers et `640` pour les fichiers à chaque démarrage, et l'application tourne avec `umask 027` : la base (empreintes de mots de passe, secret JWT, identifiants des plugins) n'est plus lisible par les autres utilisateurs du conteneur.
-
-`no-new-privileges` reste désactivé : il bloquerait sudo, et avec lui les onglets pare-feu.
+Un ancien fichier compose avec `cap_add: NET_ADMIN` ou le montage du socket fail2ban démarre toujours ; retirez ces lignes, elles donnent au conteneur un accès dont il ne se sert plus.
 
 ## Liste de durcissement
 
@@ -218,9 +217,9 @@ Depuis la v0.17.10 :
 - [ ] Laisser **Paramètres → Sécurité → Réseau → Configuration CORS** vide sauf si un frontend séparé en a besoin ; ne jamais utiliser `*`. Les changements CORS demandent un redémarrage.
 - [ ] Réduire le **Délai d'expiration de session** si l'application est joignable depuis l'extérieur de votre réseau local.
 - [ ] Si vous avez changé les valeurs de blocage (3 à 10 tentatives, 5 à 60 minutes), les enregistrer de nouveau après chaque redémarrage.
-- [ ] Ne donner le rôle admin qu'aux personnes qui doivent modifier les sources, les regex, les réglages de mise à jour ou fail2ban ; les simples utilisateurs ne lisent les logs que sous les répertoires de logs configurés.
+- [ ] Ne donner le rôle admin qu'aux personnes qui doivent modifier les sources, les regex ou les réglages de mise à jour ; les simples utilisateurs ne lisent les logs que sous les répertoires de logs configurés.
 - [ ] Surveiller `logviewr_auth_login_blocked_total` et `logviewr_security_blocked_ips_count`, ou `docker logs logviewr | grep Security`.
-- [ ] Encore sur le plugin Fail2ban : migrer vers BanviewR ([BANVIEWR.fr.md](BANVIEWR.fr.md)) ; les capteurs MQTT du plugin, les métriques Prometheus fail2ban et les événements webhook `ban` s'arrêtent après la migration et sont supprimés en v0.18.0.
+- [ ] Mise à jour depuis la v0.18.16 ou avant : retirer de votre fichier compose `cap_add: NET_ADMIN`, le montage du socket fail2ban et les montages rw `/etc/fail2ban` / `/var/lib/fail2ban`, et ajouter `security_opt: no-new-privileges:true`. Utiliser BanviewR ([BANVIEWR.fr.md](BANVIEWR.fr.md)) pour fail2ban.
 
 ## Dépannage
 
@@ -233,7 +232,7 @@ Depuis la v0.17.10 :
 | Valeurs de blocage revenues à 5 et 15 | Elles ne sont pas stockées ; un redémarrage les remet à zéro. | Les enregistrer de nouveau dans **Protection contre les attaques**. |
 | `POST /api/system/security` répond 400 | Tentatives hors de 3 à 10, ou blocage hors de 5 à 60 minutes. | Envoyer des valeurs dans ces bornes. |
 | HTTP 403 « This file is outside the log directories configured for this plugin » | Le fichier n'est ni sous le chemin de base du plugin, ni sous `/var/log`, ni sous le chemin de base d'une source de logs, ni listé dans les réglages du plugin. | Ajouter le répertoire ou le fichier dans les réglages du plugin (admin). |
-| HTTP 403 sur une écriture de source, de regex ou Fail2ban | Réservé aux admins depuis la v0.17.8. | Utiliser un compte admin. |
+| HTTP 403 sur une écriture de source ou de regex | Réservé aux admins depuis la v0.17.8. | Utiliser un compte admin. |
 | **JWT_SECRET trop court** | `JWT_SECRET` fait moins de 32 caractères. | Le remplacer dans `.env` (`openssl rand -base64 32`), recréer le conteneur. |
 | Tout le monde déconnecté après une mise à jour | `JWT_SECRET` a changé (ou la base contenant le secret généré a été réinitialisée). | Normal ; se reconnecter. Garder le même `JWT_SECRET`. Voir [JWT_SECRET_FIX.fr.md](JWT_SECRET_FIX.fr.md). |
 | Nouvelle durée de session ignorée | Elle ne s'applique qu'aux nouvelles connexions. | Se déconnecter puis se reconnecter. |
