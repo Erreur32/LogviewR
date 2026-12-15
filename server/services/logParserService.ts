@@ -267,10 +267,10 @@ export class LogParserService {
      * Stream and parse log file
      */
     async streamAndParseLogFile(
-        options: ParseLogFileOptions & { follow?: boolean },
+        options: ParseLogFileOptions & { follow?: boolean; signal?: AbortSignal },
         callback: (result: ParsedLogResult) => void
     ): Promise<void> {
-        const { pluginId, filePath, logType, follow = false, fromLine = 0, readCompressed = false } = options;
+        const { pluginId, filePath, logType, follow = false, fromLine = 0, readCompressed = false, signal } = options;
 
         try {
             // Get plugin
@@ -303,7 +303,12 @@ export class LogParserService {
                             parsed = CustomLogParser.parseCustomLine(logLine.line, customParserConfig);
                         }
                     } else {
-                        parsed = plugin.parseLogLine(logLine.line, logType);
+                        try {
+                            parsed = plugin.parseLogLine(logLine.line, logType);
+                        } catch (lineError) {
+                            // One odd line must not stop the stream: send it unparsed
+                            logger.debug('LogParserService', `Line ${logLine.lineNumber} of ${filePath} not parsed:`, lineError);
+                        }
                     }
 
                     if (parsed) {
@@ -334,7 +339,8 @@ export class LogParserService {
                     follow,
                     fromLine,
                     encoding: 'utf8',
-                    readCompressed
+                    readCompressed,
+                    signal
                 }
             );
         } catch (error) {

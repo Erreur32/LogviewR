@@ -30,6 +30,18 @@ import type { LogFileInfo } from '../plugins/base/LogSourcePluginInterface.js';
 
 /** First read of a plain file: its last 32 MB at most (a day of a busy site fits easily). */
 export const FIRST_READ_MAX_BYTES = 32 * 1024 * 1024;
+/** Entries kept per (day, file): beyond it the oldest go, so the cache cannot grow without bound. */
+export const MAX_ENTRIES_PER_DAY_FILE = 200_000;
+/** Longest url, user agent or referer kept in the cache (client-written fields). */
+export const MAX_FIELD_CHARS = 512;
+
+const clip = (v: string | undefined): string | undefined =>
+    v !== undefined && v.length > MAX_FIELD_CHARS ? v.slice(0, MAX_FIELD_CHARS) : v;
+
+/** Keep only the newest MAX_ENTRIES_PER_DAY_FILE entries. */
+function capEntries(entries: ParsedAccessEntry[]): ParsedAccessEntry[] {
+    return entries.length > MAX_ENTRIES_PER_DAY_FILE ? entries.slice(-MAX_ENTRIES_PER_DAY_FILE) : entries;
+}
 
 interface CachedFile {
     ino: number;
@@ -43,8 +55,8 @@ interface CachedFile {
 /** Only the fields the daily aggregate uses: keeps the per-day cache small. */
 function compact(entries: ParsedAccessEntry[]): ParsedAccessEntry[] {
     return entries.map((e) => ({
-        ip: e.ip, status: e.status, size: e.size, url: e.url,
-        userAgent: e.userAgent, referer: e.referer, timestamp: e.timestamp
+        ip: e.ip, status: e.status, size: e.size, url: clip(e.url),
+        userAgent: clip(e.userAgent), referer: clip(e.referer), timestamp: e.timestamp
     }));
 }
 
@@ -101,8 +113,11 @@ export class IncrementalDayReader {
         const cached = this.cache.get(key);
         if (cached && cached.ino === st.ino && st.size >= cached.offset) {
             if (st.size > cached.offset) {
-                const { lines, end: offset } = await readCompleteLines(filePath, cached.offset, st.size);
+                // A burst larger than a first read keeps only its newest bytes, like a first read
+                const from = Math.max(cached.offset, st.size - FIRST_READ_MAX_BYTES);
+                const { lines, end: offset } = await readCompleteLines(filePath, from, st.size, from > cached.offset);
                 for (const e of await parseLines(pluginId, filePath, lines, start, end)) cached.entries.push(e);
+                cached.entries = capEntries(cached.entries);
                 cached.offset = offset;
             }
             cached.size = st.size;
@@ -114,7 +129,7 @@ export class IncrementalDayReader {
         const { lines, end: offset } = await readCompleteLines(filePath, from, st.size, from > 0);
         const fresh: CachedFile = {
             ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, offset,
-            entries: await parseLines(pluginId, filePath, lines, start, end)
+            entries: capEntries(await parseLines(pluginId, filePath, lines, start, end))
         };
         this.cache.set(key, fresh);
         return fresh;

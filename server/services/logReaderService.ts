@@ -29,7 +29,12 @@ export interface ReadLogOptions {
     follow?: boolean;
     encoding?: BufferEncoding;
     readCompressed?: boolean; // Enable reading compressed files (.gz)
+    /** Follow mode: aborting it closes the watcher/poller and resolves the stream. */
+    signal?: AbortSignal;
 }
+
+/** Lines sent at most when a stream starts (backlog), whatever the request asks. */
+export const STREAM_BACKLOG_MAX_LINES = 10_000;
 
 export interface LogLine {
     line: string;
@@ -403,7 +408,8 @@ export class LogReaderService {
             follow = false,
             encoding = this.DEFAULT_ENCODING,
             fromLine = 0,
-            readCompressed = false
+            readCompressed = false,
+            signal
         } = options;
 
         try {
@@ -417,7 +423,7 @@ export class LogReaderService {
             if (fileInfo.compressed && follow) {
                 // For compressed files, just read all lines (no follow mode)
                 const allLines = await this.readLogFile(filePath, {
-                    maxLines: 0, // No limit
+                    maxLines: STREAM_BACKLOG_MAX_LINES,
                     fromLine: 0,
                     encoding,
                     readCompressed
@@ -436,7 +442,7 @@ export class LogReaderService {
             // Read existing lines first (if fromLine > 0)
             if (fromLine > 0) {
                 const existingLines = await this.readLogFile(filePath, {
-                    maxLines: 10000, // Read up to 10000 lines
+                    maxLines: STREAM_BACKLOG_MAX_LINES,
                     fromLine: 0,
                     encoding,
                     readCompressed
@@ -455,7 +461,7 @@ export class LogReaderService {
             if (follow) {
                 // For follow mode, we'll use a polling approach or file watching
                 // This is a simplified version - in production, use chokidar or similar
-                await this.followFile(filePath, callback, encoding, lineNumber);
+                await this.followFile(filePath, callback, encoding, lineNumber, signal);
             } else {
                 // Read remaining lines
                 const remainingLines = await this.readLogFile(filePath, {
@@ -476,186 +482,108 @@ export class LogReaderService {
     }
 
     /**
-     * Follow file for new lines using fs.watch with polling fallback
-     * Uses native fs.watch for better performance, falls back to polling if needed
+     * Follow file for new lines using fs.watch, with a polling fallback.
+     * Each call owns its watcher and timer; they are released when `signal`
+     * aborts, which also resolves the returned promise. Without a signal the
+     * follow never ends, so every caller must pass one.
      */
     private async followFile(
         filePath: string,
         callback: (line: LogLine) => void,
         encoding: BufferEncoding,
-        startLineNumber: number
+        startLineNumber: number,
+        signal?: AbortSignal
     ): Promise<void> {
+        if (signal?.aborted) return;
         let lastSize = 0;
         let currentLineNumber = startLineNumber;
         let errorCount = 0;
         const maxErrors = 5;
-        const pollInterval = 1000; // Poll every second (fallback)
-        let usePolling = false; // Start with fs.watch, fallback to polling if needed
+        const pollInterval = 1000;
+        let watcher: fsSync.FSWatcher | null = null;
+        let timer: NodeJS.Timeout | null = null;
+        let reading = false;
+        let pending = false;
+        let stopped = false;
 
-        // Function to read new lines from file
+        const startPolling = (): void => {
+            watcher?.close();
+            watcher = null;
+            if (!timer && !stopped) timer = setInterval(() => { void readNewLines(); }, pollInterval);
+        };
+
         const readNewLines = async (): Promise<void> => {
+            // One read at a time per follow; a change during a read triggers one more pass
+            if (reading) { pending = true; return; }
+            reading = true;
             try {
-                const stats = await fs.stat(filePath);
-                
-                // If file size increased, read new lines
-                if (stats.size > lastSize) {
-                    const stream = createReadStream(filePath, {
-                        encoding,
-                        start: lastSize,
-                        end: stats.size
-                    });
-
-                    const rl = createInterface({
-                        input: stream,
-                        crlfDelay: Infinity
-                    });
-
-                    for await (const line of rl) {
-                        currentLineNumber++;
-                        callback({
-                            line: line,
-                            lineNumber: currentLineNumber,
-                            filePath: filePath
-                        });
+                do {
+                    pending = false;
+                    if (stopped) return;
+                    const stats = await fs.stat(filePath);
+                    if (stats.size > lastSize) {
+                        const stream = createReadStream(filePath, { encoding, start: lastSize, end: stats.size - 1 });
+                        const rl = createInterface({ input: stream, crlfDelay: Infinity });
+                        for await (const line of rl) {
+                            if (stopped) { rl.close(); stream.destroy(); return; }
+                            currentLineNumber++;
+                            callback({ line, lineNumber: currentLineNumber, filePath });
+                        }
+                        lastSize = stats.size;
+                        errorCount = 0;
+                    } else if (stats.size < lastSize) {
+                        // Truncated or rotated: start again from the top
+                        lastSize = 0;
+                        currentLineNumber = startLineNumber;
+                        pending = true;
                     }
-
-                    lastSize = stats.size;
-                    errorCount = 0; // Reset error count on success
-                } else if (stats.size < lastSize) {
-                    // File was truncated or rotated, reset position
-                    lastSize = 0;
-                    currentLineNumber = startLineNumber;
-                }
+                } while (pending && !stopped);
             } catch (error) {
                 errorCount++;
                 console.error(`[LogReaderService] Error reading file ${filePath}:`, error);
-                
-                // If too many errors and using fs.watch, switch to polling
-                if (errorCount >= maxErrors && !usePolling) {
+                if (errorCount >= maxErrors && watcher) {
                     console.warn(`[LogReaderService] Too many errors, switching to polling for ${filePath}`);
-                    usePolling = true;
-                    // Stop fs.watch
-                    const watchers = (this as any).watchers;
-                    if (watchers && watchers.has(filePath)) {
-                        const watcher = watchers.get(filePath);
-                        watcher.close();
-                        watchers.delete(filePath);
-                    }
-                    // Start polling as fallback
-                    if (!(this as any).intervals) {
-                        (this as any).intervals = new Map<string, NodeJS.Timeout>();
-                    }
-                    const poll = async () => {
-                        await readNewLines();
-                    };
-                    const intervalId = setInterval(poll, pollInterval);
-                    (this as any).intervals.set(filePath, intervalId);
+                    startPolling();
                 }
+            } finally {
+                reading = false;
             }
         };
 
-        // Initial read of current file size
         try {
-            const stats = await fs.stat(filePath);
-            lastSize = stats.size;
+            lastSize = (await fs.stat(filePath)).size;
         } catch {
-            // File doesn't exist yet, start from 0
-            lastSize = 0;
+            lastSize = 0; // File does not exist yet
         }
+        if (signal?.aborted) return;
 
-        // Try to use fs.watch first (more efficient)
         try {
-            const watcher = fsSync.watch(filePath, { encoding: 'buffer' }, async (eventType, filename) => {
-                if (eventType === 'change') {
-                    await readNewLines();
-                }
+            watcher = fsSync.watch(filePath, (eventType) => {
+                if (eventType === 'change') void readNewLines();
             });
-
-            // Store watcher for cleanup
-            if (!(this as any).watchers) {
-                (this as any).watchers = new Map<string, fsSync.FSWatcher>();
-            }
-            (this as any).watchers.set(filePath, watcher);
-
-            // Handle watcher errors - fallback to polling
             watcher.on('error', (error) => {
                 console.warn(`[LogReaderService] fs.watch error for ${filePath}, falling back to polling:`, error);
-                usePolling = true;
-                watcher.close();
-                (this as any).watchers?.delete(filePath);
-                
-                // Start polling as fallback
-                if (!(this as any).intervals) {
-                    (this as any).intervals = new Map<string, NodeJS.Timeout>();
-                }
-                
-                const poll = async () => {
-                    await readNewLines();
-                };
-                
-                const intervalId = setInterval(poll, pollInterval);
-                (this as any).intervals.set(filePath, intervalId);
+                startPolling();
             });
-
         } catch (error) {
-            // fs.watch not available or failed, use polling
             console.warn(`[LogReaderService] fs.watch not available for ${filePath}, using polling:`, error);
-            usePolling = true;
+            startPolling();
         }
 
-        // If using polling (fallback or explicit)
-        if (usePolling) {
-            // Store intervals map
-            if (!(this as any).intervals) {
-                (this as any).intervals = new Map<string, NodeJS.Timeout>();
-            }
-
-            const poll = async () => {
-                await readNewLines();
+        return new Promise<void>((resolve) => {
+            const stop = (): void => {
+                stopped = true;
+                watcher?.close();
+                watcher = null;
+                if (timer) clearInterval(timer);
+                timer = null;
+                resolve();
             };
-
-            // Poll for changes
-            const intervalId = setInterval(poll, pollInterval);
-            (this as any).intervals.set(filePath, intervalId);
-        }
-
-        // Return a promise that resolves when follow is stopped
-        return new Promise((resolve) => {
-            // Promise will be resolved when stopFollowing is called
-            (this as any).followPromises = (this as any).followPromises || new Map();
-            (this as any).followPromises.set(filePath, resolve);
+            if (!signal) return; // never stops (no caller does this)
+            if (signal.aborted) stop();
+            else signal.addEventListener('abort', stop, { once: true });
         });
     }
-
-    /**
-     * Stop following a file
-     */
-    stopFollowing(filePath: string): void {
-        // Stop polling interval if exists
-        const intervals = (this as any).intervals;
-        if (intervals && intervals.has(filePath)) {
-            clearInterval(intervals.get(filePath));
-            intervals.delete(filePath);
-        }
-
-        // Close fs.watch watcher if exists
-        const watchers = (this as any).watchers;
-        if (watchers && watchers.has(filePath)) {
-            const watcher = watchers.get(filePath);
-            watcher.close();
-            watchers.delete(filePath);
-        }
-
-        // Resolve promise if exists
-        const promises = (this as any).followPromises;
-        if (promises && promises.has(filePath)) {
-            const resolve = promises.get(filePath);
-            promises.delete(filePath);
-            resolve();
-        }
-    }
-
-  
 
     /**
      * Detect log rotation (when a log file is rotated)

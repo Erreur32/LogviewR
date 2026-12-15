@@ -164,7 +164,7 @@ CORS: since v0.17.11 an origin `*` is ignored (with a warning in the logs); list
 
 ### Client IP and `TRUSTED_PROXY_IPS`
 
-Since v0.17.8 these places use the same rule (`clientIpFromChain` in `server/utils/clientIp.ts`): login lockout, the `/api/users` rate limits (login, register...), audit log IP, the log viewer, BanviewR, MCP admin and Fail2ban plugin rate limits, and the `/mcp` rate limit and IP allowlist. The other per-IP rate limits (`/api/system`, `/api/metrics/prometheus`, `/api/ip`, `/api/favicon`, `/api/logs`, `/api/plugins/npm/*`) and the Fail2ban blocklist self-ban guard use it too: nothing keys on Express `req.ip` any more.
+Since v0.17.8 these places use the same rule (`clientIpFromChain` in `server/utils/clientIp.ts`): login lockout, the `/api/users` rate limits (login, register...), audit log IP, the log viewer, BanviewR, MCP admin and Fail2ban plugin rate limits, and the `/mcp` rate limit and IP allowlist. The other per-IP rate limits (`/api/system`, `/api/metrics/prometheus`, `/api/ip`, `/api/favicon`, `/api/logs`, `/api/plugins/npm/*`) and the Fail2ban blocklist self-ban guard use it too, as do the Fail2ban audit and write limits since v0.18.15 (they keyed on `req.ip` until then): nothing keys on Express `req.ip` any more.
 
 1. Start from the real TCP peer. If it is not a trusted proxy, it is the client IP and `X-Forwarded-For` is ignored.
 2. If it is a trusted proxy, read `X-Forwarded-For` **from right to left**. Proxies such as Nginx and NPM append the address they saw (`$proxy_add_x_forwarded_for`), so the rightmost entries were written by your proxies.
@@ -193,6 +193,9 @@ Changes in v0.17.8 (full list per route in [API.md](API.md)):
 | `GET /api/plugins`, `/api/plugins/:id` (v0.17.9) | Credential settings (keys ending in pass, password, secret, token, apiKey, such as `npmMysqlPass`) are only sent to admins. |
 | `/ws/logs` (v0.17.9) | Admin only, like `GET /api/debug/logs`. |
 | Every non-GET route of the deprecated Fail2ban plugin (`/api/plugins/fail2ban/*`) | Admin only (ban/unban, jails, filters, actions, config, ipset, iptables, blocklists, backups, restores, `db-import`). `db-import` also keeps only the real columns of each table and quotes them. |
+| `/ws/log-viewer` (v0.18.15) | At most 4 active subscriptions and 60 messages per 10 s per socket (close code 4429 beyond); each live tail releases its file watcher on unsubscribe, disconnect or session end; a `fromLine` backlog is capped at 10,000 lines. |
+| `POST /api/log-viewer/plugins/host-system/detect-format` (v0.18.15) | `sampleSize` clamped to 1 to 1000 lines (50 by default). |
+| Fail2ban `logtarget` (v0.18.15): `config/runtime`, `config/write`, `config/write-raw` for `fail2ban.local` | Only `STDOUT`, `STDERR`, `SYSLOG`, `SYSTEMD-JOURNAL` or a file under `/var/log` whose name starts with `fail2ban`, with no `[...]` options. The fail2ban server runs as root and would otherwise write any host file with a chosen line format through the socket. |
 
 The Prometheus scrape token and the InfluxDB password are not written to the action log.
 

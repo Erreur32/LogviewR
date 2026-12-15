@@ -12,7 +12,7 @@ import type { Duplex } from 'node:stream';
 import { handleUpgradeWith } from '../utils/wsUpgrade.js';
 import { logger } from '../utils/logger.js';
 import { logParserService } from './logParserService.js';
-import { logReaderService } from './logReaderService.js';
+import { logReaderService, STREAM_BACKLOG_MAX_LINES } from './logReaderService.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { authService } from './authService.js';
 import { recheckSocketSession } from '../utils/wsSession.js';
@@ -20,16 +20,42 @@ import { pluginManager } from './pluginManager.js';
 import { allowedLogRoots, isLogSourcePlugin, isPathUnderRoots, LogPathDeniedError } from './logPathGuard.js';
 import { sessionTokenFromUpgradeUrl } from './wsTicketService.js';
 
-type ClientWebSocket = WsType & { 
+interface Subscription {
+    filePath: string;
+    pluginId: string;
+    logType: string;
+    /** Aborting it releases the file watcher of a follow stream */
+    follow: AbortController;
+}
+
+type ClientWebSocket = WsType & {
     isAlive?: boolean;
     sessionToken?: string;
-    subscriptions?: Map<string, {
-        filePath: string;
-        pluginId: string;
-        logType: string;
-        stopFollowing?: () => void;
-    }>;
+    subscriptions?: Map<string, Subscription>;
+    msgCount?: number;
+    msgWindowStart?: number;
 };
+
+/** Active subscriptions one socket may hold (the SPA uses one at a time) */
+const MAX_SUBSCRIPTIONS_PER_SOCKET = 4;
+/** Message budget per socket, same as /ws/logs */
+const WS_RATE_LIMIT = 60;
+const WS_RATE_WINDOW_MS = 10_000;
+
+function stopSubscriptions(ws: ClientWebSocket): void {
+    ws.subscriptions?.forEach((subscription) => subscription.follow.abort());
+    ws.subscriptions?.clear();
+}
+
+/** True when the socket went over its message budget for the current window */
+function overRateLimit(ws: ClientWebSocket, now: number): boolean {
+    if (now - (ws.msgWindowStart ?? 0) > WS_RATE_WINDOW_MS) {
+        ws.msgCount = 0;
+        ws.msgWindowStart = now;
+    }
+    ws.msgCount = (ws.msgCount ?? 0) + 1;
+    return ws.msgCount > WS_RATE_LIMIT;
+}
 
 interface SubscribeMessage {
     type: 'subscribe';
@@ -108,6 +134,11 @@ class LogViewerWebSocketService {
             });
 
             ws.on('message', async (data: Buffer) => {
+                if (overRateLimit(ws, Date.now())) {
+                    logger.warn('LogViewerWS', `Rate limit exceeded for ${req.socket.remoteAddress}`);
+                    ws.close(4429, 'Too many messages');
+                    return;
+                }
                 try {
                     const message: ClientMessage = JSON.parse(data.toString());
                     await this.handleMessage(ws, message);
@@ -126,15 +157,7 @@ class LogViewerWebSocketService {
 
             ws.on('close', () => {
                 logger.info('LogViewerWS', 'Client disconnected');
-                // Clean up subscriptions
-                if (ws.subscriptions) {
-                    ws.subscriptions.forEach((subscription) => {
-                        if (subscription.stopFollowing) {
-                            subscription.stopFollowing();
-                        }
-                    });
-                    ws.subscriptions.clear();
-                }
+                stopSubscriptions(ws);
             });
 
             ws.on('error', (error) => {
@@ -199,6 +222,14 @@ class LogViewerWebSocketService {
                 });
                 return;
             }
+            if ((ws.subscriptions?.size ?? 0) >= MAX_SUBSCRIPTIONS_PER_SOCKET) {
+                this.sendMessage(ws, {
+                    type: 'error',
+                    fileId,
+                    message: 'Too many active subscriptions'
+                });
+                return;
+            }
 
             // Same rule as the HTTP read routes: only files under the plugin's configured log directories
             const plugin = pluginManager.getPlugin(pluginId);
@@ -226,11 +257,11 @@ class LogViewerWebSocketService {
             }
 
             // Store subscription
-            const subscription = {
+            const subscription: Subscription = {
                 filePath,
                 pluginId,
                 logType,
-                stopFollowing: undefined as (() => void) | undefined
+                follow: new AbortController()
             };
             ws.subscriptions?.set(fileId, subscription);
 
@@ -257,7 +288,7 @@ class LogViewerWebSocketService {
                     pluginId,
                     filePath,
                     logType,
-                    maxLines: 0, // 0 = no limit (was 1000)
+                    maxLines: STREAM_BACKLOG_MAX_LINES,
                     fromLine: 0,
                     readCompressed
                 });
@@ -297,10 +328,7 @@ class LogViewerWebSocketService {
 
         const subscription = ws.subscriptions?.get(fileId);
         if (subscription) {
-            // Stop following
-            if (subscription.stopFollowing) {
-                subscription.stopFollowing();
-            }
+            subscription.follow.abort();
             ws.subscriptions?.delete(fileId);
 
             this.sendMessage(ws, {
@@ -335,7 +363,7 @@ class LogViewerWebSocketService {
     private async startStreaming(
         ws: ClientWebSocket,
         fileId: string,
-        subscription: { filePath: string; pluginId: string; logType: string; stopFollowing?: () => void }
+        subscription: Subscription
     ): Promise<void> {
         const { filePath, pluginId, logType } = subscription;
 
@@ -352,7 +380,8 @@ class LogViewerWebSocketService {
                     logType,
                     follow: true,
                     fromLine: 0,
-                    readCompressed
+                    readCompressed,
+                    signal: subscription.follow.signal
                 },
                 (result) => {
                     // Send parsed log line to client
@@ -401,16 +430,7 @@ class LogViewerWebSocketService {
 
         if (this.wss) {
             // Clean up all subscriptions
-            this.wss.clients.forEach((ws) => {
-                const client = ws as ClientWebSocket;
-                if (client.subscriptions) {
-                    client.subscriptions.forEach((subscription) => {
-                        if (subscription.stopFollowing) {
-                            subscription.stopFollowing();
-                        }
-                    });
-                }
-            });
+            this.wss.clients.forEach((ws) => stopSubscriptions(ws as ClientWebSocket));
 
             this.wss.close();
             this.wss = null;

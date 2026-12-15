@@ -38,6 +38,7 @@ import { searchAllLogs } from '../services/logSearchService.js';
 import { getConfiguredBasePath, listPluginLogFiles } from '../services/logFileListService.js';
 import { readHostHostname, runningInDocker } from '../utils/hostHostname.js';
 import { enrichFileDomains, enrichDomainsFromContent, enrichMachineName } from '../services/logFileDomainEnrich.js';
+import { detectSampleSize } from '../utils/queryParams.js';
 
 const router = Router();
 /**
@@ -2336,7 +2337,7 @@ router.post('/plugins/:pluginId/detect-format', async (req, res) => {
         if (pluginId === 'host-system') {
             const { detectLogFormat, validateDetectedFormat } = await import('../plugins/host-system/LogFormatDetector.js');
             
-            const detectedFormat = await detectLogFormat(filePath, sampleSize || 50);
+            const detectedFormat = await detectLogFormat(filePath, detectSampleSize(sampleSize));
             
             if (!detectedFormat) {
                 return res.status(404).json({ error: 'Could not detect format' });

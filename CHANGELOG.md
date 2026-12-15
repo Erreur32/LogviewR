@@ -5,6 +5,30 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.15] - 2026-12-15
+
+### For users
+
+- **Live log tail no longer piles up file watchers:** each time "Follow" was turned on, a file was changed or the socket reconnected, the server kept watching the file forever and reread every new line once per old watcher, until it restarted. Watchers are now released on unsubscribe, disconnect and sign-out.
+- **Very large or odd log lines:** a journald JSON line with an unusual field no longer stops the live tail of its file, and very long Apache client fields are matched in constant time.
+
+### Security
+
+Fixes from the run-4 security audit (static review of v0.18.14):
+
+- **Live tail (`/ws/log-viewer`), medium:** any signed-in user could open unlimited file watchers that survived unsubscribe and disconnect, each rereading and parsing the log on every write. Watchers are now owned by their subscription and released; a socket holds at most 4 subscriptions and 60 messages per 10 seconds; a `fromLine` backlog is capped at 10,000 lines (it used to read the whole file).
+- **Format detection, low:** `detect-format` passed the requested `sampleSize` through, so `-1` parsed a whole host log in one go. It is now 1 to 1000 lines (50 by default).
+- **Fail2ban audit rate limits, low:** the audit (30/min) and write (10/min) limits counted requests by Express `req.ip`, which any caller sets with `X-Forwarded-For`. A caller who is not signed in could fill another user's quota and block their audit views. They now use the same client IP rule as every other limit, and the audit limit runs after sign-in.
+- **Fail2ban `logtarget` (hardening):** the runtime and persisted log target were free text, and fail2ban (root) opens any path with a chosen line format. Only the standard targets and `/var/log/fail2ban*` files are accepted now, also in a raw `fail2ban.local` save.
+- **Parsers (hardening):** the IPv6 part of the Apache access and Grok patterns is bounded (a long run of `:` cost about 70 ms per line); journald `PRIORITY`, `_PID` and `__REALTIME_TIMESTAMP` are only read as strings or numbers; the live tail keeps an unparsable line raw instead of stopping.
+- **Daily statistics (hardening):** the incremental reader keeps at most 200,000 entries per day and file, reads at most 32 MB per pass and trims client-written fields to 512 characters, so a flood of requests to a monitored site cannot grow its memory without bound.
+
+### Technical
+
+- `logReaderService.followFile` rewritten: per-call watcher and poll timer released by an `AbortSignal` (`ReadLogOptions.signal`), one read at a time, the old shared `stopFollowing(filePath)` maps removed; `STREAM_BACKLOG_MAX_LINES`. `logViewerWebSocket` keeps an `AbortController` per subscription.
+- `server/plugins/fail2ban/logtarget.ts` (`isAllowedLogtarget`, `disallowedLogtargets`); `detectSampleSize` in `server/utils/queryParams.ts`.
+- Tests: `server/services/__tests__/logReaderFollow.test.ts`, `server/plugins/host-system/__tests__/parserHardening.test.ts`, run-4 cases in `server/utils/__tests__/securityInputs.test.ts`.
+
 ## [0.18.14] - 2026-12-15
 
 ### For users

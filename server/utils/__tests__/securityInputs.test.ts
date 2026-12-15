@@ -14,7 +14,8 @@ import { compileSafeRegex, countUnboundedQuantifiers } from '../safeRegex.js';
 import { RegexMatcher, RegexTimeoutError, MAX_CONCURRENT_REGEX_WORKERS } from '../regexWorker.js';
 import { bruteForceProtection, userLockKey, ipLockKey } from '../../services/bruteForceProtection.js';
 import { reverseDns, dnsCacheSize } from '../../services/ipLookupService.js';
-import { intQuery, daysQuery, MAX_PERIOD_DAYS } from '../queryParams.js';
+import { intQuery, daysQuery, MAX_PERIOD_DAYS, detectSampleSize } from '../queryParams.js';
+import { isAllowedLogtarget, disallowedLogtargets } from '../../plugins/fail2ban/logtarget.js';
 
 describe('parseLoginCredentials', () => {
     it('accepts bounded strings', () => {
@@ -183,5 +184,27 @@ describe('fail2ban query bounds (run-3 needs-validation items)', () => {
         assert.equal(daysQuery(undefined, 30), 30);
         const keys = new Set(Array.from({ length: 20000 }, (_, i) => daysQuery(String(i - 10000), 30)));
         assert.ok(keys.size <= MAX_PERIOD_DAYS + 1);
+    });
+});
+
+describe('run-4 input bounds', () => {
+    it('detect-format sample size stays within 1..1000, 50 by default', () => {
+        for (const raw of [-1, 0, 'abc', undefined, null, Number.NaN, {}]) assert.equal(detectSampleSize(raw), 50);
+        assert.equal(detectSampleSize(1e9), 1000);
+        assert.equal(detectSampleSize('200'), 200);
+        assert.equal(detectSampleSize(7.9), 7);
+    });
+
+    it('fail2ban logtarget accepts only standard targets and fail2ban log files', () => {
+        for (const ok of ['STDOUT', 'stderr', 'SYSLOG', 'SYSTEMD-JOURNAL', '/var/log/fail2ban.log', '/var/log/fail2ban/fail2ban.log'])
+            assert.equal(isAllowedLogtarget(ok), true, ok);
+        for (const bad of ['/etc/cron.d/x', '/var/log/fail2ban.log[format="x"]', '/var/log/fail2ban/../../etc/sudoers.d/x',
+            '/var/log/auth.log', '', 'x'.repeat(300), 42, null])
+            assert.equal(isAllowedLogtarget(bad), false, String(bad));
+    });
+
+    it('fail2ban.local raw content with a forbidden logtarget is flagged', () => {
+        assert.deepEqual(disallowedLogtargets('[Definition]\nloglevel = INFO\nlogtarget = /var/log/fail2ban.log\n'), []);
+        assert.deepEqual(disallowedLogtargets('[Definition]\r\nlogtarget = /etc/cron.d/evil\r\n'), ['/etc/cron.d/evil']);
     });
 });

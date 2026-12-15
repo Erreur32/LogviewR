@@ -20,35 +20,45 @@ import { firstIpv6 } from './ipv6Extract.js';
 /**
  * Journald JSON log entry interface
  */
+/** Fields are untyped JSON: only strings (or plain numbers) are used, anything else is ignored. */
 interface JournaldJsonEntry {
-    __REALTIME_TIMESTAMP?: string;
-    _HOSTNAME?: string;
-    _SYSTEMD_UNIT?: string;
-    _COMM?: string;
-    _PID?: string;
+    __REALTIME_TIMESTAMP?: unknown;
+    _HOSTNAME?: unknown;
+    _SYSTEMD_UNIT?: unknown;
+    _COMM?: unknown;
+    _PID?: unknown;
     /** A string, or an array of byte values when journalctl met non-printable bytes. */
     MESSAGE?: unknown;
-    PRIORITY?: string;
-    SYSLOG_IDENTIFIER?: string;
-    SYSLOG_PID?: string;
+    PRIORITY?: unknown;
+    SYSLOG_IDENTIFIER?: unknown;
+    SYSLOG_PID?: unknown;
     SYSLOG_FACILITY?: string;
     SYSLOG_SEVERITY?: string;
     [key: string]: unknown;
 }
 
+/** A non-empty string field, or undefined (objects never reach string conversion) */
+function textField(raw: unknown): string | undefined {
+    return typeof raw === 'string' && raw.length > 0 ? raw : undefined;
+}
+
+/** An integer field written as a string or a number, or undefined */
+function intField(raw: unknown): number | undefined {
+    if (typeof raw === 'number') return Number.isFinite(raw) ? Math.trunc(raw) : undefined;
+    if (typeof raw !== 'string' || raw.length === 0) return undefined;
+    const n = Number.parseInt(raw, 10);
+    return Number.isNaN(n) ? undefined : n;
+}
+
 /** Parse microsecond epoch to Date, or undefined if missing/invalid */
-function parseRealtime(raw: string | undefined): Date | undefined {
-    if (!raw) return undefined;
-    const us = Number.parseInt(raw, 10);
-    return Number.isNaN(us) ? undefined : new Date(us / 1000);
+function parseRealtime(raw: unknown): Date | undefined {
+    const us = intField(raw);
+    return us === undefined ? undefined : new Date(us / 1000);
 }
 
 /** Parse PID from journald entry (tries _PID then SYSLOG_PID) */
 function parsePid(j: JournaldJsonEntry): number | undefined {
-    const raw = j._PID ?? j.SYSLOG_PID;
-    if (!raw) return undefined;
-    const n = Number.parseInt(raw, 10);
-    return Number.isNaN(n) ? undefined : n;
+    return intField(j._PID) ?? intField(j.SYSLOG_PID);
 }
 
 /**
@@ -66,11 +76,12 @@ export function parseJournaldJson(line: string): ParsedLogEntry | null {
     } catch {
         return null;
     }
+    if (jsonEntry === null || typeof jsonEntry !== 'object' || Array.isArray(jsonEntry)) return null;
 
-    const priorityRaw = jsonEntry.PRIORITY ? Number.parseInt(jsonEntry.PRIORITY, 10) : undefined;
+    const priorityRaw = intField(jsonEntry.PRIORITY);
     const message = messageText(jsonEntry.MESSAGE);
-    const hostname = jsonEntry._HOSTNAME || (jsonEntry.HOSTNAME as string | undefined);
-    const service = jsonEntry._SYSTEMD_UNIT || jsonEntry.SYSLOG_IDENTIFIER || jsonEntry._COMM;
+    const hostname = textField(jsonEntry._HOSTNAME) ?? textField(jsonEntry.HOSTNAME);
+    const service = textField(jsonEntry._SYSTEMD_UNIT) ?? textField(jsonEntry.SYSLOG_IDENTIFIER) ?? textField(jsonEntry._COMM);
     const pid = parsePid(jsonEntry);
     const ipAddress = extractIpAddress(message);
     const user = extractUser(message);
