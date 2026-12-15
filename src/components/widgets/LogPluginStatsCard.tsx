@@ -15,6 +15,7 @@ import { Tooltip } from '../ui/Tooltip';
 import { usePolling } from '../../hooks/usePolling';
 import { POLLING_INTERVALS } from '../../utils/constants';
 import { getPluginIcon } from '../../utils/pluginIcons';
+import { fetchOsType } from '../../utils/osType';
 
 interface LogPluginStatsCardProps {
     pluginId: string;
@@ -99,7 +100,7 @@ export const LogPluginStatsCard: React.FC<LogPluginStatsCardProps> = ({
     // Load OS type for host-system plugin icon
     useEffect(() => {
         if (pluginId === 'host-system') {
-            api.get<{ type: string }>('/api/log-viewer/os-type')
+            fetchOsType()
                 .then(response => {
                     if (response.success && response.result) {
                         setOsType(response.result.type);

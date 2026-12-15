@@ -5,6 +5,23 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.9] - 2026-12-15
+
+### For users
+
+- **Faster page loads:** the plugin stats shown in the header and the dashboard took about 2 s for NPM on every page load (one line was read from each of its ~1500 log files). They now check read access only and are cached 60 s: about 0.17 s, then a few ms. Saving a plugin's settings refreshes them.
+- **More complete log statistics:** the daily summary and the period scans read at most 100 files, smallest first, so with many NPM proxy-host files the busiest sites could be left out. Files not modified since the start of the period are now skipped before that limit (they cannot hold lines of it), so the files that matter are always read.
+- **Less background work:** yesterday's summary was recomputed every 15 minutes all day long; it now stops once it has been written well after midnight.
+- **Fewer requests:** the OS type was asked by 8 parts of the page on each load; it is now asked once (dashboard: 30 requests down to 25 in development).
+- **Log table:** URL, Referer, User-Agent, host, user and upstream cells no longer show the browser's grey tooltip on top of the app tooltip; long values wrap in the app tooltip.
+
+### Technical
+
+- `server/services/pluginStatsCache.ts` (60 s, cleared by `POST /api/plugins/:id/config`); `/plugins/:pluginId/stats` uses `fs.access(R_OK)` instead of reading one line per file; `force=true` bypasses the cache.
+- `collectParsedEntries` / `planFilesToScan`: files whose mtime is before `dateFrom` minus 1 h are dropped before the per-plugin cap.
+- `LogAnalyticsRollupService.isFinal`: yesterday is skipped once its row was written 30 min after the day ended.
+- `src/utils/osType.ts` (`fetchOsType`, one shared request); `LogTable` `HAS_OWN_TOOLTIP`.
+
 ## [0.18.8] - 2026-12-15
 
 ### For users

@@ -29,6 +29,8 @@ import {
 } from './logAnalyticsService.js';
 
 const ROLLUP_INTERVAL_MS = 15 * 60_000;
+/** A past day is final once rolled up this long after it ended (lines written around midnight). */
+const FINAL_AFTER_MS = 30 * 60_000;
 const TOP_N = 20;
 
 export interface DailyStatsAggregate {
@@ -136,13 +138,23 @@ export class LogAnalyticsRollupService {
         try {
             for (const pluginId of LOG_SOURCE_PLUGINS) {
                 await this.rollupDay(pluginId, 0); // today
-                await this.rollupDay(pluginId, 1); // yesterday
+                // Yesterday absorbs lines written around midnight; once a pass has run well after
+                // its end it is final, and rereading it every 15 min all day only cost CPU.
+                if (!this.isFinal(pluginId, dayBounds(1))) await this.rollupDay(pluginId, 1);
             }
         } catch (e) {
             logger.error('LogAnalyticsRollup', `Sync failed: ${e instanceof Error ? e.message : String(e)}`);
         } finally {
             this.running = false;
         }
+    }
+
+    /** True when the stored row of that day was written at least FINAL_AFTER_MS after the day ended. */
+    private isFinal(pluginId: string, day: { end: Date; label: string }): boolean {
+        const row = getDatabase()
+            .prepare('SELECT updated_at FROM log_daily_stats WHERE date = ? AND plugin_id = ?')
+            .get(day.label, pluginId) as { updated_at: number } | undefined;
+        return !!row && row.updated_at * 1000 >= day.end.getTime() + FINAL_AFTER_MS;
     }
 
     private async rollupDay(pluginId: string, daysAgo: number): Promise<void> {

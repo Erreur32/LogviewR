@@ -14,10 +14,10 @@ import { LogFileSelectorModal } from '../modals/LogFileSelectorModal';
 import { LogFileHistoryModal, type LogFileHistoryEntry, LOGFILE_HISTORY_KEY } from '../modals/LogFileHistoryModal';
 import { RegexEditorModal } from '../modals/RegexEditorModal';
 import { getPluginIcon } from '../../utils/pluginIcons';
-import { api } from '../../api/client';
 import { AUTO_REFRESH_INTERVALS_MS } from '../../utils/constants';
 import type { PageType } from './Footer';
 import type { LogFileInfo } from '../../types/logViewer';
+import { fetchOsType } from '../../utils/osType';
 
 export type LiveMode = 'off' | 'live' | 'auto';
 
@@ -305,7 +305,7 @@ export const Header: React.FC<HeaderProps> = ({
   // Load OS type for plugin icons (only needed for dashboard, log-analytics, and if not provided as prop)
   useEffect(() => {
     if (!osTypeProp && (pageType === 'dashboard' || pageType === 'log-analytics')) {
-      api.get<{ type: string }>('/api/log-viewer/os-type')
+      fetchOsType()
         .then(response => {
           if (response.success && response.result) {
             setOsTypeState(response.result.type);

@@ -12,6 +12,7 @@ import { api } from '../../api/client';
 import { getPluginIcon } from '../../utils/pluginIcons';
 import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
 import { SettingsCard, Switch } from '../settings/SettingsUi';
+import { fetchOsType } from '../../utils/osType';
 
 // KEEP IN SYNC with server/services/logSearchService.ts (LOG_SOURCE_PLUGINS)
 const LOG_SOURCE_PLUGIN_IDS = ['host-system', 'apache', 'npm', 'nginx', 'fail2ban'] as const;
@@ -89,7 +90,7 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
 
     useEffect(() => {
         if (osType) { setResolvedOsType(osType); return; }
-        api.get<{ type: string }>('/api/log-viewer/os-type')
+        fetchOsType()
             .then((res) => { if (res.success && res.result) setResolvedOsType(res.result.type); })
             .catch(() => {});
     }, [osType]);
