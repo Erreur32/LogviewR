@@ -22,6 +22,7 @@ import { logger } from '../utils/logger.js';
 import { compileSafeRegex } from '../utils/safeRegex.js';
 import { AppConfigRepository } from '../database/models/AppConfig.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
+import { sanitizeClientPatterns } from '../utils/globToRegex.js';
 import { allowedLogRoots, isPathUnderRoots, LogPathDeniedError } from '../services/logPathGuard.js';
 import { searchDomains } from '../services/domainSearchService.js';
 import { resolveClientIp } from '../utils/clientIp.js';
@@ -133,6 +134,14 @@ function getEffectiveBasePath(
 }
 
 /**
+ * Glob patterns sent by the client: admins only (plugin editor), bounded in number, length and
+ * wildcards. Other callers get undefined, i.e. the plugin's own patterns (same rule as basePath).
+ */
+function getRequestedPatterns(raw: unknown, req: AuthenticatedRequest): string[] | undefined {
+    return req.user?.role === 'admin' ? sanitizeClientPatterns(raw) : undefined;
+}
+
+/**
  * GET /api/log-viewer/plugins/:pluginId/files
  * List available log files for a plugin
  * 
@@ -157,10 +166,7 @@ router.get('/plugins/:pluginId/files', async (req, res) => {
 
         // Use base path from query, then from saved plugin config, then plugin default
         const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath as string, req);
-        let requestedPatterns: string[] | undefined;
-        if (patterns) {
-            requestedPatterns = Array.isArray(patterns) ? patterns as string[] : [patterns as string];
-        }
+        const requestedPatterns = getRequestedPatterns(patterns, req);
 
         const listing = await listPluginLogFiles(pluginId, plugin, {
             basePath: actualBasePath,
@@ -210,7 +216,7 @@ router.post('/plugins/:pluginId/scan', async (req, res) => {
 
         // Use base path from body, then from saved plugin config, then plugin default
         const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath, req);
-        const actualPatterns = patterns || plugin.getDefaultFilePatterns();
+        const actualPatterns = getRequestedPatterns(patterns, req) ?? plugin.getDefaultFilePatterns();
 
         // Scan for log files
         const files = await plugin.scanLogFiles(actualBasePath, actualPatterns);
@@ -722,9 +728,7 @@ router.get('/plugins/:pluginId/files-direct', async (req, res) => {
 
         // Use base path from query, then from saved plugin config, then plugin default (fixes Docker: LogViewer page does not send basePath)
         const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath as string, req);
-        const actualPatterns = patterns
-            ? (Array.isArray(patterns) ? patterns as string[] : [patterns as string])
-            : plugin.getDefaultFilePatterns();
+        const actualPatterns = getRequestedPatterns(patterns, req) ?? plugin.getDefaultFilePatterns();
 
         // Scan for log files
         const allFiles = await plugin.scanLogFiles(actualBasePath, actualPatterns);

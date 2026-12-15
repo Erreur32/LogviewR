@@ -20,13 +20,19 @@ function ipv4ToInt(ip: string): number | null {
     return result >>> 0;
 }
 
+function intToIpv4(v4: number): string {
+    return [24, 16, 8, 0].map((shift) => (v4 >>> shift) & 0xff).join('.');
+}
+
 function ipv6ToBigInt(ip: string): bigint | null {
-    // Normalize ::ffff:a.b.c.d style mapped addresses to plain IPv6 hextets.
-    const v4Match = ip.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i);
-    if (v4Match) {
-        const v4 = ipv4ToInt(v4Match[1]);
+    // An embedded dotted IPv4 tail in any IPv6 form (::ffff:a.b.c.d, 0:0:0:0:0:ffff:a.b.c.d,
+    // ::0.0.0.1, fd12::1.2.3.4...) becomes its two hex groups, so the generic parser below sees
+    // plain hextets. Leaving it unparsed made range checks fail open.
+    const dotted = /^(.*:)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(ip);
+    if (dotted) {
+        const v4 = ipv4ToInt(dotted[2]);
         if (v4 === null) return null;
-        return (0xffffn << 32n) | BigInt(v4);
+        ip = `${dotted[1]}${(v4 >>> 16).toString(16)}:${(v4 & 0xffff).toString(16)}`;
     }
 
     if (!ip.includes(':')) return null;
@@ -61,8 +67,26 @@ function normalize(ip: string): string {
     if (!clean.includes(':')) return clean;
     const big = ipv6ToBigInt(clean);
     if (big === null || (big >> 32n) << 32n !== V4_MAPPED_PREFIX) return clean;
-    const v4 = Number(big & 0xffffffffn);
-    return [24, 16, 8, 0].map((shift) => (v4 >>> shift) & 0xff).join('.');
+    return intToIpv4(Number(big & 0xffffffffn));
+}
+
+/**
+ * Canonical text of an IP literal, or null when it is not one this module can parse (callers
+ * must then refuse it: fail closed). IPv4-mapped IPv6 (::ffff:0:0/96) becomes plain IPv4, any
+ * other IPv6 becomes 8 lowercase hex groups without compression. The canonical string is the one
+ * both checked by the guardrails and sent to fail2ban, so they can never disagree.
+ */
+export function canonicalizeIp(ip: string): string | null {
+    const clean = normalize(ip);
+    if (!clean.includes(':')) {
+        const v4 = ipv4ToInt(clean);
+        return v4 === null ? null : intToIpv4(v4);
+    }
+    const big = ipv6ToBigInt(clean);
+    if (big === null) return null;
+    const groups: string[] = [];
+    for (let shift = 112n; shift >= 0n; shift -= 16n) groups.push(((big >> shift) & 0xffffn).toString(16));
+    return groups.join(':');
 }
 
 /** Returns true if `ip` matches `entry`, where entry is a bare IP or a CIDR range (IPv4 or IPv6). */

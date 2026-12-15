@@ -97,3 +97,16 @@ describe('isBlockedAddress', () => {
         }
     });
 });
+
+// Security audit run-2: short or numeric IPv4 forms reached loopback without the DNS guard
+describe('normalizeDomain refuses IP literals in any form', () => {
+    it('refuses short, decimal and hex IPv4 forms', () => {
+        for (const d of ['127.0.1', '127.1', '2130706433', '0x7f.1', 'foo.0x7f', 'a.b.123']) {
+            assert.equal(normalizeDomain(d), null, d);
+        }
+    });
+    it('keeps ordinary names, digits included', () => {
+        assert.equal(normalizeDomain('nas1.lan'), 'nas1.lan');
+        assert.equal(normalizeDomain('123.example.fr'), '123.example.fr');
+    });
+});

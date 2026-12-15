@@ -291,7 +291,7 @@ Deux ressources MCP en lecture seule exposent les mêmes données que les outils
 
 | URI | Description |
 |---|---|
-| `logviewr://mcp/audit/recent` | Les 50 entrées les plus récentes de `mcp_action_audit` (JSON). |
+| `logviewr://mcp/audit/recent` | Les 50 entrées les plus récentes de `mcp_action_audit` faites par le jeton ou l'acteur stdio appelant (JSON). L'historique de tous les jetons est dans Administration > MCP (admin seulement). |
 | `logviewr://mcp/threats/{windowHours}` | Groupes de menaces actifs sur les `{windowHours}` dernières heures (ressource modèle JSON, par ex. `logviewr://mcp/threats/6`). |
 
 ## Notes de sécurité

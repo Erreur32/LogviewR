@@ -5,6 +5,7 @@
  */
 
 import { Router } from 'express';
+import expressRateLimit from 'express-rate-limit';
 import { authService } from '../services/authService.js';
 import { UserRepository, type CreateUserInput, type UpdateUserInput } from '../database/models/User.js';
 import { loggingService } from '../services/loggingService.js';
@@ -16,30 +17,24 @@ import { securityNotificationService } from '../services/securityNotificationSer
 import { getClientIp } from '../utils/getClientIp.js';
 import { resolveClientIp } from '../utils/clientIp.js';
 import { metricsCollector } from '../services/metricsCollector.js';
+import { parseLoginCredentials } from '../utils/loginInput.js';
 
 const router = Router();
 
-// ── Simple in-memory rate limiter for public endpoints ───────────────────────
-// Prevents user enumeration on /check and spam on /register
-const _rlMap = new Map<string, { count: number; resetAt: number }>();
-function rateLimit(maxReq: number, windowMs: number) {
-    return (req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => {
-        // req.ip follows X-Forwarded-For from anyone (trust proxy: true): use the spoof-resistant resolver
-        const ip = resolveClientIp(req);
-        const now = Date.now();
-        const key = `${req.path}:${ip}`;
-        let entry = _rlMap.get(key);
-        if (!entry || now > entry.resetAt) {
-            _rlMap.set(key, { count: 1, resetAt: now + windowMs });
-            return next();
-        }
-        entry.count++;
-        if (entry.count > maxReq) {
-            res.status(429).json({ success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests, please try again later' } });
-            return;
-        }
-        next();
-    };
+// ── Rate limiters for the users endpoints ─────────────────────────────────────
+// express-rate-limit keyed by a fixed route name + the spoof-resistant client IP: the key never
+// depends on the request path (an attacker could otherwise grow the store with one entry per URL)
+// and expired entries are evicted by the library's store.
+function rateLimit(name: string, maxReq: number, windowMs: number) {
+    return expressRateLimit({
+        windowMs,
+        limit: maxReq,
+        standardHeaders: 'draft-7',
+        legacyHeaders: false,
+        keyGenerator: (req) => `${name}:${resolveClientIp(req)}`,
+        validate: { trustProxy: false, keyGeneratorIpFallback: false },
+        message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests, please try again later' } },
+    });
 }
 
 // ── Input validation helpers ──────────────────────────────────────────────────
@@ -70,7 +65,7 @@ function validatePassword(p: string): string | null {
 }
 
 // GET /api/users/check - Check if any users exist (public)
-router.get('/check', rateLimit(20, 60_000), asyncHandler(async (_req, res) => {
+router.get('/check', rateLimit('check', 20, 60_000), asyncHandler(async (_req, res) => {
     res.json({
         success: true,
         result: { hasUsers: UserRepository.count() > 0 }
@@ -79,7 +74,7 @@ router.get('/check', rateLimit(20, 60_000), asyncHandler(async (_req, res) => {
 
 // POST /api/users/register - Create the first account (admin) on a fresh install.
 // Closed as soon as one account exists: later accounts are created by an admin (POST /api/users).
-router.post('/register', rateLimit(5, 60_000), asyncHandler(async (req, res) => {
+router.post('/register', rateLimit('register', 5, 60_000), asyncHandler(async (req, res) => {
     if (UserRepository.count() > 0) {
         throw createError('Registration is closed: ask an administrator to create your account', 403, 'REGISTRATION_CLOSED');
     }
@@ -125,12 +120,12 @@ router.post('/register', rateLimit(5, 60_000), asyncHandler(async (req, res) => 
 }));
 
 // POST /api/users/login - Login user (rate-limited as defense-in-depth alongside bruteForceProtection)
-router.post('/login', rateLimit(10, 60_000), asyncHandler(async (req, res) => {
-    const { username, password } = req.body;
-
-    if (!username || !password) {
+router.post('/login', rateLimit('login', 10, 60_000), asyncHandler(async (req, res) => {
+    const credentials = parseLoginCredentials(req.body);
+    if (!credentials) {
         throw createError('Username and password are required', 400, 'MISSING_CREDENTIALS');
     }
+    const { username, password } = credentials;
 
     // Get client IP address (handles Docker/proxy headers)
     const clientIp = getClientIp(req);
@@ -271,7 +266,7 @@ router.post('/logout', requireAuth, asyncHandler(async (req: AuthenticatedReques
 }));
 
 // GET /api/users/me - Get current user info
-router.get('/me', rateLimit(30, 60_000), requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
+router.get('/me', rateLimit('me', 30, 60_000), requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = UserRepository.findById(req.user!.userId);
     
     if (!user) {
@@ -365,7 +360,7 @@ router.post('/', requireAuth, requireAdmin, asyncHandler(async (req: Authenticat
 }), autoLog('user.create', 'user'));
 
 // PUT /api/users/:id - Update user (admin only, or self for non-sensitive fields)
-router.put('/:id', rateLimit(10, 60_000), requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
+router.put('/:id', rateLimit('update', 10, 60_000), requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
     const userId = Number.parseInt(req.params.id, 10);
     
     if (Number.isNaN(userId)) {

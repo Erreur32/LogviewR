@@ -5,6 +5,32 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.10] - 2026-12-15
+
+### For users
+
+- **Security fixes** from the second security audit (API, login, MCP). Nothing changes in normal use; see Security below. Two visible effects: a search in regex mode with more than 3 open-ended repeats (`*`, `+`, `{n,}`) or longer than 200 characters now runs as a plain-text search (use bounded repeats such as `\d{1,3}`), and the fail2ban jail settings window (gear icon) is for admins only, like saving them: other users no longer see the gear.
+
+### Security
+
+- **Login:** a username or password sent as a JSON array or object is refused (400). An array username got a new brute-force counter on every attempt, so the per-account lockout never engaged. Username and password are capped at 30 and 72 characters, like account creation.
+- **Users routes rate limit:** the in-house limiter was keyed by the request path and never purged, so random URLs under `/api/users` grew the server memory without authentication. It is now `express-rate-limit` keyed by route name + client IP, which also keeps memory bounded on `GET /me` and `PUT /:id` (the limiter runs before authentication there).
+- **File listing patterns:** glob patterns sent to `/api/log-viewer/plugins/:id/files`, `/scan` and `/files-direct` could compile into regexes that froze the server (any signed-in user). Only admins may send patterns now (other users get the plugin's own), at most 20 patterns of 200 characters and 4 wildcards each, and runs of `*` collapse into one.
+- **Search regexes:** stacked `.*` passed the ReDoS check and could freeze search-all. Search regexes (web and MCP `log_search`) now allow at most 3 open-ended quantifiers and 200 characters; rejected ones fall back to a plain-text search.
+- **MCP ban guardrail:** IPv6 literals with an embedded dotted IPv4 (`0:0:0:0:0:ffff:192.168.1.1`, `::0.0.0.1`, `fd12::1.2.3.4`) slipped past the never-ban ranges and the trusted allowlist. The IP is now put in canonical form once, refused if it cannot be parsed, and the same string is checked and sent to fail2ban.
+- **Favicon fetcher:** short or numeric IPv4 forms (`127.0.1`, `2130706433`) reached loopback without the DNS guard. Any domain the URL parser turns into an IP is refused, and IP-literal hosts (redirects included) are checked before connecting.
+- **MCP resource `logviewr://mcp/audit/recent`:** returned every token's write history to any token, read-only ones included. It now lists only the caller's own entries.
+- **Fail2ban `GET /jails/:name/params`** (raw `jail.d/<name>.local`, ignoreip lists) is admin only, like its POST.
+- **Live tail WebSocket:** paths with `..` segments are refused outright, like the HTTP routes.
+
+### Technical
+
+- `server/utils/loginInput.ts` (`parseLoginCredentials`); `users.ts` `rateLimit(name, max, windowMs)` wraps `express-rate-limit`.
+- `server/utils/globToRegex.ts`: `sanitizeClientPatterns`, `MAX_CLIENT_PATTERN*`; `log-viewer.ts` `getRequestedPatterns` (admin only).
+- `compileSafeRegex(pattern, flags, { maxLength, maxUnboundedQuantifiers })` + `countUnboundedQuantifiers`; `SEARCH_REGEX_LIMITS` in `logSearchService.ts`. Other callers (admin parsing regexes, fail2ban filters) keep the old limits.
+- `server/mcp/ipAllowlist.ts`: dotted IPv4 tails parsed in any IPv6 form, `canonicalizeIp`; `pickWriteParams` stores the canonical IP.
+- Tests: `server/utils/__tests__/securityInputs.test.ts`, more cases in `ipAllowlist.test.ts` and `faviconService.test.ts`.
+
 ## [0.18.9] - 2026-12-15
 
 ### For users

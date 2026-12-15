@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { Fail2banClientExec, type F2bClientResult } from '../plugins/fail2ban/Fail2banClientExec.js';
 import { getErrorAnalysisConfig } from '../config/errorAnalysisConfig.js';
 import { attackCorrelationService } from '../services/attackCorrelationService.js';
-import { ipMatchesEntry } from './ipAllowlist.js';
+import { canonicalizeIp, ipMatchesEntry } from './ipAllowlist.js';
 import { MCP_DEFAULT_PRIVATE_RANGES, type McpApprovalMode } from './mcpConfig.js';
 
 export const MCP_WRITE_TOOLS = ['f2b_ban_ip', 'f2b_unban_ip', 'f2b_jail_start', 'f2b_jail_stop'] as const;
@@ -61,7 +61,9 @@ function needsIp(toolName: McpWriteTool): boolean {
 /** Keeps only the fields the executor uses, so nothing else an agent sends gets stored or replayed. */
 export function pickWriteParams(toolName: McpWriteTool, raw: Record<string, unknown>): WriteActionParams {
     const params: WriteActionParams = { jail: typeof raw.jail === 'string' ? raw.jail.trim() : '' };
-    if (needsIp(toolName)) params.ip = typeof raw.ip === 'string' ? raw.ip.trim() : '';
+    // Canonical form (or '' when unparseable, refused by validateFormat): the guardrails check and
+    // fail2ban receives the same string
+    if (needsIp(toolName)) params.ip = typeof raw.ip === 'string' ? (canonicalizeIp(raw.ip) ?? '') : '';
     if (typeof raw.reason === 'string' && raw.reason.trim()) params.reason = raw.reason.trim().slice(0, MAX_REASON_LENGTH);
     return params;
 }
