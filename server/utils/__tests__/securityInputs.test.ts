@@ -14,6 +14,7 @@ import { compileSafeRegex, countUnboundedQuantifiers } from '../safeRegex.js';
 import { RegexMatcher, RegexTimeoutError, MAX_CONCURRENT_REGEX_WORKERS } from '../regexWorker.js';
 import { bruteForceProtection, userLockKey, ipLockKey } from '../../services/bruteForceProtection.js';
 import { reverseDns, dnsCacheSize } from '../../services/ipLookupService.js';
+import { intQuery, daysQuery, MAX_PERIOD_DAYS } from '../queryParams.js';
 
 describe('parseLoginCredentials', () => {
     it('accepts bounded strings', () => {
@@ -163,5 +164,24 @@ describe('reverse-DNS cache keys (run-3)', () => {
             assert.equal(await reverseDns(junk), null);
         }
         assert.equal(dnsCacheSize(), before);
+    });
+});
+
+describe('fail2ban query bounds (run-3 needs-validation items)', () => {
+    it('limit is clamped on both sides: -1 never reaches SQLite as "no limit"', () => {
+        assert.equal(intQuery('-1', 500, 1, 5000), 1);
+        assert.equal(intQuery('999999', 500, 1, 5000), 5000);
+        assert.equal(intQuery(undefined, 500, 1, 5000), 500);
+        assert.equal(intQuery('abc', 500, 1, 5000), 500);
+        assert.equal(intQuery(['7'], 500, 1, 5000), 7);
+    });
+    it('days maps every all-time spelling to 0, so cache keys stay a bounded set', () => {
+        for (const raw of ['0', '-1', '-99999', String(MAX_PERIOD_DAYS + 1)]) {
+            assert.equal(daysQuery(raw, 30), 0, raw);
+        }
+        assert.equal(daysQuery('7', 30), 7);
+        assert.equal(daysQuery(undefined, 30), 30);
+        const keys = new Set(Array.from({ length: 20000 }, (_, i) => daysQuery(String(i - 10000), 30)));
+        assert.ok(keys.size <= MAX_PERIOD_DAYS + 1);
     });
 });

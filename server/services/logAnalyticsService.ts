@@ -19,14 +19,14 @@ export const LOG_SOURCE_PLUGINS = ['npm', 'apache'] as const;
 // 20 was plenty for a handful of vhosts, but multi-vhost Apache installs (one access.log
 // per site) can have hundreds of matching files; round-robin selection (selectFilesRoundRobin)
 // distributes this cap across vhosts fairly, so it's raised to give real per-vhost depth.
-const MAX_FILES_TOTAL = 100;
-const MTIME_MARGIN_MS = 60 * 60_000;
+export const MAX_FILES_TOTAL = 100;
+export const MTIME_MARGIN_MS = 60 * 60_000;
 
 /**
  * Tail-cap per file scaled to the requested period. Keeps memory bounded on short windows
  * while allowing enough history for 7d/30d heatmaps to fill their grids.
  */
-function tailCapForPeriod(dateFrom?: Date, dateTo?: Date): number {
+export function tailCapForPeriod(dateFrom?: Date, dateTo?: Date): number {
     if (!dateFrom) return 10_000;
     const spanHours = ((dateTo?.getTime() ?? Date.now()) - dateFrom.getTime()) / 3_600_000;
     if (spanHours <= 2) return 10_000;
@@ -168,7 +168,7 @@ function getEffectiveBasePath(pluginId: string, plugin: LogSourcePlugin): string
     return plugin.getDefaultBasePath();
 }
 
-function isCompressedFile(path: string): boolean {
+export function isCompressedFile(path: string): boolean {
     return /\.(gz|bz2|xz)$/i.test(path);
 }
 
@@ -231,10 +231,10 @@ export function toDate(ts: Date | string | undefined): Date | null {
 export type FileScopeOption = 'latest' | 'all';
 export type IncludeCompressedOption = boolean;
 
-type PlannedFile = { pluginId: string; file: LogFileInfo; readCompressed: boolean };
+export type PlannedFile = { pluginId: string; file: LogFileInfo; readCompressed: boolean };
 
 /** Resolves, scans, and selects which files to read for each plugin (planning phase of collectParsedEntries). */
-async function planFilesToScan(
+export async function planFilesToScan(
     pluginIds: string[],
     fileScope: FileScopeOption,
     includeCompressed: boolean,
@@ -286,29 +286,25 @@ function isWithinDateRange(ts: Date | null, dateFrom?: Date, dateTo?: Date): boo
     return true;
 }
 
-/** Reads and parses a single planned file into access-log entries within [dateFrom, dateTo] (processing phase of collectParsedEntries). */
-async function parsePlannedFile(
+/** Vhost used for lines without a host field (Apache combined, Nginx default): Apache config, else the file name. */
+export async function fileHostFor(pluginId: string, filePath: string): Promise<string | undefined> {
+    if (pluginId !== 'apache' && pluginId !== 'nginx') return undefined;
+    const vhost = pluginId === 'apache' ? (await apacheVhostsByLogFile()).get(baseLogName(filePath)) : undefined;
+    return vhost?.serverName ?? extractVhostFromLogPath(filePath);
+}
+
+/** Parses raw access-log lines of one file into entries within [dateFrom, dateTo]. */
+export function accessEntriesFromLines(
     pluginId: string,
-    file: LogFileInfo,
-    readCompressed: boolean,
-    tailCap: number,
+    filePath: string,
+    lines: Iterable<string>,
+    fileHost: string | undefined,
     dateFrom?: Date,
     dateTo?: Date
-): Promise<ParsedAccessEntry[]> {
+): ParsedAccessEntry[] {
     const entries: ParsedAccessEntry[] = [];
-    // Lines without a virtual host field (Apache combined format, Nginx default): use the vhost
-    // of the file itself, from the Apache config (ServerName) or the file name
-    let fileHost: string | undefined;
-    if (pluginId === 'apache' || pluginId === 'nginx') {
-        const vhost = pluginId === 'apache' ? (await apacheVhostsByLogFile()).get(baseLogName(file.path)) : undefined;
-        fileHost = vhost?.serverName ?? extractVhostFromLogPath(file.path);
-    }
-    const lines = await logReaderService.readLastLines(file.path, tailCap, {
-        readCompressed: readCompressed && isCompressedFile(file.path)
-    });
-
-    for (const logLine of lines) {
-        const parsed = logParserService.parseLogLine(pluginId, logLine.line, 'access', file.path);
+    for (const line of lines) {
+        const parsed = logParserService.parseLogLine(pluginId, line, 'access', filePath);
         if (!parsed) continue;
         const p = parsed as ParsedAccessEntry;
         if (!hasAccessFields(p)) continue;
@@ -329,10 +325,26 @@ async function parsePlannedFile(
             protocol: ext.protocol,
             timestamp: p.timestamp,
             responseTime: typeof ext.responseTime === 'number' ? ext.responseTime : undefined,
-            file: file.path
+            file: filePath
         });
     }
     return entries;
+}
+
+/** Reads and parses a single planned file into access-log entries within [dateFrom, dateTo] (processing phase of collectParsedEntries). */
+export async function parsePlannedFile(
+    pluginId: string,
+    file: LogFileInfo,
+    readCompressed: boolean,
+    tailCap: number,
+    dateFrom?: Date,
+    dateTo?: Date
+): Promise<ParsedAccessEntry[]> {
+    const fileHost = await fileHostFor(pluginId, file.path);
+    const lines = await logReaderService.readLastLines(file.path, tailCap, {
+        readCompressed: readCompressed && isCompressedFile(file.path)
+    });
+    return accessEntriesFromLines(pluginId, file.path, lines.map((l) => l.line), fileHost, dateFrom, dateTo);
 }
 
 /**

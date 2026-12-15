@@ -37,6 +37,54 @@ export interface LogLine {
     filePath: string;
 }
 
+const CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * Reads the complete lines between `from` and `to` (bytes). Returns them with the offset right
+ * after the last newline consumed; a trailing partial line is left for the next read. With
+ * `skipFirst`, the first line is dropped (the read started in the middle of a line).
+ */
+export async function readCompleteLines(
+    filePath: string,
+    from: number,
+    to: number,
+    skipFirst = false
+): Promise<{ lines: string[]; end: number }> {
+    const lines: string[] = [];
+    let end = from;
+    let skip = skipFirst;
+    const handle = await fs.open(filePath, 'r');
+    try {
+        let pos = from;
+        let carry: Buffer = Buffer.alloc(0);
+        while (pos < to) {
+            const buf = Buffer.alloc(Math.min(CHUNK_BYTES, to - pos));
+            const { bytesRead } = await handle.read(buf, 0, buf.length, pos);
+            if (bytesRead === 0) break;
+            pos += bytesRead;
+            const data = carry.length > 0 ? Buffer.concat([carry, buf.subarray(0, bytesRead)]) : buf.subarray(0, bytesRead);
+            let start = 0;
+            let nl = data.indexOf(0x0a, start);
+            while (nl !== -1) {
+                if (skip) {
+                    skip = false;
+                } else {
+                    let line = data.toString('utf8', start, nl);
+                    if (line.endsWith('\r')) line = line.slice(0, -1);
+                    if (line.length > 0) lines.push(line);
+                }
+                start = nl + 1;
+                nl = data.indexOf(0x0a, start);
+            }
+            end = pos - (data.length - start);
+            carry = Buffer.from(data.subarray(start));
+        }
+    } finally {
+        await handle.close();
+    }
+    return { lines, end };
+}
+
 /**
  * Service for reading log files efficiently
  */
@@ -290,43 +338,51 @@ export class LogReaderService {
     }
 
     /**
-     * Read last N lines from end of file (uncompressed only). Reads backwards in chunks to avoid loading whole file.
+     * Read last N lines from end of file (uncompressed only). Reads backwards in 64 KB chunks,
+     * so memory stays O(chunk) whatever the file size. Works on bytes: a line (or a multi-byte
+     * character) cut by a chunk boundary is joined before decoding, and each byte is read once.
      */
     private async readLastLinesFromEnd(filePath: string, fileSize: number, maxLines: number, encoding: BufferEncoding): Promise<LogLine[]> {
-        if (fileSize === 0) return [];
+        if (fileSize === 0 || maxLines <= 0) return [];
 
         const CHUNK_SIZE = 65536; // 64 KB
         const fd = await fs.open(filePath, 'r');
-        let carryOver = '';
-        const lines: string[] = [];
+        const reversed: string[] = [];
+        const decode = (buf: Buffer, start: number, end: number): string => {
+            const line = buf.toString(encoding, start, end);
+            return line.endsWith('\r') ? line.slice(0, -1) : line;
+        };
 
         try {
-            let offset = Math.max(0, fileSize - CHUNK_SIZE);
-
-            while (offset < fileSize) {
-                const toRead = Math.min(CHUNK_SIZE, fileSize - offset);
-                const chunk = Buffer.alloc(toRead);
-                const { bytesRead } = await fd.read(chunk, 0, toRead, offset);
-                const text = chunk.subarray(0, bytesRead).toString(encoding);
-                // We read from end first: text is from earlier in file, carryOver is partial from next chunk (toward end)
-                const combined = text + carryOver;
-
-                const parts = combined.split(/\r?\n/);
-                carryOver = parts.pop() || '';
-
-                for (let i = parts.length - 1; i >= 0 && lines.length < maxLines; i--) {
-                    lines.unshift(parts[i]);
+            let pos = fileSize;
+            // Bytes from the start of a chunk already read: the end of a line that begins earlier
+            let head: Buffer = Buffer.alloc(0);
+            let first = true;
+            while (pos > 0 && reversed.length < maxLines) {
+                const start = Math.max(0, pos - CHUNK_SIZE);
+                const chunk = Buffer.alloc(pos - start);
+                const { bytesRead } = await fd.read(chunk, 0, chunk.length, start);
+                const data = Buffer.concat([chunk.subarray(0, bytesRead), head]);
+                let end = data.length;
+                // The newline ending the file terminates the last line, it does not start an empty one
+                if (first && end > 0 && data[end - 1] === 0x0a) end--;
+                first = false;
+                let nl = end > 0 ? data.lastIndexOf(0x0a, end - 1) : -1;
+                while (nl !== -1 && reversed.length < maxLines) {
+                    reversed.push(decode(data, nl + 1, end));
+                    end = nl;
+                    nl = end > 0 ? data.lastIndexOf(0x0a, end - 1) : -1;
                 }
-                if (lines.length >= maxLines) break;
-                if (offset === 0) {
-                    if (carryOver) lines.unshift(carryOver);
-                    break;
-                }
-                offset = Math.max(0, offset - CHUNK_SIZE);
+                head = Buffer.from(data.subarray(0, end));
+                pos = start;
+            }
+            // Start of the file reached: what is left is the first line
+            if (pos === 0 && reversed.length < maxLines && head.length > 0) {
+                reversed.push(decode(head, 0, head.length));
             }
 
-            const result = lines.slice(-maxLines);
-            return result.map((line, i) => ({ line, lineNumber: i + 1, filePath }));
+            reversed.reverse();
+            return reversed.map((line, i) => ({ line, lineNumber: i + 1, filePath }));
         } finally {
             await fd.close();
         }
