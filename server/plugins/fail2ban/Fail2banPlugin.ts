@@ -1341,8 +1341,9 @@ export class Fail2banPlugin extends BasePlugin {
             res.json({ success: true, result: { ok: true, hits, providers } });
         }));
 
-        // GET /jails/:name/params  — read current effective + local override values
-        router.get('/jails/:name/params', requireAuth, asyncHandler(async (req, res) => {
+        // GET /jails/:name/params: current effective + local override values. Admin only: it returns
+        // the raw jail.d/<name>.local (ignoreip lists, log paths), and only admins can edit it
+        router.get('/jails/:name/params', requireAuth, requireAdmin, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const jailName = req.params.name.replaceAll(/[^a-zA-Z0-9._-]/g, '');
             const confBase = this.resolveDockerPathSync('/etc/fail2ban');

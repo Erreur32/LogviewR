@@ -8,8 +8,10 @@
  * wrap it with ^...$ and append optional suffixes (e.g. rotation/compression).
  */
 export function globToRegexStr(pattern: string): string {
+    // 0. Collapse runs of '*' (e.g. '****') into one '**': adjacent '.*' groups add nothing but
+    //    make the regex backtrack exponentially on names that do not match
     // 1. Stash ** (double-star) before escaping so it's not affected by step 3
-    let s = pattern.replaceAll('**', '\x00');
+    let s = pattern.replaceAll(/\*{3,}/g, '**').replaceAll('**', '\x00');
     // 2. Escape all regex-special characters except * and ? (glob operators)
     s = s.replaceAll(/[.+^${}()|[\]\\]/g, '\\$&');
     // 3. Convert remaining single * (glob wildcard)
@@ -38,4 +40,26 @@ export function globToLogRegex(pattern: string): RegExp {
         s += '(?:\\.\\d+)?(?:\\.(?:gz|bz2|xz))?';
     }
     return new RegExp(`^${s}$`);
+}
+
+/** Limits for glob patterns sent by a client (the plugin editor): length and wildcard count. */
+export const MAX_CLIENT_PATTERNS = 20;
+export const MAX_CLIENT_PATTERN_LENGTH = 200;
+export const MAX_CLIENT_PATTERN_WILDCARDS = 4;
+
+/**
+ * Keep only bounded glob patterns from a request (query or body value). Returns undefined when
+ * nothing usable is left, so the caller falls back to the plugin's own patterns. Each wildcard
+ * adds a backtracking point to the compiled regex, hence the cap.
+ */
+export function sanitizeClientPatterns(raw: unknown): string[] | undefined {
+    const list = Array.isArray(raw) ? raw : [raw];
+    const kept = list
+        .filter((p): p is string => typeof p === 'string')
+        .map(p => p.trim())
+        .filter(p => p.length > 0
+            && p.length <= MAX_CLIENT_PATTERN_LENGTH
+            && (p.match(/[*?]/g)?.length ?? 0) <= MAX_CLIENT_PATTERN_WILDCARDS)
+        .slice(0, MAX_CLIENT_PATTERNS);
+    return kept.length > 0 ? kept : undefined;
 }

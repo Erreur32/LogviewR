@@ -148,12 +148,15 @@ interface PluginSearchResult {
 }
 
 const MAX_FILES_PER_PLUGIN = 50;
+export const SEARCH_REGEX_LIMITS = { maxLength: 200, maxUnboundedQuantifiers: 3 } as const;
 const FAIL2BAN_MAX_ROWS = 50000;
 
 function buildTestFn(query: string, caseSensitive: boolean, useRegex: boolean): TestFn {
     if (useRegex) {
         try {
-            const regex = compileSafeRegex(query, caseSensitive ? '' : 'i');
+            // Search regexes come from any user and run on every line of up to 50 files per
+            // plugin: short, with at most 3 unbounded quantifiers (see SafeRegexOptions)
+            const regex = compileSafeRegex(query, caseSensitive ? '' : 'i', SEARCH_REGEX_LIMITS);
             return (line) => regex.test(line);
         } catch (err) {
             logger.warn('LogSearch', 'Invalid regex pattern, falling back to literal search:', err);

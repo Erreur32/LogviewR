@@ -39,8 +39,13 @@ const HOSTNAME_RE = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z
 export function normalizeDomain(input: string): string | null {
     const d = input.trim().toLowerCase().replace(/\.$/, '');
     if (!HOSTNAME_RE.test(d)) return null;
-    // Reject IPv4 literals: the route is for named hosts only
-    if (/^\d+(\.\d+){3}$/.test(d)) return null;
+    // Reject IP literals in every form the URL parser accepts (192.168.1.10, 127.0.1, 2130706433,
+    // 0x7f.1...): Node never calls the guarded DNS lookup for an IP literal. A numeric last label
+    // makes WHATWG URL read the host as IPv4; a host the parser rewrites is not a plain name.
+    if (/^(?:\d+|0x[0-9a-f]*)$/.test(d.split('.').pop() ?? '')) return null;
+    try {
+        if (new URL(`http://${d}/`).hostname !== d) return null;
+    } catch { return null; }
     return d;
 }
 
@@ -120,6 +125,9 @@ function fetchUrl(url: URL, domain: string, maxBytes: number, redirects = 0): Pr
         }
         const lib = CLIENTS[url.protocol];
         if (!lib) { resolve(null); return; }
+        // IP literal hosts skip the lookup hook entirely: check them here (redirect targets too)
+        const literal = url.hostname.replace(/^\[|\]$/g, '');
+        if (net.isIP(literal) !== 0 && isBlockedAddress(literal)) { resolve(null); return; }
 
         const req = lib.request(url, {
             method: 'GET',

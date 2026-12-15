@@ -287,7 +287,7 @@ Two read-only MCP resources expose the same data as the tools above and the admi
 
 | URI | Description |
 |---|---|
-| `logviewr://mcp/audit/recent` | The 50 most recent `mcp_action_audit` entries (JSON). |
+| `logviewr://mcp/audit/recent` | The 50 most recent `mcp_action_audit` entries made by the calling token or stdio actor (JSON). The trail of every token is in Administration > MCP (admin only). |
 | `logviewr://mcp/threats/{windowHours}` | Active threat clusters within the trailing `{windowHours}` hours (JSON template resource, e.g. `logviewr://mcp/threats/6`). |
 
 ## Security notes

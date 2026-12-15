@@ -195,7 +195,9 @@ class LogViewerWebSocketService {
 
             // Same rule as the HTTP read routes: only files under the plugin's configured log directories
             const plugin = pluginManager.getPlugin(pluginId);
+            // '..' segments are refused outright, like validatePathSafe on the HTTP side
             if (!isLogSourcePlugin(plugin) || typeof filePath !== 'string'
+                || filePath.split(/[\\/]/).includes('..')
                 || !isPathUnderRoots(filePath, allowedLogRoots(pluginId, plugin))) {
                 this.sendMessage(ws, {
                     type: 'error',
