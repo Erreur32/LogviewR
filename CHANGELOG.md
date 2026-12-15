@@ -5,6 +5,26 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.3] - 2026-12-15
+
+### For users
+
+- **LogviewR no longer runs as uid 1000 in the container:** the image's `node` user was uid 1000, which on most hosts is the first human account, so through the read-only host mount LogviewR could read that account's private files. It now runs as uid/gid **65532** by default, a uid no host account normally gets (`useradd` stops at 60000, systemd dynamic users use 61184-65519, `nobody` is 65534). Reading logs does not change: it goes through the `adm` group.
+- **New variables `LOGVIEWR_UID` / `LOGVIEWR_GID`** to choose the uid/gid. `LOGVIEWR_UID: 1000` keeps the old behavior; the line is in every docker-compose example, commented out. `0` (root) is refused.
+- **Startup message:** the container logs the uid it runs as, and warns when a host account has the same uid.
+
+### Upgrade note
+
+- Nothing to change in your compose. At the first start, `data/` and `config/` are given to uid 65532: on the host, `ls -l` shows `65532` as owner.
+- A host script or backup that reads `data/` **as the uid 1000 user** loses access (root is not affected). Read it as root, or set `LOGVIEWR_UID: 1000`.
+- Going back to v0.18.2 gives the files back to uid 1000 at its first start.
+
+### Technical
+
+- `docker-entrypoint.sh`: `LOGVIEWR_UID` (default 65532) and `LOGVIEWR_GID` (default: the uid) validated (numbers, not 0, not already another user or group of the image); the `node` lines of `/etc/passwd` and `/etc/group` are rewritten (busybox has no `usermod`), `/home/node` re-owned, then the existing `chown -R` of `/app/data` and `/app/config` applies the new owner. Everything keyed on the name `node` (sudoers `logviewr-net`, `adm` and fail2ban groups, `su-exec node`) is unchanged.
+- Host account check against `${HOST_ROOT_PATH}/etc/passwd` (directory-only accounts such as LDAP cannot be seen).
+- Docs: README EN/FR (environment table, "Container user" section), the three docker-compose files.
+
 ## [0.18.2] - 2026-12-15
 
 ### For users
