@@ -7,7 +7,7 @@
 
 <img src="LogviewR_banner.svg" alt="LogviewR" width="512" height="256" />
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.18.4-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.18.5-111827?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-DEVELOPMENT-374151?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
@@ -46,7 +46,7 @@
 **LogviewR** - real-time log viewer for Apache, Nginx, NPM and system logs, with a read-only fail2ban view through [BanviewR](Docs/BANVIEWR.md).
 
 - 🚀 **Real-time** via WebSocket
-- 🔍 **Filters**: level, date, IP, HTTP method…
+- 🔍 **One table layout for every plugin**: same toolbar, column titles that stay in view, empty columns hidden, column picker; filters by level, date, HTTP code and method, Apache error module, dpkg action
 - 📊 **Statistics** and dashboards per plugin
 - 📈 **Log Analytics**: traffic of web logs (HTTP codes per domain, top URLs with the domain and log file that served them, 404s, referrers, virtual hosts), with the name of the machine they come from
 - 🌐 **Domains and favicons** everywhere a domain shows (dashboard, analytics, file lists), icons fetched by the LogviewR server from each site, LAN sites included

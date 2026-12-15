@@ -68,6 +68,7 @@ export interface LogViewerState {
         dateFrom?: Date;
         dateTo?: Date;
         httpMethod?: string[];
+        fields?: Record<string, string[]>;
         [key: string]: unknown;
     };
 

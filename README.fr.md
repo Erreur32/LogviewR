@@ -46,7 +46,7 @@
 **LogviewR** : visualisation de logs en temps réel pour Apache, Nginx, NPM et les logs système, avec une vue fail2ban en lecture seule via [BanviewR](Docs/BANVIEWR.fr.md).
 
 - 🚀 **Temps réel** via WebSocket
-- 🔍 **Filtres** : niveau, date, IP, méthode HTTP…
+- 🔍 **Un seul gabarit de tableau pour tous les plugins** : même barre d'outils, titres de colonnes toujours visibles, colonnes vides masquées, choix des colonnes ; filtres par niveau, date, code et méthode HTTP, module de l'error.log Apache, action dpkg
 - 📊 **Statistiques** et tableaux de bord par plugin
 - 📈 **Log Analytics** : trafic des logs web (codes HTTP par domaine, URL les plus demandées avec le domaine et le fichier de log qui les ont servies, 404, sites référents, hôtes virtuels), avec le nom de la machine d'où viennent les logs
 - 🌐 **Domaines et favicons** partout où un domaine apparaît (tableau de bord, analytics, listes de fichiers), icônes récupérées par le serveur LogviewR sur chaque site, sites du réseau local compris

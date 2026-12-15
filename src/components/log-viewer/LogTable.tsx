@@ -5,8 +5,8 @@
  * Avec tri adaptatif, statistiques et formatage amélioré
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUp, ArrowDown, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, FileText, Archive, ShieldAlert, Search, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowUp, ArrowDown, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Archive, ShieldAlert, Search, X } from 'lucide-react';
 import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
 import { api } from '../../api/client';
 import type { LogEntry } from '../../types/logViewer.js';
@@ -20,6 +20,8 @@ import { Tooltip } from '../ui/Tooltip.js';
 import { useTranslation } from 'react-i18next';
 import { IpContextMenu } from './IpContextMenu.js';
 import { FavoriteStar } from './FavoriteStar.js';
+import { ColumnsMenu } from './ColumnsMenu.js';
+import { findEmptyColumns, getColumnAlign, getColumnLabelKey, resolveVisibleColumns, useColumnOverrides } from './logColumns.js';
 
 interface SortConfig {
     column: string;
@@ -61,6 +63,10 @@ interface LogTableProps {
     onIpDetails?: (ip: string) => void;
     /** Map of currently banned IPs → jail names (for shield icon) */
     bannedIpsMap?: Map<string, string[]>;
+    /** Every line of the file before filters: source of the filter choices and of empty-column detection */
+    allLogs?: LogEntry[];
+    /** Host OS (host-system plugin) so the plugin icon matches the header's */
+    osType?: string;
 }
 
 // Helper function to format file size
@@ -70,62 +76,6 @@ const formatFileSize = (bytes: number): string => {
     const sizes = ['B', 'KB', 'MB', 'GB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
-};
-
-// Get display name for column
-const getColumnDisplayName = (columnName: string): string => {
-    const col = columnName.toLowerCase();
-    const displayNames: Record<string, string> = {
-        'timestamp': 'Time',
-        'date': 'Date',
-        'time': 'Time',
-        'hostname': 'Hostname',
-        'tag': 'Tag',
-        'level': 'Level',
-        'severity': 'Level',
-        'message': 'Message',
-        'service': 'Service',
-        'component': 'Component',
-        'pid': 'PID',
-        'tid': 'TID',
-        'action': 'Action',
-        'ipaddress': 'IP Address',
-        'queueid': 'Queue ID',
-        'user': 'User',
-        'vhost': 'Virtual Host',
-        'port': 'Port',
-        'ip': 'IP',
-        'method': 'METHOD',
-        'url': 'URL',
-        'urlpath': 'URL',
-        'status': 'STATUS',
-        'statuscode': 'STATUS',
-        'httpcode': 'STATUS',
-        'size': 'SIZE',
-        'referer': 'REFERER',
-        'useragent': 'USER AGENT',
-        'user-agent': 'USER AGENT',
-        'module': 'Module',
-        'clientip': 'Client IP',
-        'remoteip': 'Remote IP',
-        'host': 'HOST',
-        'protocol': 'Protocol',
-        'upstream': 'UPSTREAM',
-        'upstreamstatus': 'UPSTREAM STATUS',
-        'responsetime': 'RESPONSE TIME',
-        'cache': 'CACHE',
-        'gzip': 'GZIP',
-        // Host-system service logs (nextcloud, packages, php-fpm, lynis, redis)
-        'app': 'App',
-        'package': 'Package',
-        'version': 'Version',
-        'pool': 'Pool',
-        'test': 'Test',
-        'role': 'Role',
-        'thread': 'Thread'
-    };
-    
-    return displayNames[col] || columnName;
 };
 
 /**
@@ -157,6 +107,25 @@ const TIGHT_COL_STYLE: React.CSSProperties = { width: '1px' };
 const ABSORB_COL_STYLE: React.CSSProperties = {};
 const getColumnStyle = (isLast: boolean): React.CSSProperties =>
     isLast ? ABSORB_COL_STYLE : TIGHT_COL_STYLE;
+
+/**
+ * Last column takes the remaining width and cuts its text with an ellipsis
+ * (max-width:0 + width:100% lets a table cell shrink below its content).
+ */
+const LAST_COL_STYLE: React.CSSProperties = { width: '100%', maxWidth: 0, minWidth: '18rem' };
+
+/** Rows scroll inside this box so the sticky column titles stay in view. */
+const TABLE_SCROLL_STYLE: React.CSSProperties = { maxHeight: 'calc(100vh - 340px)', minHeight: '240px' };
+
+/** Full text of a cell, for the native tooltip of the ellipsis column. */
+const cellTitle = (value: unknown): string | undefined => {
+    if (value === null || value === undefined) return undefined;
+    let s: string;
+    if (value instanceof Date) s = value.toISOString();
+    else if (typeof value === 'object') s = JSON.stringify(value);
+    else s = String(value as string | number | boolean);
+    return s.length > 0 ? s : undefined;
+};
 
 /**
  * Hook: resolves the NPM proxy-host → domain mapping once for the plugin, then
@@ -256,42 +225,42 @@ const compareIPs = (ip1: string, ip2: string): number => {
 // Sortable header component
 interface SortableHeaderProps {
     column: string;
+    label: string;
     sortConfig: SortConfig;
     onSort: (column: string) => void;
-    logType?: string;
     isLast: boolean;
 }
 
-const SortableHeader: React.FC<SortableHeaderProps> = ({ column, sortConfig, onSort, logType, isLast }) => {
+const ALIGN_CLASS = { left: 'text-left', center: 'text-center', right: 'text-right' } as const;
+const ALIGN_FLEX = { left: 'justify-start', center: 'justify-center', right: 'justify-end' } as const;
+
+const SortableHeader: React.FC<SortableHeaderProps> = ({ column, label, sortConfig, onSort, isLast }) => {
     const isSorted = sortConfig.column === column;
     const direction = isSorted ? sortConfig.direction : null;
-    // Unified padding for all logTypes — no more special case for error logs
-    const headerPadding = 'px-4 py-2';
-
-    const handleClick = () => {
-        if (isSorted && sortConfig.direction === 'desc') {
-            onSort(column); // Switch to asc
-        } else if (isSorted && sortConfig.direction === 'asc') {
-            onSort(column); // Switch to desc
-        } else {
-            onSort(column); // Start with desc for most columns
-        }
-    };
+    const align = getColumnAlign(column);
+    let ariaSort: 'ascending' | 'descending' | 'none' = 'none';
+    if (direction === 'asc') ariaSort = 'ascending';
+    else if (direction === 'desc') ariaSort = 'descending';
 
     return (
         <th
-            onClick={handleClick}
-            className={`${headerPadding} text-left text-xs font-semibold text-gray-400 uppercase tracking-wider border-r border-gray-800 last:border-r-0 cursor-pointer hover:bg-gray-800/50 select-none transition-colors ${
-                isSorted ? 'bg-gray-800/30' : ''
+            scope="col"
+            aria-sort={ariaSort}
+            className={`group sticky top-0 z-10 bg-[#0d1117] px-3 py-2.5 ${ALIGN_CLASS[align]} text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap border-b border-gray-700 border-r border-gray-800 last:border-r-0 select-none ${
+                isSorted ? 'text-cyan-300' : 'text-gray-400'
             }`}
             style={getColumnStyle(isLast)}
         >
-            <div className="flex items-center gap-2">
-                <span>{getColumnDisplayName(column)}</span>
-                {direction === 'asc' && <ArrowUp className="w-3 h-3 text-cyan-400" />}
-                {direction === 'desc' && <ArrowDown className="w-3 h-3 text-cyan-400" />}
-                {!direction && <ArrowUpDown className="w-3 h-3 text-gray-600 opacity-50" />}
-            </div>
+            <button
+                type="button"
+                onClick={() => onSort(column)}
+                className={`inline-flex w-full items-center gap-1.5 ${ALIGN_FLEX[align]} uppercase tracking-wider hover:text-gray-100 transition-colors`}
+            >
+                <span>{label}</span>
+                {direction === 'asc' && <ArrowUp className="w-3 h-3 text-cyan-400" aria-hidden="true" />}
+                {direction === 'desc' && <ArrowDown className="w-3 h-3 text-cyan-400" aria-hidden="true" />}
+                {!direction && <ArrowUpDown className="w-3 h-3 text-gray-600 opacity-0 group-hover:opacity-100 transition-opacity" aria-hidden="true" />}
+            </button>
         </th>
     );
 };
@@ -387,6 +356,8 @@ export const LogTable: React.FC<LogTableProps> = ({
     excludedIpsSet,
     onIpDetails,
     bannedIpsMap,
+    osType,
+    allLogs,
 }) => {
     const { t } = useTranslation();
     const [ipMenu, setIpMenu] = useState<{ ip: string; x: number; y: number } | null>(null);
@@ -408,28 +379,32 @@ export const LogTable: React.FC<LogTableProps> = ({
         if (showExcludedIps) return t('logViewer.ipFilterBadgeAll');
         return t('logViewer.ipFilterBadgeHidden', { count: ipFilterHiddenCount });
     }, [showExcludedIps, ipFilterHiddenCount, t]);
-    // Filter out columns that are always empty (like pid for daemon.log)
-    const visibleColumns = useMemo(() => {
-        let filteredColumns = [...columns];
-        
-        if (logType === 'daemon') {
-            // Check if pid column has any non-empty values
-            const hasPid = logs.some(log => {
-                const pidValue = log.pid;
-                return pidValue !== null && pidValue !== undefined && pidValue !== '' && 
-                       !(typeof pidValue === 'string' && pidValue.trim() === '') &&
-                       !Number.isNaN(Number(pidValue));
-            });
-            
-            // Remove pid column if it's always empty
-            if (!hasPid) {
-                filteredColumns = filteredColumns.filter(col => col.toLowerCase() !== 'pid');
-            }
-        }
-        
-        return filteredColumns;
-    }, [columns, logs, logType]);
-    
+    // Column labels (i18n, unknown columns shown as they come)
+    const labelOf = useCallback((col: string): string => {
+        const key = getColumnLabelKey(col);
+        return key ? t(key) : col;
+    }, [t]);
+
+    // Empty columns are hidden unless the user shows them (choice kept per plugin + log type)
+    const sourceLogs = allLogs ?? logs;
+    const emptyColumns = useMemo(() => findEmptyColumns(columns, sourceLogs), [columns, sourceLogs]);
+    const { overrides: columnOverrides, save: saveColumnOverrides } = useColumnOverrides(`${pluginId ?? 'none'}.${logType}`);
+    const visibleColumns = useMemo(
+        () => resolveVisibleColumns(columns, emptyColumns, columnOverrides),
+        [columns, emptyColumns, columnOverrides]
+    );
+    const visibleColumnSet = useMemo(() => new Set(visibleColumns), [visibleColumns]);
+    // Hidden only because they are empty (not by a manual choice): listed under the table
+    const autoHiddenColumns = useMemo(
+        () => columns.filter((col) => emptyColumns.has(col) && columnOverrides[col] === undefined),
+        [columns, emptyColumns, columnOverrides]
+    );
+    const showAutoHiddenColumns = () => {
+        const next = { ...columnOverrides };
+        for (const col of autoHiddenColumns) next[col] = true;
+        saveColumnOverrides(next);
+    };
+
     // Reorder columns: timestamp/date/time always first
     const orderedColumns = useMemo(() => {
         const timestampCols = visibleColumns.filter(col => 
@@ -561,11 +536,10 @@ export const LogTable: React.FC<LogTableProps> = ({
     // Statistics (use totalLogsCount when logs empty, e.g. search returned nothing)
     const stats = useMemo(() => {
         const total = totalLogsCount ?? logs.length;
-        const valid = nonEmptyLogs.length;
         const filtered = filteredCount;
         const unreadable = logs.filter(l => l.isParsed === false).length;
-        return { total, valid, filtered, unreadable };
-    }, [logs, nonEmptyLogs, filteredCount, totalLogsCount]);
+        return { total, filtered, unreadable };
+    }, [logs, filteredCount, totalLogsCount]);
     
     // Format cell value based on column type and plugin
 const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
@@ -1032,180 +1006,164 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
         );
     }
 
-    return (
-        <div className={`overflow-x-auto ${className}`}>
-            {/* Statistics bar with filters - All on same line */}
-            <div className="bg-[#0a0a0a] border-b border-gray-800 px-4 pt-0 pb-2">
-                <div className="flex flex-wrap items-center gap-4 text-xs">
-                    {/* File Name with Plugin Icon and Compression Icon */}
-                    {selectedFilePath && (
-                        <div className="flex items-center gap-2">
-                            {/* Plugin Icon */}
-                            {pluginId && (
-                                <Tooltip content={`Plugin : ${getPluginName(pluginId)}`}>
-                                    <img 
-                                        src={getPluginIcon(pluginId)} 
-                                        alt={pluginId}
-                                        className="w-4 h-4 flex-shrink-0 cursor-help"
-                                    />
-                                </Tooltip>
-                            )}
-                            <Tooltip content={t('logViewer.logFileTooltip')}>
-                                <FileText size={14} className="text-cyan-400 flex-shrink-0 cursor-help" />
-                            </Tooltip>
-                            <Tooltip content={selectedFilePath}>
-                                <span className="text-cyan-400 font-medium truncate max-w-[300px] cursor-help">
-                                    {selectedFilePath.split('/').pop() || selectedFilePath}
-                                </span>
-                            </Tooltip>
-                            {pluginId && (
-                                <FavoriteStar pluginId={pluginId} filePath={selectedFilePath} logType={logType} />
-                            )}
-                            {/* NPM domain badge */}
-                            {npmDomainForFile && (
-                                <Tooltip content={`Domaine NPM (proxy_host.domain_names)`}>
-                                    <span className="flex items-center gap-1 text-xs text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 rounded px-1.5 py-0.5 cursor-help">
-                                        <DomainInitial domain={npmDomainForFile} size={12} />
-                                        <span className="font-mono">{npmDomainForFile}</span>
-                                    </span>
-                                </Tooltip>
-                            )}
-                            {/* Compression Icon */}
-                            {selectedFilePath.toLowerCase().endsWith('.gz') && (
-                                <Tooltip content={t('logViewer.compressedFileTooltip')}>
-                                    <Archive size={14} className="text-red-400 flex-shrink-0 cursor-help" />
-                                </Tooltip>
-                            )}
-                        </div>
-                    )}
-                    
-                    {/* Statistics */}
-                    <div className="flex items-center gap-3 flex-wrap">
-                        {fileSize !== undefined && fileSize > 0 && (
-                            <Tooltip content={t('logViewer.fileSizeTooltip')}>
-                                <span className="bg-purple-500/20 text-purple-300 px-1.5 py-0.5 rounded border border-purple-500/30 cursor-help">
-                                    {formatFileSize(fileSize)}
-                                </span>
-                            </Tooltip>
-                        )}
-                        <Tooltip content={t('logViewer.totalLinesTooltip')}>
-                            <span className="bg-blue-500/20 text-blue-300 px-1.5 py-0.5 rounded border border-blue-500/30 cursor-help">
-                                {t('logViewer.totalLines', { count: stats.total })}
-                            </span>
-                        </Tooltip>
-                        <Tooltip content={t('logViewer.validLinesTooltip')}>
-                            <span className="bg-green-500/20 text-green-300 px-1.5 py-0.5 rounded border border-green-500/30 cursor-help">
-                                {t('logViewer.validLines', { count: stats.valid })}
-                            </span>
-                        </Tooltip>
-                        {stats.unreadable > 0 && (
-                            <Tooltip content={t('logViewer.unreadableLinesTooltip')}>
-                                <span className="bg-red-500/20 text-red-300 px-1.5 py-0.5 rounded border border-red-500/30 cursor-help">
-                                    {t('logViewer.unreadableLines', { count: stats.unreadable })}
-                                </span>
-                            </Tooltip>
-                        )}
-                        {stats.filtered > 0 && (
-                            <Tooltip content={t('logViewer.filteredLinesTooltip')}>
-                                <span className="bg-yellow-500/20 text-yellow-300 px-1.5 py-0.5 rounded border border-yellow-500/30 cursor-help">
-                                    {t('logViewer.filteredLines', { count: stats.filtered })}
-                                </span>
-                            </Tooltip>
-                        )}
-                        {ipFilterHiddenCount > 0 && onToggleIpFilter && (
-                            <Tooltip content={ipFilterTooltipText}>
-                                <button
-                                    type="button"
-                                    onClick={onToggleIpFilter}
-                                    className="bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded border border-amber-500/30 hover:bg-amber-500/30 cursor-pointer text-xs"
-                                >
-                                    {ipFilterBadgeLabel}
-                                </button>
-                            </Tooltip>
-                        )}
-                    </div>
-                    
-                    {/* Filters - Date + HTTP filters (Search moved to pagination bar) */}
-                    {filters && onFiltersChange && (
-                        <div className="flex-1 min-w-[300px]">
-                            <LogFilters
-                                filters={filters}
-                                onFiltersChange={onFiltersChange}
-                                logType={logType}
-                                className="compact"
-                                logDateRange={logDateRange}
-                                pluginId={pluginId}
-                                logs={logs}
-                                hideSearch
-                            />
-                        </div>
-                    )}
-                </div>
-            </div>
-            
-            {/* Pagination - Top */}
-            <div className="px-4 py-3 bg-[#0a0a0a] border-b border-gray-800 flex items-center justify-between flex-wrap gap-4">
-                <div className="flex items-center gap-2 text-xs text-gray-400">
-                    <select
-                        value={pageSize}
-                        onChange={(e) => {
-                            const newSize = Number.parseInt(e.target.value, 10);
-                            if (onPageSizeChange) {
-                                onPageSizeChange(newSize);
-                            }
-                        }}
-                        className="px-2 py-1 bg-[#121212] border border-gray-700 rounded text-gray-300 text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
-                    >
-                        <option value={50}>50</option>
-                        <option value={100}>100</option>
-                        <option value={250}>250</option>
-                        <option value={500}>500</option>
-                        <option value={1000}>1000</option>
-                    </select>
-                    <span>{t('logViewer.linesPerPage')} / {t('logViewer.linesTotal', { count: nonEmptyLogs.length })}</span>
-                    {fileSize !== undefined && fileSize > 0 && (
-                        <span className="text-gray-600">· {formatFileSize(fileSize)}</span>
-                    )}
-                </div>
+    const firstLine = nonEmptyLogs.length === 0 ? 0 : startIndex + 1;
+    const lastLine = Math.min(endIndex, nonEmptyLogs.length);
+    const readPct = stats.total > 0 ? Math.floor(((stats.total - stats.unreadable) / stats.total) * 100) : 100;
+    const pageSizeSelect = (
+        <select
+            value={pageSize}
+            aria-label={t('logViewer.linesPerPage')}
+            onChange={(e) => onPageSizeChange?.(Number.parseInt(e.target.value, 10))}
+            className="h-7 px-1.5 bg-[#0d1117] border border-gray-700 rounded-md text-gray-300 text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500"
+        >
+            {[50, 100, 250, 500, 1000].map((n) => (
+                <option key={n} value={n}>{t('logViewer.table.perPage', { count: n })}</option>
+            ))}
+        </select>
+    );
 
-                {/* Centered search input */}
-                {filters && onFiltersChange && (
-                    <div className="relative flex-1 max-w-md mx-auto min-w-[220px]">
-                        <Search className={`absolute left-3 top-1/2 transform -translate-y-1/2 ${filters.search ? 'text-cyan-400' : 'text-gray-500'}`} size={16} />
-                        <input
-                            type="text"
-                            value={filters.search ?? ''}
-                            onChange={(e) => onFiltersChange({ search: e.target.value || undefined })}
-                            placeholder="Rechercher dans les logs..."
-                            className={`w-full pl-9 py-1.5 rounded-lg border text-gray-200 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-sm ${
-                                filters.search ? 'pr-9 border-cyan-500/50 bg-cyan-500/10 ring-1 ring-cyan-400/30' : 'pr-3 border-gray-700 bg-[#121212]'
-                            }`}
-                        />
-                        {filters.search && (
-                            <button
-                                type="button"
-                                onClick={() => onFiltersChange({ search: undefined })}
-                                className="absolute right-2 top-1/2 transform -translate-y-1/2 p-1 rounded hover:bg-gray-600/50 text-gray-400 hover:text-gray-200 transition-colors"
-                                title="Effacer la recherche"
-                            >
-                                <X size={14} />
-                            </button>
+    return (
+        <div className={className}>
+            {/* Toolbar, line 1: the file (identity, figures, column picker) */}
+            <div className="bg-[#0d1117] border-b border-gray-800 px-4 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                {selectedFilePath && (
+                    <div className="flex items-center gap-2 min-w-0">
+                        {pluginId && (
+                            <Tooltip content={`Plugin : ${getPluginName(pluginId)}`}>
+                                <img src={getPluginIcon(pluginId, osType)} alt={pluginId} className="w-4 h-4 flex-shrink-0 cursor-help" />
+                            </Tooltip>
+                        )}
+                        <Tooltip content={selectedFilePath}>
+                            <span className="text-sm font-semibold text-gray-100 truncate max-w-[320px] cursor-help">
+                                {selectedFilePath.split('/').pop() || selectedFilePath}
+                            </span>
+                        </Tooltip>
+                        {pluginId && (
+                            <FavoriteStar pluginId={pluginId} filePath={selectedFilePath} logType={logType} />
+                        )}
+                        {npmDomainForFile && (
+                            <Tooltip content={`Domaine NPM (proxy_host.domain_names)`}>
+                                <span className="flex items-center gap-1 text-xs text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 rounded px-1.5 py-0.5 cursor-help">
+                                    <DomainInitial domain={npmDomainForFile} size={12} />
+                                    <span className="font-mono">{npmDomainForFile}</span>
+                                </span>
+                            </Tooltip>
+                        )}
+                        {selectedFilePath.toLowerCase().endsWith('.gz') && (
+                            <Tooltip content={t('logViewer.compressedFileTooltip')}>
+                                <Archive size={14} className="text-red-400 flex-shrink-0 cursor-help" />
+                            </Tooltip>
                         )}
                     </div>
                 )}
 
-                <div className="flex items-center gap-2">
-                    <span className="text-xs text-gray-400">
-                        {t('logViewer.pageOf', { current: safePage, total: totalPages })}
+                {/* Figures: plain text, each shown once */}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-gray-400">
+                    {fileSize !== undefined && fileSize > 0 && (
+                        <>
+                            <Tooltip content={t('logViewer.fileSizeTooltip')}>
+                                <span className="cursor-help">{formatFileSize(fileSize)}</span>
+                            </Tooltip>
+                            <span aria-hidden="true" className="text-gray-600">·</span>
+                        </>
+                    )}
+                    <Tooltip content={t('logViewer.totalLinesTooltip')}>
+                        <span className="cursor-help">
+                            {t('logViewer.table.lines', { count: stats.total, formatted: stats.total.toLocaleString('fr-FR') })}
+                        </span>
+                    </Tooltip>
+                    <span aria-hidden="true" className="text-gray-600">·</span>
+                    {stats.unreadable > 0 ? (
+                        <Tooltip content={t('logViewer.unreadableLinesTooltip')}>
+                            <span className="text-red-300 cursor-help">{t('logViewer.unreadableLines', { count: stats.unreadable })}</span>
+                        </Tooltip>
+                    ) : (
+                        <Tooltip content={t('logViewer.validLinesTooltip')}>
+                            <span className="text-green-400 cursor-help">{t('logViewer.table.readPct', { pct: readPct })}</span>
+                        </Tooltip>
+                    )}
+                    {stats.filtered > 0 && (
+                        <>
+                            <span aria-hidden="true" className="text-gray-600">·</span>
+                            <Tooltip content={t('logViewer.filteredLinesTooltip')}>
+                                <span className="text-yellow-300 cursor-help">{t('logViewer.filteredLines', { count: stats.filtered })}</span>
+                            </Tooltip>
+                        </>
+                    )}
+                    {ipFilterHiddenCount > 0 && onToggleIpFilter && (
+                        <Tooltip content={ipFilterTooltipText}>
+                            <button
+                                type="button"
+                                onClick={onToggleIpFilter}
+                                className="ml-1 bg-amber-500/15 text-amber-300 px-1.5 py-0.5 rounded border border-amber-500/30 hover:bg-amber-500/25 cursor-pointer text-xs"
+                            >
+                                {ipFilterBadgeLabel}
+                            </button>
+                        </Tooltip>
+                    )}
+                </div>
+
+                <div className="ml-auto">
+                    <ColumnsMenu
+                        columns={columns}
+                        visible={visibleColumnSet}
+                        empty={emptyColumns}
+                        overrides={columnOverrides}
+                        onChange={saveColumnOverrides}
+                        labelOf={labelOf}
+                    />
+                </div>
+            </div>
+
+            {/* Toolbar, line 2: search + plugin filters, compact pagination on the right */}
+            <div className="bg-[#0d1117] border-b border-gray-700 px-4 py-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                {filters && onFiltersChange && (
+                    <>
+                        <div className="relative flex-1 min-w-[220px] max-w-sm">
+                            <Search className={`absolute left-2.5 top-1/2 -translate-y-1/2 ${filters.search ? 'text-cyan-400' : 'text-gray-500'}`} size={14} />
+                            <input
+                                type="text"
+                                value={filters.search ?? ''}
+                                onChange={(e) => onFiltersChange({ search: e.target.value || undefined })}
+                                placeholder={t('logViewer.table.searchPlaceholder')}
+                                aria-label={t('logViewer.table.searchPlaceholder')}
+                                className={`w-full h-7 pl-8 rounded-md border text-gray-200 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-xs ${
+                                    filters.search ? 'pr-8 border-cyan-500/50 bg-cyan-500/10' : 'pr-3 border-gray-700 bg-[#010409]'
+                                }`}
+                            />
+                            {filters.search && (
+                                <button
+                                    type="button"
+                                    onClick={() => onFiltersChange({ search: undefined })}
+                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-gray-600/50 text-gray-400 hover:text-gray-200"
+                                    aria-label={t('logViewer.table.clearSearch')}
+                                >
+                                    <X size={13} />
+                                </button>
+                            )}
+                        </div>
+                        <LogFilters
+                            filters={filters}
+                            onFiltersChange={onFiltersChange}
+                            logType={logType}
+                            logDateRange={logDateRange}
+                            pluginId={pluginId}
+                            logs={sourceLogs}
+                        />
+                    </>
+                )}
+                <div className="ml-auto flex items-center gap-2 text-xs text-gray-400">
+                    <span className="whitespace-nowrap">
+                        {t('logViewer.table.range', { from: firstLine, to: lastLine, total: nonEmptyLogs.length })}
                     </span>
-                    
                     <PaginationNav safePage={safePage} totalPages={totalPages} onPageChange={onPageChange} />
+                    {pageSizeSelect}
                 </div>
             </div>
 
             {isEmpty ? (
-                /* Empty state: message in table area only - header/filters stay visible so user can clear search */
-                <div className="border-t border-gray-800 bg-[#121212] min-h-[200px] flex items-center justify-center p-8">
+                /* Empty state: toolbar stays visible so the user can clear the search */
+                <div className="bg-[#121212] min-h-[200px] flex items-center justify-center p-8">
                     <div className="text-center max-w-md">
                         <div className="text-amber-400/90 text-lg font-medium mb-2">
                             {isSearchNoResults
@@ -1230,22 +1188,24 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                     </div>
                 </div>
             ) : (
-            <table className="w-full border-collapse" data-log-type={logType}>
+            /* Scroll box: column titles stay on top while the rows scroll */
+            <div className="overflow-auto" style={TABLE_SCROLL_STYLE}>
+            <table className="w-full border-separate border-spacing-0" data-log-type={logType}>
                 <thead>
-                    <tr className="bg-[#0a0a0a] border-b border-gray-800">
+                    <tr>
                         {orderedColumns.map((col, idx) => (
                             <SortableHeader
                                 key={col}
                                 column={col}
+                                label={labelOf(col)}
                                 sortConfig={sortConfig}
                                 onSort={handleSort}
-                                logType={logType}
                                 isLast={idx === orderedColumns.length - 1}
                             />
                         ))}
                     </tr>
                 </thead>
-                <tbody className="bg-[#121212] divide-y divide-gray-800">
+                <tbody className="bg-[#121212]">
                     {paginatedLogs.map((log, index) => {
                         const isUnparsed = log.isParsed === false;
                         return (
@@ -1258,18 +1218,21 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                                 }`}
                             >
                                 {orderedColumns.map((col, idx) => {
-                                    // Unified padding for all logTypes
-                                    const cellPadding = 'px-4 py-1.5';
                                     const isLast = idx === orderedColumns.length - 1;
+                                    const align = getColumnAlign(col);
                                     return (
                                     <td
                                         key={col}
-                                        className={`${cellPadding} text-sm border-r border-gray-800 last:border-r-0 ${
+                                        className={`px-3 py-1.5 text-sm ${ALIGN_CLASS[align]} border-b border-gray-800 border-r last:border-r-0 ${
                                             isUnparsed ? 'text-gray-500 italic' : ''
                                         }`}
-                                        style={getColumnStyle(isLast)}
+                                        style={isLast ? LAST_COL_STYLE : getColumnStyle(false)}
                                     >
-                                        <div className="log-cell-scroll" style={getCellWrapperStyle(col)}>
+                                        <div
+                                            className={isLast ? 'log-cell-ellipsis' : 'log-cell-scroll'}
+                                            style={isLast ? undefined : getCellWrapperStyle(col)}
+                                            title={isLast ? cellTitle(log[col]) : undefined}
+                                        >
                                             {col === 'message' && isUnparsed ? (
                                                 <span className="inline-flex items-center gap-2">
                                                     <span className="text-xs text-red-500/70">⚠</span>
@@ -1287,36 +1250,31 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                     })}
                 </tbody>
             </table>
+            </div>
             )}
-            {/* Pagination */}
-            <div className="px-4 py-3 bg-[#0a0a0a] border-t border-gray-800 flex items-center justify-between flex-wrap gap-4">
-                <div className="flex items-center gap-2 text-xs text-gray-400">
-                    <span>{t('logViewer.displaying')}</span>
-                    <select
-                        value={pageSize}
-                        onChange={(e) => {
-                            const newSize = Number.parseInt(e.target.value, 10);
-                            if (onPageSizeChange) {
-                                onPageSizeChange(newSize);
-                            }
-                        }}
-                        className="px-2 py-1 bg-[#121212] border border-gray-700 rounded text-gray-300 text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
-                    >
-                        <option value={50}>50</option>
-                        <option value={100}>100</option>
-                        <option value={250}>250</option>
-                        <option value={500}>500</option>
-                        <option value={1000}>1000</option>
-                    </select>
-                    <span>{t('logViewer.linesPerPageShort')}</span>
-                </div>
 
+            {/* Footer: auto-hidden empty columns on the left, page position on the right */}
+            <div className="px-4 py-2 bg-[#0d1117] border-t border-gray-700 flex items-center justify-between flex-wrap gap-3 text-xs text-gray-400">
+                <div>
+                    {autoHiddenColumns.length > 0 && (
+                        <span>
+                            {t('logViewer.table.emptyColumnsHidden', {
+                                count: autoHiddenColumns.length,
+                                names: autoHiddenColumns.map(labelOf).join(', '),
+                            })}
+                            {' · '}
+                            <button type="button" onClick={showAutoHiddenColumns} className="text-cyan-400 hover:text-cyan-300 underline-offset-2 hover:underline">
+                                {t('logViewer.table.showColumns')}
+                            </button>
+                        </span>
+                    )}
+                </div>
                 <div className="flex items-center gap-2">
-                    <span className="text-xs text-gray-400">
+                    <span className="whitespace-nowrap">
                         {t('logViewer.pageOf', { current: safePage, total: totalPages })}
-                        {' '}({t('logViewer.lineTotalCount', { count: nonEmptyLogs.length })})
+                        {' · '}
+                        {t('logViewer.lineTotalCount', { count: nonEmptyLogs.length })}
                     </span>
-                    
                     <PaginationNav safePage={safePage} totalPages={totalPages} onPageChange={onPageChange} />
                 </div>
             </div>

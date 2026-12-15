@@ -53,18 +53,31 @@ The search box of the file picker matches the file path and, since v0.17.10, the
 
 Both read the proxy host list from NPM's own database (`GET /api/plugins/npm/domain-map`), or from the `nginx/proxy_host/*.conf` files NPM generates when it runs on MySQL/MariaDB (no `database.sqlite`); without a configured NPM plugin, only the file path is searched.
 
-### Filters
+### Table toolbar and filters
 
-The filter bar above the table works on the lines already loaded. Its labels are French only in this version:
+Since v0.18.5 every plugin uses the same two-line toolbar above the table:
+
+1. **The file:** plugin icon (the OS logo for System logs), file name, favourite star, NPM domain, then the figures once each: size, number of lines, share of lines read (or the unreadable count), lines hidden by filters, excluded IPs. **Columns** on the right shows or hides each column.
+2. **Search and filters**, with the page position ("1 to 50 of 281"), page buttons and lines per page on the right.
+
+The column titles stay on top while the rows scroll. Figures are right-aligned, badges centered. The last column (usually the message) takes the remaining width and ends with "…"; hover it for the full text.
+
+**Empty columns are hidden:** a column with no value on any line of the file (NPM "Upstream", "Cache"... on a default host) is left out and named under the table, with **show** to bring it back. A choice made in **Columns** is kept by the browser for that plugin and log type.
+
+Filters work on the lines already loaded. Each one only offers the values found in the file, and a filter with a single possible value is not shown:
 
 | Filter | Applies to |
 |---|---|
-| Search box ("Rechercher dans les logs...") | Text in any column |
-| "Code HTTP" | Status chips 2xx, 3xx, 4xx, 5xx (access logs) |
-| "Méthode HTTP" | GET, POST, ... (access logs) |
-| "Niveau" | Severity levels, `host-system` only |
+| Search box | Text in any column |
 | "Date" | Date range picker, limited to the dates found in the file |
-| "Afficher les logs non parsés" | Show lines the parser could not read |
+| HTTP code | Status codes found (Apache, Nginx, NPM access and error logs) |
+| Method | GET, POST, ... (same logs) |
+| Level | Severity levels, any log that has one (System, Apache and Nginx error logs...) |
+| Module | Apache error log module (`security2`, `authz_core`...) |
+| Action | dpkg action (`install`, `configure`, `status installed`...); a list when there are more than 6 values |
+| "Unparsed lines hidden" | Shown when unparsed lines are hidden, click to show them again |
+
+**Reset** clears every filter. Module and Action filters are cleared when another file is opened.
 
 Click an IP in the table for **IP actions**: **Exclude from logs** (hides its lines, undo with **Remove from excluded list**) or **IP details**.
 

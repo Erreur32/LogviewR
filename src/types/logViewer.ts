@@ -19,6 +19,8 @@ export interface LogFilters {
     dateFrom?: Date;
     dateTo?: Date;
     httpMethod?: string[];
+    /** Per-column value filters (e.g. { module: ['security2'], action: ['configure'] }) */
+    fields?: Record<string, string[]>;
     showUnparsed?: boolean; // Show/hide unparsed log lines (default: true)
     [key: string]: unknown;
 }

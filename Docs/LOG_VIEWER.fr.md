@@ -53,18 +53,31 @@ Le champ de recherche du sélecteur de fichiers cherche dans le chemin du fichie
 
 Les deux lisent la liste des proxy hosts dans la base de NPM (`GET /api/plugins/npm/domain-map`), ou dans les fichiers `nginx/proxy_host/*.conf` générés par NPM quand il tourne sur MySQL/MariaDB (pas de `database.sqlite`) ; sans plugin NPM configuré, seul le chemin du fichier est cherché.
 
-### Filtres
+### Barre du tableau et filtres
 
-La barre de filtres au-dessus du tableau agit sur les lignes déjà chargées. Ses libellés n'existent qu'en français dans cette version :
+Depuis la v0.18.5, tous les plugins ont la même barre de deux lignes au-dessus du tableau :
+
+1. **Le fichier :** icône du plugin (logo de l'OS pour les logs système), nom du fichier, étoile des favoris, domaine NPM, puis les chiffres une seule fois : taille, nombre de lignes, part des lignes lues (ou le nombre de lignes illisibles), lignes masquées par les filtres, IP exclues. **Colonnes**, à droite, affiche ou masque chaque colonne.
+2. **Recherche et filtres**, avec à droite la position (« 1 à 50 sur 281 »), les boutons de page et le nombre de lignes par page.
+
+Les titres de colonnes restent en haut quand les lignes défilent. Les chiffres sont alignés à droite, les badges centrés. La dernière colonne (souvent le message) prend la place restante et se termine par « … » ; le survol montre le texte entier.
+
+**Colonnes vides masquées :** une colonne sans aucune valeur dans le fichier (« Upstream », « Cache »... de NPM sur un hôte par défaut) n'est pas affichée ; elle est citée sous le tableau, avec **afficher** pour la remettre. Un choix fait dans **Colonnes** est gardé par le navigateur pour ce plugin et ce type de log.
+
+Les filtres agissent sur les lignes déjà chargées. Chacun ne propose que les valeurs présentes dans le fichier, et un filtre qui n'aurait qu'une seule valeur n'est pas affiché :
 
 | Filtre | S'applique à |
 |---|---|
-| Champ de recherche (« Rechercher dans les logs... ») | Texte dans n'importe quelle colonne |
-| « Code HTTP » | Pastilles de statut 2xx, 3xx, 4xx, 5xx (logs access) |
-| « Méthode HTTP » | GET, POST, ... (logs access) |
-| « Niveau » | Niveaux de gravité, `host-system` uniquement |
+| Champ de recherche | Texte dans n'importe quelle colonne |
 | « Date » | Sélecteur de plage de dates, limité aux dates présentes dans le fichier |
-| « Afficher les logs non parsés » | Afficher les lignes que le parseur n'a pas pu lire |
+| Code HTTP | Codes de statut présents (logs access et error d'Apache, Nginx, NPM) |
+| Méthode | GET, POST, ... (mêmes logs) |
+| Niveau | Niveaux de gravité, pour tout log qui en a (Système, error.log Apache et Nginx...) |
+| Module | Module de l'error.log Apache (`security2`, `authz_core`...) |
+| Action | Action dpkg (`install`, `configure`, `status installed`...) ; une liste au-delà de 6 valeurs |
+| « Lignes non parsées masquées » | Affiché quand les lignes non parsées sont masquées, cliquer pour les remettre |
+
+**Réinitialiser** efface tous les filtres. Les filtres Module et Action sont effacés à l'ouverture d'un autre fichier.
 
 Cliquez sur une IP du tableau pour ouvrir **Actions sur l'IP** : **Exclure des logs** (masque ses lignes, annulable avec **Retirer de la liste d'exclusion**) ou **Détails IP**.
 

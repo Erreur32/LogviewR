@@ -1,108 +1,174 @@
 /**
  * Log Filters Component
- * 
- * Barre de filtres au-dessus du tableau avec recherche texte, niveau, date, IP, méthode HTTP
+ *
+ * Compact filter row rendered in the log table toolbar: date range, HTTP code and
+ * method (web access/error logs), level (any log that has one) and per-column
+ * value filters (Apache error "module", dpkg "action"). Every group sits on the
+ * same baseline as the search input that LogTable renders before it.
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Search, X, Filter, Calendar, AlertCircle, Eye, EyeOff, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X, Calendar, ChevronLeft, ChevronRight, EyeOff } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../ui/Button.js';
-import { Badge } from '../ui/Badge.js';
 import type { LogFilters as LogFiltersType, LogEntry } from '../../types/logViewer.js';
 
 interface LogFiltersProps {
     filters: LogFiltersType;
     onFiltersChange: (filters: Partial<LogFiltersType>) => void;
     logType?: string;
-    className?: string;
     logDateRange?: { min?: Date; max?: Date };
     pluginId?: string;
     logs?: LogEntry[]; // Logs to analyze for available filter values
-    /** Hide the search input (e.g. when rendered elsewhere like the pagination bar) */
-    hideSearch?: boolean;
 }
+
+/** Columns that get a value filter when they hold a small set of distinct values. */
+export const FIELD_FILTER_COLUMNS = ['module', 'action'] as const;
+const FIELD_FILTER_MAX_VALUES = 15;
+/** Above this many values a column filter is a select, not chips. */
+const FIELD_CHIPS_MAX = 6;
+const WEB_PLUGINS = new Set(['apache', 'nginx', 'npm']);
+const ALL_LEVELS = ['emerg', 'alert', 'crit', 'error', 'warn', 'notice', 'info', 'debug'];
+const ALL_HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
+const ALL_HTTP_CODES = [200, 201, 202, 204, 206, 301, 302, 304, 307, 308, 400, 401, 403, 404, 408, 429, 500, 502, 503, 504];
+
+const CHIP_BASE = 'h-7 px-2.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap border';
+const CHIP_OFF = 'bg-[#0d1117] text-gray-300 border-gray-700 hover:bg-[#161b22] hover:text-gray-100';
+const CHIP_ON = 'bg-cyan-500/15 text-cyan-300 border-cyan-500/60';
+
+/** One labelled group of toggle chips. */
+const ChipGroup: React.FC<{
+    label: string;
+    values: string[];
+    isActive: (value: string) => boolean;
+    onToggle: (value: string) => void;
+}> = ({ label, values, isActive, onToggle }) => {
+    const anyActive = values.some(isActive);
+    return (
+        <fieldset className="flex items-center gap-1 m-0 p-0 border-0 min-w-0" aria-label={label}>
+            <span className={`text-[11px] font-medium mr-1 ${anyActive ? 'text-cyan-400' : 'text-gray-500'}`}>{label}</span>
+            {values.map((value) => (
+                <button
+                    key={value}
+                    type="button"
+                    aria-pressed={isActive(value)}
+                    onClick={() => onToggle(value)}
+                    className={`${CHIP_BASE} ${isActive(value) ? CHIP_ON : CHIP_OFF}`}
+                >
+                    {value}
+                </button>
+            ))}
+        </fieldset>
+    );
+};
+
+const toggleIn = <T,>(list: T[] | undefined, value: T): T[] | undefined => {
+    const current = list ?? [];
+    const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
+    return next.length > 0 ? next : undefined;
+};
+
+interface FilterValues {
+    levels: Set<string>;
+    httpCodes: Set<number>;
+    httpMethods: Set<string>;
+    fields: Record<string, Set<string>>;
+}
+
+/** Adds one line's value of a filtered column, up to the cap (past it the column gets no filter). */
+const addFieldValue = (set: Set<string>, raw: unknown): void => {
+    if ((typeof raw !== 'string' && typeof raw !== 'number') || set.size > FIELD_FILTER_MAX_VALUES) return;
+    const value = String(raw).trim();
+    if (value && value !== '-') set.add(value);
+};
+
+/** Every value each filter can offer, read from the lines of the file. */
+const collectFilterValues = (logs: LogEntry[]): FilterValues => {
+    const values: FilterValues = { levels: new Set(), httpCodes: new Set(), httpMethods: new Set(), fields: {} };
+    for (const col of FIELD_FILTER_COLUMNS) values.fields[col] = new Set();
+    for (const log of logs) {
+        if (log.level) values.levels.add(String(log.level).toLowerCase());
+        const code = Number(log.status || log.statusCode || log.code || 0);
+        if (ALL_HTTP_CODES.includes(code)) values.httpCodes.add(code);
+        const rawMethod = log.method || log.httpMethod;
+        const method = typeof rawMethod === 'string' ? rawMethod.toUpperCase() : '';
+        if (ALL_HTTP_METHODS.includes(method)) values.httpMethods.add(method);
+        for (const col of FIELD_FILTER_COLUMNS) addFieldValue(values.fields[col], log[col]);
+    }
+    return values;
+};
+
+/** Column value filters with one column set (or cleared); undefined when none is left. */
+const setField = (
+    current: Record<string, string[] | undefined>,
+    column: string,
+    values: string[] | undefined
+): Record<string, string[]> | undefined => {
+    const next = { ...current, [column]: values };
+    const cleaned = Object.fromEntries(
+        Object.entries(next).filter((entry): entry is [string, string[]] => Boolean(entry[1]?.length))
+    );
+    return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+};
+
+/** Long value lists (dpkg actions...): one choice in a select instead of a row of chips. */
+const FieldSelect: React.FC<{
+    label: string;
+    allLabel: string;
+    values: string[];
+    selected?: string;
+    onSelect: (value: string | undefined) => void;
+}> = ({ label, allLabel, values, selected, onSelect }) => (
+    <label className="flex items-center gap-1">
+        <span className={`text-[11px] font-medium mr-1 ${selected ? 'text-cyan-400' : 'text-gray-500'}`}>{label}</span>
+        <select
+            value={selected ?? ''}
+            onChange={(e) => onSelect(e.target.value || undefined)}
+            className={`h-7 px-1.5 rounded-md text-xs border focus:outline-none focus:ring-2 focus:ring-cyan-500 ${selected ? CHIP_ON : CHIP_OFF}`}
+        >
+            <option value="">{allLabel}</option>
+            {values.map((v) => <option key={v} value={v}>{v}</option>)}
+        </select>
+    </label>
+);
 
 export const LogFilters: React.FC<LogFiltersProps> = ({
     filters,
     onFiltersChange,
     logType = 'syslog',
-    className = '',
-    hideSearch = false,
     logDateRange,
     pluginId,
     logs = []
 }) => {
-    const [searchValue, setSearchValue] = useState(filters.search || '');
-    const [isExpanded, setIsExpanded] = useState(false);
-    const [isMobile, setIsMobile] = useState(false);
+    const { t } = useTranslation();
     const [showDatePicker, setShowDatePicker] = useState(false);
     const [currentMonth, setCurrentMonth] = useState(new Date());
     const [selectingRange, setSelectingRange] = useState<{ start: Date | null; end: Date | null }>({ start: null, end: null });
 
-    // Detect mobile
-    useEffect(() => {
-        const checkMobile = () => {
-            setIsMobile(window.innerWidth < 768);
-        };
-        checkMobile();
-        window.addEventListener('resize', checkMobile);
-        return () => window.removeEventListener('resize', checkMobile);
-    }, []);
-
     // Close date picker when clicking outside
     useEffect(() => {
         if (!showDatePicker) return;
-        
         const handleClickOutside = (event: MouseEvent) => {
             const target = event.target as HTMLElement;
             if (!target.closest('.date-picker-container')) {
                 setShowDatePicker(false);
             }
         };
-        
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, [showDatePicker]);
 
-    // Sync searchValue when filters.search is cleared from outside (e.g. "Effacer la recherche" in empty state)
-    // Only clear - never overwrite user typing with a non-empty value
-    useEffect(() => {
-        if (!hideSearch && !filters.search && searchValue) {
-            setSearchValue('');
-        }
-    }, [filters.search, hideSearch]);
-
-    // Debounce search
-    useEffect(() => {
-        // With hideSearch, another input owns filters.search: this instance's
-        // searchValue stays '' and would clear the active search (issue #47).
-        if (hideSearch) return;
-        const timer = setTimeout(() => {
-            // Normalize both sides ('' and undefined are equivalent "no search") to
-            // avoid firing onFiltersChange (and the parent's page reset) spuriously.
-            if (searchValue !== (filters.search || '')) {
-                onFiltersChange({ search: searchValue || undefined });
-            }
-        }, 300);
-
-        return () => clearTimeout(timer);
-    }, [searchValue, filters.search, onFiltersChange, hideSearch]);
-
-    // Count active filters
-    const activeFiltersCount = useMemo(() => {
-        let count = 0;
-        if (filters.search) count++;
-        if (filters.level && filters.level.length > 0) count++;
-        if (filters.httpCode && filters.httpCode.length > 0) count++;
-        if (filters.dateFrom) count++;
-        if (filters.dateTo) count++;
-        if (filters.httpMethod && filters.httpMethod.length > 0) count++;
-        if (filters.showUnparsed === false) count++; // Count as active if hiding unparsed
-        return count;
-    }, [filters]);
+    const fieldFilters = useMemo(
+        () => (filters.fields ?? {}) as Record<string, string[] | undefined>,
+        [filters.fields]
+    );
+    const hasActiveFilters = Boolean(
+        filters.search || filters.dateFrom || filters.dateTo ||
+        filters.level?.length || filters.httpCode?.length || filters.httpMethod?.length ||
+        Object.values(fieldFilters).some((v) => v && v.length > 0)
+    );
 
     const handleReset = () => {
-        setSearchValue('');
         onFiltersChange({
             search: undefined,
             level: undefined,
@@ -110,104 +176,46 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
             dateFrom: undefined,
             dateTo: undefined,
             httpMethod: undefined,
-            showUnparsed: undefined // Reset to default (show all)
+            fields: undefined,
+            showUnparsed: undefined
         });
     };
 
-    const handleLevelChange = (level: string) => {
-        const currentLevels = Array.isArray(filters.level) ? filters.level : filters.level ? [filters.level] : [];
-        const newLevels = currentLevels.includes(level)
-            ? currentLevels.filter(l => l !== level)
-            : [...currentLevels, level];
-        onFiltersChange({ level: newLevels.length > 0 ? newLevels : undefined });
-    };
 
-    const handleHttpCodeChange = (code: number) => {
-        const currentCodes = filters.httpCode || [];
-        const newCodes = currentCodes.includes(code)
-            ? currentCodes.filter(c => c !== code)
-            : [...currentCodes, code];
-        onFiltersChange({ httpCode: newCodes.length > 0 ? newCodes : undefined });
-    };
+    // A group with a single choice filters nothing: shown only when that choice is active
+    const worthShowing = <T,>(values: T[], active: T[] | undefined): boolean =>
+        values.length >= 2 || (active?.length ?? 0) > 0;
 
-    const handleHttpMethodChange = (method: string) => {
-        const currentMethods = filters.httpMethod || [];
-        const newMethods = currentMethods.includes(method)
-            ? currentMethods.filter(m => m !== method)
-            : [...currentMethods, method];
-        onFiltersChange({ httpMethod: newMethods.length > 0 ? newMethods : undefined });
-    };
+    // Analyze logs to detect the values each filter can offer
+    const availableValues = useMemo(() => collectFilterValues(logs), [logs]);
 
-    const allLevels = ['info', 'warn', 'error', 'debug', 'emerg', 'alert', 'crit', 'notice'];
-    const allHttpMethods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
-    const allHttpCodes = [200, 201, 202, 204, 206, 301, 302, 304, 307, 308, 400, 401, 403, 404, 408, 429, 500, 502, 503, 504];
-    const httpCodeRanges = [
-        { label: '2xx', codes: [200, 201, 202, 204, 206] },
-        { label: '3xx', codes: [301, 302, 304, 307, 308] },
-        { label: '4xx', codes: [400, 401, 403, 404, 408, 429] },
-        { label: '5xx', codes: [500, 502, 503, 504] }
-    ];
+    // Only values present in the logs, plus any still selected
+    const levels = useMemo(
+        () => ALL_LEVELS.filter((level) => availableValues.levels.has(level) || filters.level?.includes(level)),
+        [availableValues.levels, filters.level]
+    );
 
-    // Analyze logs to detect available values
-    const availableValues = useMemo(() => {
-        const available: {
-            levels: Set<string>;
-            httpCodes: Set<number>;
-            httpMethods: Set<string>;
-        } = {
-            levels: new Set(),
-            httpCodes: new Set(),
-            httpMethods: new Set()
-        };
+    const isWeb = WEB_PLUGINS.has(pluginId ?? '') && (logType === 'access' || logType === 'error');
 
-        logs.forEach((log) => {
-            // Levels
-            if (log.level) {
-                available.levels.add(String(log.level).toLowerCase());
-            }
-
-            // HTTP codes
-            const code = Number(log.status || log.statusCode || log.code || 0);
-            if (code > 0 && allHttpCodes.includes(code)) {
-                available.httpCodes.add(code);
-            }
-
-            // HTTP methods
-            const method = String(log.method || log.httpMethod || '').toUpperCase();
-            if (method && allHttpMethods.includes(method)) {
-                available.httpMethods.add(method);
-            }
-        });
-
-        return available;
-    }, [logs]);
-
-    // Filter levels to show only those present in logs (or active filters)
-    const levels = useMemo(() => {
-        if (pluginId !== 'host-system') return [];
-        return allLevels.filter(level => 
-            availableValues.levels.has(level) || 
-            filters.level?.includes(level)
-        );
-    }, [availableValues.levels, filters.level, pluginId]);
-
-    // Filter HTTP codes to show only those present in logs (or active filters)
     const httpCodes = useMemo(() => {
-        if (pluginId !== 'apache' && pluginId !== 'nginx' && pluginId !== 'npm') return [];
-        return allHttpCodes.filter(code =>
-            availableValues.httpCodes.has(code) ||
-            filters.httpCode?.includes(code)
-        );
-    }, [availableValues.httpCodes, filters.httpCode, pluginId]);
+        if (!isWeb) return [];
+        return ALL_HTTP_CODES.filter((code) => availableValues.httpCodes.has(code) || filters.httpCode?.includes(code));
+    }, [isWeb, availableValues.httpCodes, filters.httpCode]);
 
-    // Filter HTTP methods to show only those present in logs (or active filters)
     const httpMethods = useMemo(() => {
-        if (pluginId !== 'apache' && pluginId !== 'nginx' && pluginId !== 'npm') return [];
-        return allHttpMethods.filter(method =>
-            availableValues.httpMethods.has(method) ||
-            filters.httpMethod?.includes(method)
-        );
-    }, [availableValues.httpMethods, filters.httpMethod, pluginId]);
+        if (!isWeb) return [];
+        return ALL_HTTP_METHODS.filter((method) => availableValues.httpMethods.has(method) || filters.httpMethod?.includes(method));
+    }, [isWeb, availableValues.httpMethods, filters.httpMethod]);
+
+    // Value filters: a column qualifies with 2 to FIELD_FILTER_MAX_VALUES distinct values
+    const fieldGroups = useMemo(() => {
+        return FIELD_FILTER_COLUMNS.map((col) => {
+            const selected = fieldFilters[col] ?? [];
+            const values = [...new Set([...availableValues.fields[col], ...selected])].sort((a, b) => a.localeCompare(b));
+            return { col, values };
+        }).filter(({ col, values }) =>
+            (values.length >= 2 || (fieldFilters[col]?.length ?? 0) > 0) && values.length <= FIELD_FILTER_MAX_VALUES);
+    }, [availableValues.fields, fieldFilters]);
 
     // Calendar utilities
     const getDaysInMonth = (date: Date) => {
@@ -321,570 +329,282 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
     const monthNames = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
     const dayNames = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
 
-    // Filter content is now inline in the return statement for better layout control
 
-    // Compact mode for header (no background, no padding)
-    const isCompact = className.includes('compact');
-    
     return (
-        <div className={isCompact ? `flex items-center gap-2 ${className}` : `bg-[#121212] border border-gray-800 rounded-xl p-4 ${className}`}>
-            {/* Single Row: Search + Date Button */}
-            <div className={`flex items-center gap-3 flex-wrap ${isCompact ? 'flex-nowrap' : ''}`}>
-                {/* Search Input with clear (X) button */}
-                {!hideSearch && (
-                <div className={`relative ${isCompact ? 'w-64' : 'flex-1 min-w-[200px]'}`}>
-                    <Search className={`absolute left-3 top-1/2 transform -translate-y-1/2 ${filters.search ? 'text-cyan-400' : 'text-gray-500'}`} size={18} />
-                    <input
-                        type="text"
-                        value={searchValue}
-                        onChange={(e) => setSearchValue(e.target.value)}
-                        placeholder="Rechercher dans les logs..."
-                        className={`w-full pl-10 py-2 rounded-lg border text-gray-200 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-sm ${
-                            filters.search ? 'pr-10' : 'pr-4'
-                        } ${
-                            filters.search
-                                ? 'border-cyan-500/50 bg-cyan-500/10 ring-2 ring-cyan-400/30'
-                                : isCompact
-                                    ? 'border-theme-border bg-theme-secondary'
-                                    : 'border-gray-700 bg-[#0a0a0a]'
-                        }`}
-                    />
-                    {filters.search && (
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setSearchValue('');
-                                onFiltersChange({ search: undefined });
-                            }}
-                            className="absolute right-2 top-1/2 transform -translate-y-1/2 p-1 rounded hover:bg-gray-600/50 text-gray-400 hover:text-gray-200 transition-colors"
-                            title="Effacer la recherche"
-                        >
-                            <X size={16} />
-                        </button>
-                    )}
-                </div>
-                )}
-
-                {/* Date Button - Opens date picker, no automatic filter */}
-                <div className="relative date-picker-container">
-                    <button
-                        onClick={() => {
-                            // If filter is already active, clear it
-                            if (filters.dateFrom && filters.dateTo) {
-                                onFiltersChange({ dateFrom: undefined, dateTo: undefined });
-                                return;
-                            }
-                            // Otherwise, toggle date picker
-                            setShowDatePicker(!showDatePicker);
-                        }}
-                        className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors flex items-center gap-1.5 whitespace-nowrap bg-gradient-to-r from-cyan-500/10 via-blue-500/10 to-purple-500/10 text-cyan-300 border-cyan-500/30 hover:from-cyan-500/20 hover:via-blue-500/20 hover:to-purple-500/20 hover:border-cyan-500/50 ${
-                            filters.dateFrom && filters.dateTo
-                                ? 'ring-2 ring-cyan-500/50'
-                                : ''
-                        }`}
-                        title={
-                            filters.dateFrom && filters.dateTo
-                                ? 'Réinitialiser le filtre de date'
-                                : logDateRange?.min && logDateRange?.max
-                                    ? `Fichier log: ${new Date(logDateRange.min).toLocaleDateString('fr-FR')} - ${new Date(logDateRange.max).toLocaleDateString('fr-FR')} - Cliquez pour filtrer par date`
-                                    : 'Cliquez pour filtrer par date'
+        <>
+            <div className="relative date-picker-container">
+                <button
+                    onClick={() => {
+                        // If filter is already active, clear it
+                        if (filters.dateFrom && filters.dateTo) {
+                            onFiltersChange({ dateFrom: undefined, dateTo: undefined });
+                            return;
                         }
-                    >
-                        <Calendar size={14} />
-                        {filters.dateFrom && filters.dateTo ? (
-                            <span>
-                                {(() => {
-                                    const fromDate = new Date(filters.dateFrom);
-                                    const toDate = new Date(filters.dateTo);
-                                    const fromDay = new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate());
-                                    const toDay = new Date(toDate.getFullYear(), toDate.getMonth(), toDate.getDate());
-                                    const daysDiff = Math.floor((toDay.getTime() - fromDay.getTime()) / (1000 * 60 * 60 * 24));
-                                    
-                                    if (daysDiff > 0) {
-                                        // Multiple days - show range
-                                        return `${fromDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })} - ${toDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}`;
-                                    } else {
-                                        // Single day
-                                        return fromDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
-                                    }
-                                })()}
-                            </span>
-                        ) : logDateRange?.min && logDateRange?.max ? (
-                            <span>
-                                {(() => {
-                                    const minDate = new Date(logDateRange.min);
-                                    const maxDate = new Date(logDateRange.max);
-                                    const minDay = new Date(minDate.getFullYear(), minDate.getMonth(), minDate.getDate());
-                                    const maxDay = new Date(maxDate.getFullYear(), maxDate.getMonth(), maxDate.getDate());
-                                    const daysDiff = Math.floor((maxDay.getTime() - minDay.getTime()) / (1000 * 60 * 60 * 24));
-                                    
-                                    if (daysDiff > 0) {
-                                        // Multiple days - show range (informational only)
-                                        return `${minDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })} - ${maxDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}`;
-                                    } else {
-                                        // Single day
-                                        return minDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
-                                    }
-                                })()}
-                            </span>
-                        ) : (
-                            <span>Date</span>
-                        )}
-                    </button>
-                    {/* Calendar Date Picker Dropdown */}
-                    {showDatePicker && (
-                        <div className="absolute top-full left-0 mt-2 bg-[#1a1a1a] border border-gray-700 rounded-lg p-4 shadow-xl z-50 w-[320px]">
-                            {/* Calendar Header */}
-                            <div className="flex items-center justify-between mb-4">
-                                <button
-                                    onClick={() => {
-                                        const prevMonth = new Date(currentMonth);
-                                        prevMonth.setMonth(prevMonth.getMonth() - 1);
-                                        setCurrentMonth(prevMonth);
-                                    }}
-                                    className="p-1 hover:bg-gray-700 rounded transition-colors"
-                                    title="Mois précédent"
-                                >
-                                    <ChevronLeft size={18} className="text-gray-400" />
-                                </button>
-                                <div className="text-sm font-medium text-gray-200">
-                                    {monthNames[currentMonth.getMonth()]} {currentMonth.getFullYear()}
-                                </div>
-                                <button
-                                    onClick={() => {
-                                        const nextMonth = new Date(currentMonth);
-                                        nextMonth.setMonth(nextMonth.getMonth() + 1);
-                                        setCurrentMonth(nextMonth);
-                                    }}
-                                    className="p-1 hover:bg-gray-700 rounded transition-colors"
-                                    title="Mois suivant"
-                                >
-                                    <ChevronRight size={18} className="text-gray-400" />
-                                </button>
-                            </div>
-
-                            {/* Day Names Header */}
-                            <div className="grid grid-cols-7 gap-1 mb-2">
-                                {dayNames.map((day) => (
-                                    <div key={day} className="text-xs font-medium text-gray-500 text-center py-1">
-                                        {day}
-                                    </div>
-                                ))}
-                            </div>
-
-                            {/* Calendar Grid */}
-                            <div className="grid grid-cols-7 gap-1">
-                                {calendarDays.map((day, index) => {
-                                    const dateOnly = new Date(day.date.getFullYear(), day.date.getMonth(), day.date.getDate());
-                                    const isSelectedStart = selectingRange.start && 
-                                        dateOnly.getTime() === selectingRange.start.getTime();
-                                    const isSelectedEnd = selectingRange.end && 
-                                        dateOnly.getTime() === selectingRange.end.getTime();
-                                    const isInRange = isDateInRange(dateOnly, selectingRange.start, selectingRange.end);
-                                    const isToday = dateOnly.getTime() === new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime();
-                                    const isInLogRange = logDateRange?.min && logDateRange?.max && 
-                                        dateOnly >= new Date(logDateRange.min.getFullYear(), logDateRange.min.getMonth(), logDateRange.min.getDate()) &&
-                                        dateOnly <= new Date(logDateRange.max.getFullYear(), logDateRange.max.getMonth(), logDateRange.max.getDate());
-
-                                    return (
-                                        <button
-                                            key={index}
-                                            onClick={() => handleDateClick(day.date)}
-                                            disabled={!day.isAvailable}
-                                            className={`
-                                                aspect-square text-xs font-medium rounded transition-colors
-                                                ${!day.isCurrentMonth 
-                                                    ? 'text-gray-600' 
-                                                    : day.isAvailable 
-                                                        ? 'text-gray-200 hover:bg-cyan-500/30' 
-                                                        : 'text-gray-600 cursor-not-allowed opacity-50'
-                                                }
-                                                ${isSelectedStart || isSelectedEnd
-                                                    ? 'bg-cyan-500 text-white font-bold'
-                                                    : ''
-                                                }
-                                                ${isInRange && !isSelectedStart && !isSelectedEnd
-                                                    ? 'bg-cyan-500/20 text-cyan-300'
-                                                    : ''
-                                                }
-                                                ${isToday && !isSelectedStart && !isSelectedEnd
-                                                    ? 'ring-2 ring-cyan-400/50'
-                                                    : ''
-                                                }
-                                                ${isInLogRange && !isInRange && !isSelectedStart && !isSelectedEnd && day.isCurrentMonth
-                                                    ? 'bg-blue-500/10'
-                                                    : ''
-                                                }
-                                            `}
-                                            title={
-                                                !day.isAvailable 
-                                                    ? 'Date non disponible dans le fichier log'
-                                                    : day.isCurrentMonth
-                                                        ? dateOnly.toLocaleDateString('fr-FR')
-                                                        : ''
-                                            }
-                                        >
-                                            {day.date.getDate()}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-
-                            {/* Selected Range Display */}
-                            {(selectingRange.start || selectingRange.end) && (
-                                <div className="mt-4 pt-4 border-t border-gray-700">
-                                    <div className="text-xs text-gray-400 mb-2">
-                                        {selectingRange.start && selectingRange.end ? (
-                                            <>
-                                                Sélection : {selectingRange.start.toLocaleDateString('fr-FR')} - {selectingRange.end.toLocaleDateString('fr-FR')}
-                                            </>
-                                        ) : selectingRange.start ? (
-                                            <>
-                                                Sélectionnez la date de fin
-                                            </>
-                                        ) : null}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Action Buttons */}
-                            <div className="flex gap-2 mt-4 pt-4 border-t border-gray-700">
-                                <Button
-                                    onClick={applyDateRange}
-                                    variant="primary"
-                                    size="sm"
-                                    className="flex-1"
-                                    disabled={!selectingRange.start || !selectingRange.end}
-                                >
-                                    Appliquer
-                                </Button>
-                                <Button
-                                    onClick={clearDateRange}
-                                    variant="ghost"
-                                    size="sm"
-                                >
-                                    Réinitialiser
-                                </Button>
-                            </div>
-
-                            {/* Info about log file date range */}
-                            {logDateRange?.min && logDateRange?.max && (
-                                <div className="mt-3 pt-3 border-t border-gray-700">
-                                    <div className="text-xs text-gray-500 text-center">
-                                        Fichier log : {logDateRange.min.toLocaleDateString('fr-FR')} - {logDateRange.max.toLocaleDateString('fr-FR')}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
+                        // Otherwise, toggle date picker
+                        setShowDatePicker(!showDatePicker);
+                    }}
+                    className={`${CHIP_BASE} flex items-center gap-1.5 ${filters.dateFrom && filters.dateTo ? CHIP_ON : CHIP_OFF}`}
+                    title={
+                        filters.dateFrom && filters.dateTo
+                            ? 'Réinitialiser le filtre de date'
+                            : logDateRange?.min && logDateRange?.max
+                                ? `Fichier log: ${new Date(logDateRange.min).toLocaleDateString('fr-FR')} - ${new Date(logDateRange.max).toLocaleDateString('fr-FR')} - Cliquez pour filtrer par date`
+                                : 'Cliquez pour filtrer par date'
+                    }
+                >
+                    <Calendar size={14} />
+                    {filters.dateFrom && filters.dateTo ? (
+                        <span>
+                            {(() => {
+                                const fromDate = new Date(filters.dateFrom);
+                                const toDate = new Date(filters.dateTo);
+                                const fromDay = new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate());
+                                const toDay = new Date(toDate.getFullYear(), toDate.getMonth(), toDate.getDate());
+                                const daysDiff = Math.floor((toDay.getTime() - fromDay.getTime()) / (1000 * 60 * 60 * 24));
+                                
+                                if (daysDiff > 0) {
+                                    // Multiple days - show range
+                                    return `${fromDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })} - ${toDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}`;
+                                } else {
+                                    // Single day
+                                    return fromDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+                                }
+                            })()}
+                        </span>
+                    ) : logDateRange?.min && logDateRange?.max ? (
+                        <span>
+                            {(() => {
+                                const minDate = new Date(logDateRange.min);
+                                const maxDate = new Date(logDateRange.max);
+                                const minDay = new Date(minDate.getFullYear(), minDate.getMonth(), minDate.getDate());
+                                const maxDay = new Date(maxDate.getFullYear(), maxDate.getMonth(), maxDate.getDate());
+                                const daysDiff = Math.floor((maxDay.getTime() - minDay.getTime()) / (1000 * 60 * 60 * 24));
+                                
+                                if (daysDiff > 0) {
+                                    // Multiple days - show range (informational only)
+                                    return `${minDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })} - ${maxDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}`;
+                                } else {
+                                    // Single day
+                                    return minDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+                                }
+                            })()}
+                        </span>
+                    ) : (
+                        <span>Date</span>
                     )}
-                </div>
-
-                {/* Reset Button - Only show if filters are active */}
-                {(filters.search || filters.dateFrom || filters.dateTo || (filters.level && filters.level.length > 0) || (filters.httpCode && filters.httpCode.length > 0) || (filters.httpMethod && filters.httpMethod.length > 0)) && (
-                    <Button onClick={handleReset} variant="ghost" size="sm" className="text-gray-400 hover:text-gray-200">
-                        <X size={14} className="mr-1" />
-                        Réinitialiser
-                    </Button>
-                )}
-
-                {/* HTTP Filters (Code + Method) — inline with the rest of the stats row */}
-                {(pluginId === 'apache' || pluginId === 'nginx' || pluginId === 'npm') && (logType === 'access' || logType === 'error') && (
-                    <>
-                        {httpCodes.length > 0 && (
-                            <div className="flex items-center gap-2 flex-wrap">
-                                <span className={`text-xs font-medium flex items-center gap-2 ${
-                                    filters.httpCode && filters.httpCode.length > 0 ? 'text-cyan-400' : 'text-gray-400'
-                                }`}>
-                                    {filters.httpCode && filters.httpCode.length > 0 && <Filter size={12} />}
-                                    Code HTTP{filters.httpCode && filters.httpCode.length > 0 ? ' (actif)' : ''}
-                                </span>
-                                <span className="text-gray-600">|</span>
-                                <div className="flex flex-wrap gap-1">
-                                    {httpCodeRanges.map((range) => {
-                                        const availableCodes = range.codes.filter(code => httpCodes.includes(code));
-                                        if (availableCodes.length === 0) return null;
-                                        return availableCodes.map((code) => {
-                                            const isActive = filters.httpCode?.includes(code);
-                                            return (
-                                                <button
-                                                    key={code}
-                                                    onClick={() => handleHttpCodeChange(code)}
-                                                    className={`px-2 py-0.5 rounded-md text-xs font-medium transition-colors ${
-                                                        isActive
-                                                            ? 'bg-cyan-500 text-white ring-2 ring-cyan-400/50 shadow-lg'
-                                                            : 'bg-[#0a0a0a] text-gray-400 hover:bg-[#1a1a1a] hover:text-gray-300 border border-gray-700'
-                                                    }`}
-                                                >
-                                                    {code}
-                                                </button>
-                                            );
-                                        });
-                                    })}
-                                </div>
-                            </div>
-                        )}
-                        {httpMethods.length > 0 && (
-                            <div className="flex items-center gap-2 flex-wrap">
-                                <span className={`text-xs font-medium flex items-center gap-2 ${
-                                    filters.httpMethod && filters.httpMethod.length > 0 ? 'text-cyan-400' : 'text-gray-400'
-                                }`}>
-                                    {filters.httpMethod && filters.httpMethod.length > 0 && <Filter size={12} />}
-                                    Méthode HTTP{filters.httpMethod && filters.httpMethod.length > 0 ? ' (actif)' : ''}
-                                </span>
-                                <span className="text-gray-600">|</span>
-                                <div className="flex flex-wrap gap-1">
-                                    {httpMethods.map((method) => {
-                                        const isActive = filters.httpMethod?.includes(method);
-                                        return (
-                                            <button
-                                                key={method}
-                                                onClick={() => handleHttpMethodChange(method)}
-                                                className={`px-2 py-0.5 rounded-md text-xs font-medium transition-colors ${
-                                                    isActive
-                                                        ? 'bg-cyan-500 text-white ring-2 ring-cyan-400/50 shadow-lg'
-                                                        : 'bg-[#0a0a0a] text-gray-400 hover:bg-[#1a1a1a] hover:text-gray-300 border border-gray-700'
-                                                }`}
-                                            >
-                                                {method}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        )}
-                    </>
-                )}
-            </div>
-
-            {/* Expanded Filters - Advanced Options */}
-            {(isExpanded || !isMobile) && (
-                <div className="border-t border-gray-800 pt-4 mt-4 space-y-4">
-
-                    {/* Level Filter - Only for host-system plugin - Only show if levels are available */}
-                    {pluginId === 'host-system' && levels.length > 0 && (
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <span className={`text-xs font-medium flex items-center gap-2 ${
-                                filters.level && filters.level.length > 0 ? 'text-cyan-400' : 'text-gray-400'
-                            }`}>
-                                {filters.level && filters.level.length > 0 && <Filter size={12} />}
-                                Niveau{filters.level && filters.level.length > 0 ? ' (actif)' : ''}
-                            </span>
-                            <span className="text-gray-600">|</span>
-                            <div className="flex flex-wrap gap-2">
-                                {levels.map((level) => {
-                                    const isActive = filters.level?.includes(level);
-                                    // Color mapping for levels
-                                    const levelColors: Record<string, string> = {
-                                        'error': 'bg-red-500',
-                                        'warn': 'bg-yellow-500',
-                                        'info': 'bg-blue-500',
-                                        'debug': 'bg-gray-500',
-                                        'emerg': 'bg-red-700',
-                                        'alert': 'bg-orange-500',
-                                        'crit': 'bg-red-600',
-                                        'notice': 'bg-green-500'
-                                    };
-                                    const levelColor = levelColors[level] || 'bg-gray-500';
-                                    
-                                    return (
-                                        <button
-                                            key={level}
-                                            onClick={() => handleLevelChange(level)}
-                                            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors capitalize ${
-                                                isActive
-                                                    ? `${levelColor} text-white ring-2 ring-cyan-400/50 shadow-lg`
-                                                    : 'bg-[#0a0a0a] text-gray-400 hover:bg-[#1a1a1a] hover:text-gray-300 border border-gray-700'
-                                            }`}
-                                        >
-                                            {level}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Unparsed Logs Filter - Hidden by default, can be shown via filter badge */}
-                    {filters.showUnparsed === false && (
-                        <div>
-                            <label className="block text-xs font-medium text-gray-400 mb-2">
-                                Affichage
-                            </label>
-                            <button
-                                onClick={() => onFiltersChange({ showUnparsed: undefined })}
-                                className="px-4 py-2 rounded-md text-xs font-medium transition-colors flex items-center gap-2 bg-red-500/20 text-red-400 border border-red-500/50 hover:bg-red-500/30"
-                                title="Afficher les logs non parsés"
-                            >
-                                <EyeOff size={14} />
-                                Masquer les logs non parsés
-                            </button>
-                        </div>
-                    )}
-
-                </div>
-            )}
-
-            {/* Mobile Modal */}
-            {isMobile && isExpanded && (
-                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-                    <div className="bg-theme-secondary rounded-lg p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+                </button>
+                {/* Calendar Date Picker Dropdown */}
+                {showDatePicker && (
+                    <div className="absolute top-full left-0 mt-2 bg-[#1a1a1a] border border-gray-700 rounded-lg p-4 shadow-xl z-50 w-[320px]">
+                        {/* Calendar Header */}
                         <div className="flex items-center justify-between mb-4">
-                            <h3 className="text-lg font-semibold text-theme-primary">Filtres</h3>
                             <button
-                                onClick={() => setIsExpanded(false)}
-                                className="p-2 hover:bg-theme-tertiary rounded transition-colors"
+                                onClick={() => {
+                                    const prevMonth = new Date(currentMonth);
+                                    prevMonth.setMonth(prevMonth.getMonth() - 1);
+                                    setCurrentMonth(prevMonth);
+                                }}
+                                className="p-1 hover:bg-gray-700 rounded transition-colors"
+                                title="Mois précédent"
                             >
-                                <X size={20} />
+                                <ChevronLeft size={18} className="text-gray-400" />
+                            </button>
+                            <div className="text-sm font-medium text-gray-200">
+                                {monthNames[currentMonth.getMonth()]} {currentMonth.getFullYear()}
+                            </div>
+                            <button
+                                onClick={() => {
+                                    const nextMonth = new Date(currentMonth);
+                                    nextMonth.setMonth(nextMonth.getMonth() + 1);
+                                    setCurrentMonth(nextMonth);
+                                }}
+                                className="p-1 hover:bg-gray-700 rounded transition-colors"
+                                title="Mois suivant"
+                            >
+                                <ChevronRight size={18} className="text-gray-400" />
                             </button>
                         </div>
-                        <div className="space-y-4">
-                            {/* Level Filter - Only for host-system plugin - Only show if levels are available */}
-                            {pluginId === 'host-system' && levels.length > 0 && (
-                                <div className="flex items-center gap-2 flex-wrap">
-                                    <span className={`text-xs font-medium flex items-center gap-2 ${
-                                        filters.level && filters.level.length > 0 ? 'text-cyan-400' : 'text-gray-400'
-                                    }`}>
-                                        {filters.level && filters.level.length > 0 && <Filter size={12} />}
-                                        Niveau{filters.level && filters.level.length > 0 ? ' (actif)' : ''}
-                                    </span>
-                                    <span className="text-gray-600">|</span>
-                                    <div className="flex flex-wrap gap-2">
-                                        {levels.map((level) => {
-                                            const isActive = filters.level?.includes(level);
-                                            // Color mapping for levels
-                                            const levelColors: Record<string, string> = {
-                                                'error': 'bg-red-500',
-                                                'warn': 'bg-yellow-500',
-                                                'info': 'bg-blue-500',
-                                                'debug': 'bg-gray-500',
-                                                'emerg': 'bg-red-700',
-                                                'alert': 'bg-orange-500',
-                                                'crit': 'bg-red-600',
-                                                'notice': 'bg-green-500'
-                                            };
-                                            const levelColor = levelColors[level] || 'bg-gray-500';
-                                            
-                                            return (
-                                                <button
-                                                    key={level}
-                                                    onClick={() => handleLevelChange(level)}
-                                                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors capitalize ${
-                                                        isActive
-                                                            ? `${levelColor} text-white ring-2 ring-cyan-400/50 shadow-lg`
-                                                            : 'bg-[#0a0a0a] text-gray-400 hover:bg-[#1a1a1a] hover:text-gray-300 border border-gray-700'
-                                                    }`}
-                                                >
-                                                    {level}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
 
-                            {/* Unparsed Logs Filter */}
-                            {filters.showUnparsed === false && (
-                                <div>
-                                    <label className="block text-xs font-medium text-gray-400 mb-2">
-                                        Affichage
-                                    </label>
-                                    <button
-                                        onClick={() => onFiltersChange({ showUnparsed: undefined })}
-                                        className="px-4 py-2 rounded-md text-xs font-medium transition-colors flex items-center gap-2 bg-red-500/20 text-red-400 border border-red-500/50 hover:bg-red-500/30"
-                                        title="Afficher les logs non parsés"
-                                    >
-                                        <EyeOff size={14} />
-                                        Masquer les logs non parsés
-                                    </button>
+                        {/* Day Names Header */}
+                        <div className="grid grid-cols-7 gap-1 mb-2">
+                            {dayNames.map((day) => (
+                                <div key={day} className="text-xs font-medium text-gray-500 text-center py-1">
+                                    {day}
                                 </div>
-                            )}
-
-                            {/* HTTP Filters (Code, Method, IP Source) - Only for HTTP access logs */}
-                            {(pluginId === 'apache' || pluginId === 'nginx' || pluginId === 'npm') && (logType === 'access' || logType === 'error') && (
-                                <div className="space-y-4">
-                                    {/* HTTP Code Filter - Only show if codes are available */}
-                                    {httpCodes.length > 0 && (
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                        <span className={`text-xs font-medium flex items-center gap-2 ${
-                                            filters.httpCode && filters.httpCode.length > 0 ? 'text-cyan-400' : 'text-gray-400'
-                                        }`}>
-                                            {filters.httpCode && filters.httpCode.length > 0 && <Filter size={12} />}
-                                            Code HTTP{filters.httpCode && filters.httpCode.length > 0 ? ' (actif)' : ''}
-                                        </span>
-                                        <span className="text-gray-600">|</span>
-                                        <div className="flex flex-wrap gap-2">
-                                            {httpCodeRanges.map((range) => {
-                                                const availableCodes = range.codes.filter(code => httpCodes.includes(code));
-                                                if (availableCodes.length === 0) return null;
-                                                return (
-                                                    <div key={range.label} className="flex flex-wrap gap-1">
-                                                        {availableCodes.map((code) => {
-                                                            const isActive = filters.httpCode?.includes(code);
-                                                            return (
-                                                                <button
-                                                                    key={code}
-                                                                    onClick={() => handleHttpCodeChange(code)}
-                                                                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                                                                        isActive
-                                                                            ? 'bg-cyan-500 text-white ring-2 ring-cyan-400/50 shadow-lg'
-                                                                            : 'bg-[#0a0a0a] text-gray-400 hover:bg-[#1a1a1a] hover:text-gray-300 border border-gray-700'
-                                                                    }`}
-                                                                >
-                                                                    {code}
-                                                                </button>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                    )}
-
-                                    {/* HTTP Method Filter - Only show if methods are available */}
-                                    {httpMethods.length > 0 && (
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                        <span className={`text-xs font-medium flex items-center gap-2 ${
-                                            filters.httpMethod && filters.httpMethod.length > 0 ? 'text-cyan-400' : 'text-gray-400'
-                                        }`}>
-                                            {filters.httpMethod && filters.httpMethod.length > 0 && <Filter size={12} />}
-                                            Méthode HTTP{filters.httpMethod && filters.httpMethod.length > 0 ? ' (actif)' : ''}
-                                        </span>
-                                        <span className="text-gray-600">|</span>
-                                        <div className="flex flex-wrap gap-2">
-                                            {httpMethods.map((method) => {
-                                                const isActive = filters.httpMethod?.includes(method);
-                                                return (
-                                                    <button
-                                                        key={method}
-                                                        onClick={() => handleHttpMethodChange(method)}
-                                                        className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                                                            isActive
-                                                                ? 'bg-cyan-500 text-white ring-2 ring-cyan-400/50 shadow-lg'
-                                                                : 'bg-[#0a0a0a] text-gray-400 hover:bg-[#1a1a1a] hover:text-gray-300 border border-gray-700'
-                                                        }`}
-                                                    >
-                                                        {method}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                    )}
-                                </div>
-                            )}
+                            ))}
                         </div>
-                        <div className="mt-6 flex gap-2">
-                            <Button onClick={() => setIsExpanded(false)} variant="primary" className="flex-1">
+
+                        {/* Calendar Grid */}
+                        <div className="grid grid-cols-7 gap-1">
+                            {calendarDays.map((day, index) => {
+                                const dateOnly = new Date(day.date.getFullYear(), day.date.getMonth(), day.date.getDate());
+                                const isSelectedStart = selectingRange.start && 
+                                    dateOnly.getTime() === selectingRange.start.getTime();
+                                const isSelectedEnd = selectingRange.end && 
+                                    dateOnly.getTime() === selectingRange.end.getTime();
+                                const isInRange = isDateInRange(dateOnly, selectingRange.start, selectingRange.end);
+                                const isToday = dateOnly.getTime() === new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime();
+                                const isInLogRange = logDateRange?.min && logDateRange?.max && 
+                                    dateOnly >= new Date(logDateRange.min.getFullYear(), logDateRange.min.getMonth(), logDateRange.min.getDate()) &&
+                                    dateOnly <= new Date(logDateRange.max.getFullYear(), logDateRange.max.getMonth(), logDateRange.max.getDate());
+
+                                return (
+                                    <button
+                                        key={index}
+                                        onClick={() => handleDateClick(day.date)}
+                                        disabled={!day.isAvailable}
+                                        className={`
+                                            aspect-square text-xs font-medium rounded transition-colors
+                                            ${!day.isCurrentMonth 
+                                                ? 'text-gray-600' 
+                                                : day.isAvailable 
+                                                    ? 'text-gray-200 hover:bg-cyan-500/30' 
+                                                    : 'text-gray-600 cursor-not-allowed opacity-50'
+                                            }
+                                            ${isSelectedStart || isSelectedEnd
+                                                ? 'bg-cyan-500 text-white font-bold'
+                                                : ''
+                                            }
+                                            ${isInRange && !isSelectedStart && !isSelectedEnd
+                                                ? 'bg-cyan-500/20 text-cyan-300'
+                                                : ''
+                                            }
+                                            ${isToday && !isSelectedStart && !isSelectedEnd
+                                                ? 'ring-2 ring-cyan-400/50'
+                                                : ''
+                                            }
+                                            ${isInLogRange && !isInRange && !isSelectedStart && !isSelectedEnd && day.isCurrentMonth
+                                                ? 'bg-blue-500/10'
+                                                : ''
+                                            }
+                                        `}
+                                        title={
+                                            !day.isAvailable 
+                                                ? 'Date non disponible dans le fichier log'
+                                                : day.isCurrentMonth
+                                                    ? dateOnly.toLocaleDateString('fr-FR')
+                                                    : ''
+                                        }
+                                    >
+                                        {day.date.getDate()}
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        {/* Selected Range Display */}
+                        {(selectingRange.start || selectingRange.end) && (
+                            <div className="mt-4 pt-4 border-t border-gray-700">
+                                <div className="text-xs text-gray-400 mb-2">
+                                    {selectingRange.start && selectingRange.end ? (
+                                        <>
+                                            Sélection : {selectingRange.start.toLocaleDateString('fr-FR')} - {selectingRange.end.toLocaleDateString('fr-FR')}
+                                        </>
+                                    ) : selectingRange.start ? (
+                                        <>
+                                            Sélectionnez la date de fin
+                                        </>
+                                    ) : null}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Action Buttons */}
+                        <div className="flex gap-2 mt-4 pt-4 border-t border-gray-700">
+                            <Button
+                                onClick={applyDateRange}
+                                variant="primary"
+                                size="sm"
+                                className="flex-1"
+                                disabled={!selectingRange.start || !selectingRange.end}
+                            >
                                 Appliquer
                             </Button>
-                            <Button onClick={handleReset} variant="ghost">
+                            <Button
+                                onClick={clearDateRange}
+                                variant="ghost"
+                                size="sm"
+                            >
                                 Réinitialiser
                             </Button>
                         </div>
+
+                        {/* Info about log file date range */}
+                        {logDateRange?.min && logDateRange?.max && (
+                            <div className="mt-3 pt-3 border-t border-gray-700">
+                                <div className="text-xs text-gray-500 text-center">
+                                    Fichier log : {logDateRange.min.toLocaleDateString('fr-FR')} - {logDateRange.max.toLocaleDateString('fr-FR')}
+                                </div>
+                            </div>
+                        )}
                     </div>
-                </div>
+                )}
+            </div>
+            {worthShowing(httpCodes, filters.httpCode) && (
+                <ChipGroup
+                    label={t('logViewer.table.filterHttpCode')}
+                    values={httpCodes.map(String)}
+                    isActive={(v) => Boolean(filters.httpCode?.includes(Number(v)))}
+                    onToggle={(v) => onFiltersChange({ httpCode: toggleIn(filters.httpCode, Number(v)) })}
+                />
             )}
-        </div>
+            {worthShowing(httpMethods, filters.httpMethod) && (
+                <ChipGroup
+                    label={t('logViewer.table.filterHttpMethod')}
+                    values={httpMethods}
+                    isActive={(v) => Boolean(filters.httpMethod?.includes(v))}
+                    onToggle={(v) => onFiltersChange({ httpMethod: toggleIn(filters.httpMethod, v) })}
+                />
+            )}
+            {worthShowing(levels, filters.level) && (
+                <ChipGroup
+                    label={t('logViewer.table.filterLevel')}
+                    values={levels}
+                    isActive={(v) => Boolean(filters.level?.includes(v))}
+                    onToggle={(v) => onFiltersChange({ level: toggleIn(filters.level, v) })}
+                />
+            )}
+            {fieldGroups.map(({ col, values }) => (
+                values.length > FIELD_CHIPS_MAX ? (
+                    <FieldSelect
+                        key={col}
+                        label={t(`logViewer.table.columns.${col}`)}
+                        allLabel={t('logViewer.table.filterAll')}
+                        values={values}
+                        selected={fieldFilters[col]?.[0]}
+                        onSelect={(v) => onFiltersChange({ fields: setField(fieldFilters, col, v ? [v] : undefined) })}
+                    />
+                ) : (
+                    <ChipGroup
+                        key={col}
+                        label={t(`logViewer.table.columns.${col}`)}
+                        values={values}
+                        isActive={(v) => Boolean(fieldFilters[col]?.includes(v))}
+                        onToggle={(v) => onFiltersChange({ fields: setField(fieldFilters, col, toggleIn(fieldFilters[col], v)) })}
+                    />
+                )
+            ))}
+            {filters.showUnparsed === false && (
+                <button
+                    type="button"
+                    onClick={() => onFiltersChange({ showUnparsed: undefined })}
+                    className={`${CHIP_BASE} flex items-center gap-1.5 bg-red-500/15 text-red-300 border-red-500/50 hover:bg-red-500/25`}
+                    title={t('logViewer.table.showUnparsed')}
+                >
+                    <EyeOff size={13} />
+                    {t('logViewer.table.unparsedHidden')}
+                </button>
+            )}
+            {hasActiveFilters && (
+                <button
+                    type="button"
+                    onClick={handleReset}
+                    className="h-7 px-2 rounded-md text-xs font-medium text-cyan-400 hover:text-cyan-300 hover:bg-cyan-500/10 flex items-center gap-1"
+                >
+                    <X size={13} />
+                    {t('logViewer.table.resetFilters')}
+                </button>
+            )}
+        </>
     );
 };

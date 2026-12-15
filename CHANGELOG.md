@@ -5,6 +5,27 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.5] - 2026-12-15
+
+### For users
+
+- **One log table layout for every plugin:** the toolbar above the table now has two lines everywhere. Line 1 is the file: name, favourite star, NPM domain, then size, number of lines and share of lines read, each shown once (the coloured "total lines" / "valid lines" badges and the repeated size are gone), with **Columns** on the right. Line 2 holds the search box and the filters of the plugin, all on the same line, with the page position ("1 to 50 of 281"), page buttons and lines per page on the right.
+- **Column titles stay in view:** the rows scroll inside the table, so the titles no longer disappear on long pages. Titles are in French (in English with the English interface), always on one line (NPM "Response time" and "Upstream status" used to wrap), and the sort arrow only shows on the sorted column or on hover.
+- **Aligned columns:** sizes and times right-aligned, status, method and level badges centered, titles aligned like their cells.
+- **Empty columns hidden:** a column with no value in the file (on a default NPM host: Referer, Upstream, Time, Cache, Upstream status) is left out and named under the table, with **show** to bring it back. The new **Columns** menu shows or hides any column; the choice is kept by the browser per plugin and log type, and **Reset to default** undoes it.
+- **Long messages end with "…"** and use the free width of the table, instead of being cut sharply at a fixed width; hovering shows the whole text.
+- **New filters:** **Level** for every log that has one (Apache and Nginx error logs, not only System logs), **Module** for the Apache error log, **Action** for dpkg (as a list when there are more than 6 values). A filter offering a single value is no longer shown, and the values offered no longer shrink to the selected one once a filter is active.
+- **Fixed:** the "Level" filter of System logs sat lower than the other filters under a stray line; System logs now show the OS logo next to the file name like in the header.
+- **Fixed plural texts:** "38602 ligne au total", "1 lignes illisibles" and the same mistake in the regex count, the login attempts of the Security settings, the debug log count and the Fail2ban IP tracker row count.
+
+### Technical
+
+- `src/components/log-viewer/logColumns.ts`: column label keys (`logViewer.table.columns.*`), alignment, `findEmptyColumns`, per plugin + log type overrides in `localStorage` (`logviewr.columns.<plugin>.<logType>`), `resolveVisibleColumns`; replaces the daemon-only empty `pid` rule.
+- `ColumnsMenu.tsx`: column picker. `LogTable`: two-line toolbar, sticky `thead` inside a scroll box (`max-height: calc(100vh - 340px)`), last column `width: 100%; max-width: 0` with an ellipsis, new props `allLogs` (filter values and empty columns come from every line, not the filtered ones) and `osType`.
+- `LogFilters` rewritten as a compact row only (its only use): `ChipGroup`, `FieldSelect`, `LogFilters.fields` (`Record<column, values[]>`, applied in `LogViewerPage`, cleared on file change); its unused search box, mobile modal and expanded block are gone.
+- i18n: `logViewer.table.*` in en/fr; every `_plural` key renamed `_one` / `_other` (i18next v21+ format; `_plural` was ignored, so the singular showed for any count).
+- Tests: `src/components/log-viewer/__tests__/logColumns.test.ts`, now run by `npm test` and the CI with the server tests.
+
 ## [0.18.4] - 2026-12-15
 
 ### For users

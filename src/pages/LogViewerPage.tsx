@@ -566,8 +566,13 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
         }, 100);
     };
 
-    // Stable references so children (LogFilters' debounced-search effect in particular)
-    // don't see a new prop identity on every unrelated re-render (e.g. page change).
+    // Column value filters (module, action) belong to one file's columns: drop them on file change
+    useEffect(() => {
+        if (useLogViewerStore.getState().filters.fields) setFilters({ fields: undefined });
+    }, [selectedFilePath, setFilters]);
+
+    // Stable reference so children don't see a new prop identity on every
+    // unrelated re-render (e.g. page change).
     const handleLogTableFiltersChange = useCallback((next: Partial<LogFiltersType>) => {
         setPage(1);
         setFilters(next);
@@ -801,6 +806,15 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                 const logMethod = String(log.method || log.httpMethod || '').toUpperCase();
                 if (!filters.httpMethod.some(m => logMethod === m.toUpperCase())) {
                     return false;
+                }
+            }
+
+            // Per-column value filters (module, action...)
+            if (filters.fields) {
+                for (const [col, values] of Object.entries(filters.fields)) {
+                    if (values && values.length > 0 && !values.includes(String(log[col] ?? '').trim())) {
+                        return false;
+                    }
                 }
             }
 
@@ -1041,6 +1055,8 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                                                     excludedIpsSet={excludedIpsSet}
                                                     onIpDetails={(ip: string) => setDetailIp(ip)}
                                                     bannedIpsMap={bannedIpsMap}
+                                                    osType={selectedPluginId === 'host-system' ? osType : undefined}
+                                                    allLogs={logs as LogEntry[]}
                                                 />
                                             </div>
                                         ) : (
