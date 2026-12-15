@@ -48,6 +48,9 @@
 - 🚀 **Temps réel** via WebSocket
 - 🔍 **Filtres** : niveau, date, IP, méthode HTTP…
 - 📊 **Statistiques** et tableaux de bord par plugin
+- 📈 **Log Analytics** : trafic des logs web (codes HTTP par domaine, URL les plus demandées avec le domaine et le fichier de log qui les ont servies, 404, sites référents, hôtes virtuels), avec le nom de la machine d'où viennent les logs
+- 🌐 **Domaines et favicons** partout où un domaine apparaît (tableau de bord, analytics, listes de fichiers), icônes récupérées par le serveur LogviewR sur chaque site, sites du réseau local compris
+- 🗂️ Cadre **Plus gros fichiers de logs** : domaine ou machine de chaque fichier, type de log lisible, copies compressées ou tournées signalées
 - ⭐ **Favoris** : une étoile sur un fichier de log, ouverture en un clic depuis le tableau de bord
 - 🔐 **Auth JWT**, gestion des rôles
 - 🐳 **Docker-ready**
@@ -60,6 +63,7 @@
 <summary><strong>🖥️ Host System</strong> — logs système Linux/Unix</summary>
 
 - Syslog, auth, kernel, daemon, mail, logs personnalisés
+- Fichiers par défaut selon la famille de système (Debian/Ubuntu/Mint, RHEL/Fedora, Arch, openSUSE), dont les logs de paquets, de pare-feu et de fail2ban ; les fichiers absents de la machine sont grisés (par exemple `syslog` sur une Debian avec journald seul)
 - Nextcloud : `nextcloud.log` (JSON : niveau, app, utilisateur, IP, URL, exception) et scripts de maintenance occ (`date [NIVEAU] message`), dossier `/var/log/nextcloud/` scanné
 - Journaux de paquets (dpkg, alternatives, apt, unattended-upgrades), php-fpm, Lynis, Redis, MariaDB/MySQL et ClamAV, avec leurs propres colonnes
 - Détection automatique de l'environnement Docker
@@ -72,6 +76,7 @@
 <summary><strong>🌐 Apache</strong> — logs Apache HTTP Server</summary>
 
 - Access logs (Combined, Common, VHost) + Error logs
+- Domaine de chaque fichier de log lu dans la config Apache (`ServerName`, `ServerAlias` et `CustomLog`/`ErrorLog` de chaque vhost de `/etc/apache2/sites-enabled` ou `/etc/httpd/conf.d`, en lecture seule par le montage `/host`), sinon dans le nom du fichier (`exemple.fr-access.log`, `access.exemple.fr.log`)
 - Extraction IP, timestamp, méthode HTTP, code statut, referer, user-agent
 - Regex par défaut modifiables, support `.gz`
 
@@ -81,6 +86,7 @@
 <summary><strong>🚀 Nginx</strong> — logs Nginx</summary>
 
 - Access logs (Combined, Common, Main, Extended) + Error logs
+- Domaine de chaque fichier de log tiré de son nom (`exemple.fr.access.log`) ou de ses lignes
 - Parsing timestamps avec gestion timezones
 - Regex compatibles fail2ban et ELK, support `.gz`
 
@@ -92,7 +98,7 @@
 - 5 formats supportés avec détection automatique
 - Champs : cache, upstream status, gzip ratio, sous-domaines
 - Support `.gz`
-- Domaine de chaque proxy host lu dans la `database.sqlite` de NPM, ou dans ses `nginx/proxy_host/*.conf` générés quand NPM tourne sur MySQL/MariaDB (rien à changer dans le compose)
+- Domaine de chaque proxy host lu dans la `database.sqlite` de NPM, ou dans ses `nginx/proxy_host/*.conf` générés quand NPM tourne sur MySQL/MariaDB (rien à changer dans le compose), sinon dans les lignes de log elles-mêmes (logs montés sans le dossier de données de NPM)
 
 </details>
 
@@ -291,7 +297,7 @@ http:
 LogviewR n'a jamais besoin d'être root sur la machine pour lire les logs. Trois choses décident de ce qu'il peut ouvrir :
 
 1. **Montage en lecture seule.** `docker-compose.yml` monte toute la machine sous `/host` avec `- /:/host:ro` : le `/var/log` de la machine devient `/host/var/log` dans le conteneur (`/host/logs` en est un raccourci). LogviewR ne peut rien écrire ni effacer sur la machine.
-2. **Utilisateur sans privilège.** L'entrypoint démarre en root uniquement pour préparer les groupes, puis lance l'application en `node` (uid 1000) avec `su-exec`. LogviewR lit exactement ce qu'un utilisateur normal, membre des mêmes groupes, pourrait lire sur la machine.
+2. **Utilisateur sans privilège.** L'entrypoint démarre en root uniquement pour préparer les groupes, puis lance l'application en `node` (uid 65532 depuis la v0.18.3, voir [Utilisateur du conteneur](#utilisateur-du-conteneur-logviewr_uid)) avec `su-exec`. LogviewR lit exactement ce qu'un utilisateur normal, membre des mêmes groupes, pourrait lire sur la machine.
 3. **Groupes.** `node` rejoint le groupe `adm` (`group_add: "${ADM_GID:-4}"`). Sur Debian et Ubuntu, la plupart des logs sont en `root:adm 640` (syslog, auth.log, kern.log, fail2ban.log...), donc lisibles. Au démarrage, l'entrypoint rejoint aussi le groupe propriétaire de `apache2/`, `httpd/`, `nginx/` et de la socket fail2ban. Tout autre fichier (`mysql:mysql 660`, `clamav:clamav 640`, `root 600`) reste fermé.
 
 En plus, l'application n'ouvre que les fichiers sous `/var/log`, sous le chemin de base du plugin, ou sous un chemin ajouté dans les réglages du plugin (`server/services/logPathGuard.ts`). Un lien symbolique qui sort de ces dossiers est refusé.
