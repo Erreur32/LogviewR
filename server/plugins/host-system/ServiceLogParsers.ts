@@ -37,13 +37,14 @@ function monthNameLocal(day: string, month: string, year: string, time: string, 
     return Number.isNaN(d.getTime()) ? null : d;
 }
 
-function levelFromWord(word: string): string {
+/** Level word written by a service (WARNING, err, FATAL, trace...) → LogviewR level */
+export function levelFromWord(word: string): string {
     const w = word.toLowerCase();
     if (w.startsWith('warn')) return 'warn';
     if (w === 'error' || w === 'err') return 'error';
     if (w === 'critical' || w === 'crit' || w === 'fatal' || w === 'alert' || w === 'emergency') return 'crit';
     if (w === 'notice') return 'notice';
-    if (w === 'debug') return 'debug';
+    if (w === 'debug' || w === 'trace') return 'debug';
     return 'info';
 }
 

@@ -15,6 +15,7 @@
  */
 
 import type { ParsedLogEntry } from '../base/LogSourcePluginInterface.js';
+import { levelFromWord } from './ServiceLogParsers.js';
 
 /** Nextcloud numeric level → LogviewR level, using the names the level filter knows (fatal → crit) */
 const NEXTCLOUD_LEVELS = ['debug', 'info', 'warn', 'error', 'crit'] as const;
@@ -102,16 +103,6 @@ export function parseNextcloudJsonLine(line: string): ParsedLogEntry | null {
     };
 }
 
-function scriptLevel(raw: string): string {
-    const level = raw.toLowerCase();
-    if (level === 'warn' || level === 'warning') return 'warn';
-    if (level === 'err' || level === 'error') return 'error';
-    if (level === 'fatal' || level === 'crit' || level === 'critical') return 'crit';
-    if (level === 'debug' || level === 'trace') return 'debug';
-    if (level === 'notice') return 'notice';
-    return 'info';
-}
-
 /**
  * Parse a "YYYY-MM-DD HH:MM:SS [LEVEL] message" line, the format of most home-made shell scripts.
  * The timestamp has no zone: it is read as server local time, like syslog dates.
@@ -124,7 +115,7 @@ export function parseScriptLogLine(line: string): ParsedLogEntry | null {
     if (Number.isNaN(date.getTime())) return null;
     return {
         timestamp: date,
-        level: scriptLevel(match[2]),
+        level: levelFromWord(match[2]),
         message: match[3].trim(),
     };
 }
