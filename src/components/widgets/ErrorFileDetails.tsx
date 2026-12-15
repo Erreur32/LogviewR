@@ -44,15 +44,18 @@ const Badge: React.FC<{ className: string; label: string; value: number | undefi
     (value ?? 0) > 0 ? <span className={`text-xs px-1.5 py-0.5 rounded ${className}`}>{label}: {value}</span> : null;
 
 /**
- * One log line on a single row. Count and tag sit in fixed-width columns (the tag column is
- * kept even when empty) so every message of every list starts at the same x.
+ * One log line on a single row. Count and level sit in narrow fixed-width columns shared by
+ * every list, so messages start at the same x. Suspicious entries have no level: their
+ * category goes in `prefix`, at the start of the message column, so its long names
+ * ("path traversal"...) no longer widen the level column for every list.
  * The message is cut with … only past the modal width; full text in its title.
  */
-const SampleLine: React.FC<{ count: number; tag?: React.ReactNode; message: string; border: string; extra?: React.ReactNode }> = ({ count, tag, message, border, extra }) => (
+const SampleLine: React.FC<{ count: number; tag?: React.ReactNode; prefix?: React.ReactNode; message: string; border: string; extra?: React.ReactNode }> = ({ count, tag, prefix, message, border, extra }) => (
     <li className={`text-xs text-gray-300 font-mono pl-2 border-l-2 ${border}`}>
-        <span className="flex items-center gap-3">
-            <span className="w-14 shrink-0 text-right text-gray-500 tabular-nums">×{count}</span>
-            <span className="w-36 shrink-0 truncate">{tag}</span>
+        <span className="flex items-center gap-2">
+            <span className="w-12 shrink-0 text-right text-gray-500 tabular-nums">×{count}</span>
+            <span className="w-12 shrink-0">{tag}</span>
+            {prefix}
             <span className="flex-1 min-w-0 truncate" title={message}>{message}</span>
             {extra}
         </span>
@@ -182,7 +185,7 @@ export const ErrorFileDetailsModal: React.FC<ErrorFileDetailsModalProps> = ({ fi
                                 key={`suspicious-${i}-${finding.category}`}
                                 count={finding.count}
                                 border="border-red-500/60"
-                                tag={<span className="uppercase text-[10px] font-semibold text-red-400" title={t(suspiciousCategoryKey(finding.category))}>{t(suspiciousCategoryKey(finding.category))}</span>}
+                                prefix={<span className="shrink-0 px-1.5 rounded bg-red-500/15 uppercase text-[10px] font-semibold text-red-400">{t(suspiciousCategoryKey(finding.category))}</span>}
                                 message={finding.sample}
                             />
                         ))}
