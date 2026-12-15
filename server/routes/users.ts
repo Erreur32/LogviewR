@@ -266,7 +266,7 @@ router.post('/logout', requireAuth, asyncHandler(async (req: AuthenticatedReques
 }));
 
 // GET /api/users/me - Get current user info
-router.get('/me', requireAuth, rateLimit('me', 30, 60_000), asyncHandler(async (req: AuthenticatedRequest, res) => {
+router.get('/me', rateLimit('me', 30, 60_000), requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = UserRepository.findById(req.user!.userId);
     
     if (!user) {
@@ -360,7 +360,7 @@ router.post('/', requireAuth, requireAdmin, asyncHandler(async (req: Authenticat
 }), autoLog('user.create', 'user'));
 
 // PUT /api/users/:id - Update user (admin only, or self for non-sensitive fields)
-router.put('/:id', requireAuth, rateLimit('update', 10, 60_000), asyncHandler(async (req: AuthenticatedRequest, res) => {
+router.put('/:id', rateLimit('update', 10, 60_000), requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
     const userId = Number.parseInt(req.params.id, 10);
     
     if (Number.isNaN(userId)) {
