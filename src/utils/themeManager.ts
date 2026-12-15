@@ -92,6 +92,8 @@ export const getCurrentTheme = (): Theme => {
  * Initialise le thème au chargement de la page
  * Charge également les couleurs personnalisées depuis le serveur
  */
+let colorsLoadedForToken: string | null = null;
+
 export const initTheme = async (): Promise<void> => {
   const theme = getCurrentTheme();
   applyTheme(theme);
@@ -114,7 +116,10 @@ export const initTheme = async (): Promise<void> => {
   if (!token) {
     return;
   }
-  
+  // main.tsx and App (after login) both call initTheme: one server read per session token
+  if (token === colorsLoadedForToken) return;
+  colorsLoadedForToken = token;
+
   // Try to load custom colors from server
   try {
     const response = await fetch('/api/settings/theme', {
@@ -124,6 +129,7 @@ export const initTheme = async (): Promise<void> => {
       }
     });
     
+    if (!response.ok) colorsLoadedForToken = null; // retry on the next call
     if (response.ok) {
       const data = await response.json();
       if (data.success && data.result) {
@@ -143,6 +149,7 @@ export const initTheme = async (): Promise<void> => {
     // Silently ignore 401/403 errors - user might have logged out or token expired
     // The theme will still work with default colors
   } catch (error) {
+    colorsLoadedForToken = null; // server not ready: retry on the next call
     // Silently fail - use default theme colors
     // Network errors are expected if server is not ready yet
   }

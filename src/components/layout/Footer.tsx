@@ -32,6 +32,13 @@ function formatBytes(bytes: number): string {
   return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
 }
 
+interface FooterLogStats { readableFiles: number; totalSize: number; totalSizeGz: number }
+
+// The footer remounts on every page change: keep its totals for as long as the
+// server caches plugin stats (60 s) instead of re-sending 2 requests per plugin.
+const FOOTER_STATS_TTL_MS = 60_000;
+let footerStatsCache: { key: string; stats: FooterLogStats; at: number } | null = null;
+
 interface FooterProps {
   currentPage?: PageType;
   onPageChange?: (page: PageType) => void;
@@ -70,7 +77,7 @@ export const Footer: React.FC<FooterProps> = ({
   const fetchAnalysisEnabled = useAnalysisStore((s) => s.fetchEnabled);
   useEffect(() => { fetchAnalysisEnabled(); }, [fetchAnalysisEnabled]);
   const [osType, setOsType] = useState<string | undefined>(undefined);
-  const [logStats, setLogStats] = useState<{ readableFiles: number; totalSize: number; totalSizeGz: number } | null>(null);
+  const [logStats, setLogStats] = useState<FooterLogStats | null>(null);
   const [loadTimeMs, setLoadTimeMs] = useState<number | null>(null);
 
   // Listen for tab-loaded events from pages/tabs to show load time
@@ -129,6 +136,11 @@ export const Footer: React.FC<FooterProps> = ({
       setLogStats(null);
       return;
     }
+    const cacheKey = enabledLogPlugins.map(p => p.id).join(',');
+    if (footerStatsCache?.key === cacheKey && Date.now() - footerStatsCache.at < FOOTER_STATS_TTL_MS) {
+      setLogStats(footerStatsCache.stats);
+      return;
+    }
     let cancelled = false;
     const fetchAll = async () => {
       let totalReadable = 0;
@@ -159,13 +171,9 @@ export const Footer: React.FC<FooterProps> = ({
           }
         });
         const totalSizeGz = Math.max(0, totalSizeWithGz - totalSizeNoGz);
-        if (!cancelled) {
-          setLogStats({
-            readableFiles: totalReadable,
-            totalSize: totalSizeNoGz,
-            totalSizeGz
-          });
-        }
+        const stats = { readableFiles: totalReadable, totalSize: totalSizeNoGz, totalSizeGz };
+        footerStatsCache = { key: cacheKey, stats, at: Date.now() };
+        if (!cancelled) setLogStats(stats);
       } catch (err) {
         console.warn('[Footer] Failed to fetch log stats:', err);
         if (!cancelled) setLogStats(null);

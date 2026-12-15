@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import { responseCompression } from './middleware/responseCompression.js';
 import { compileSafeRegex } from './utils/safeRegex.js';
 import { requireHttps } from './middleware/requireHttps.js';
 import path from 'node:path';
@@ -171,6 +172,8 @@ app.use((_req, res, next) => {
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://services.arcgisonline.com https://*.tile.openstreetmap.org; connect-src 'self' ws: wss: https://api.github.com; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
     next();
 });
+
+app.use(responseCompression);
 
 app.use(express.json({ limit: '10mb' }));
 
@@ -618,7 +621,7 @@ server.listen(port, host, () => {
   };
 
   // Read app version from package.json
-  let appVersion = '0.18.12'; // Default fallback
+  let appVersion = '0.18.13'; // Default fallback
   try {
     const packageJsonPath = path.join(__dirname, '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));
