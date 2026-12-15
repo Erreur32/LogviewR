@@ -120,7 +120,8 @@ function messageText(raw: unknown): string {
     if (Array.isArray(raw) && raw.every(b => Number.isInteger(b) && b >= 0 && b <= 255)) {
         return Buffer.from(raw as number[]).toString('utf8');
     }
-    return typeof raw === 'object' ? JSON.stringify(raw) : String(raw);
+    if (typeof raw === 'number' || typeof raw === 'boolean' || typeof raw === 'bigint') return String(raw);
+    return JSON.stringify(raw) ?? '';
 }
 
 function extractIpAddress(message: string): string | undefined {

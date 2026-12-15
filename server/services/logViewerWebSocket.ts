@@ -10,7 +10,6 @@ import type { WebSocket as WsType } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { handleUpgradeWith } from '../utils/wsUpgrade.js';
-import { URL } from 'node:url';
 import { logger } from '../utils/logger.js';
 import { logParserService } from './logParserService.js';
 import { logReaderService } from './logReaderService.js';
