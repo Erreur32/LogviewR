@@ -303,7 +303,7 @@ const OverviewTab: React.FC = () => {
             <MasterBar
                 title={t('mcp.overview.enabledLabel')}
                 help={t('mcp.overview.enabledDesc')}
-                switchProps={{ enabled, onChange: () => { toggleEnabled(); }, disabled: saving }}
+                switchProps={{ enabled, onChange: () => { void toggleEnabled(); }, disabled: saving }}
                 right={saving
                     ? <Loader2 size={14} className="animate-spin text-cyan-400" />
                     : <StatePill on={enabled} onLabel={t('mcp.overview.statusEnabled')} offLabel={t('mcp.overview.statusDisabled')} />}
@@ -348,7 +348,7 @@ const OverviewTab: React.FC = () => {
                     <SettingRow label={t('mcp.overview.httpEnabledLabel')} help={t('mcp.overview.httpEnabledDesc')}>
                         <StateSwitch
                             on={httpOn}
-                            onChange={() => { toggleHttpEnabled(); }}
+                            onChange={() => { void toggleHttpEnabled(); }}
                             disabled={httpSaving || !httpConfig}
                             busy={httpSaving}
                             label={t('mcp.overview.httpEnabledLabel')}

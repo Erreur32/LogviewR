@@ -274,7 +274,7 @@ const DefaultPageCard: React.FC = () => {
         setIsLoading(false);
       }
     };
-    fetchSettings();
+    void fetchSettings();
   }, []);
 
   // Load available log files when plugin changes
@@ -301,7 +301,7 @@ const DefaultPageCard: React.FC = () => {
         setIsLoadingFiles(false);
       }
     };
-    loadLogFiles();
+    void loadLogFiles();
   }, [defaultPluginId]);
 
   // Auto-save with a 500 ms debounce
@@ -482,7 +482,7 @@ const NetworkCard: React.FC = () => {
         setIsLoading(false);
       }
     };
-    fetchSettings();
+    void fetchSettings();
   }, []);
 
   const hasUnsavedChanges = publicUrl !== initialPublicUrl;
@@ -530,7 +530,7 @@ const NetworkCard: React.FC = () => {
               value={publicUrl}
               aria-label={t('admin.general.network.publicUrlLabel')}
               onChange={(e) => setPublicUrl(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') handleSave(); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') void handleSave(); }}
               placeholder={t('admin.general.network.publicUrlPlaceholder')}
               className={`flex-1 min-w-0 placeholder-gray-600 ${FIELD_CLASS}`}
             />

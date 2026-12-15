@@ -97,7 +97,7 @@ export const InfoSection: React.FC = () => {
                 if (!cancelled) setRepoStatsLoading(false);
             }
         };
-        fetchRepoStats();
+        void fetchRepoStats();
         return () => { cancelled = true; };
     }, []);
 
@@ -241,7 +241,7 @@ export const AppLogsSection: React.FC = () => {
 
     // Load logs when the component mounts or the filter changes
     useEffect(() => {
-        loadLogs();
+        void loadLogs();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [filter, showAllLogs]);
 
@@ -409,7 +409,7 @@ export const DebugLogSection: React.FC = () => {
     const [isSaving, setIsSaving] = useState(false);
 
     useEffect(() => {
-        loadConfig();
+        void loadConfig();
     }, []);
 
     const loadConfig = async () => {

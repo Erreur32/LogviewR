@@ -1294,7 +1294,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
             )}
 
             {/* Form: Enter in a field runs the connection test */}
-            <form onSubmit={(e) => { e.preventDefault(); handleTest(); }} className="space-y-5">
+            <form onSubmit={(e) => { e.preventDefault(); void handleTest(); }} className="space-y-5">
                 {pluginId === 'fail2ban' && (
                     <Fail2banConfigPanel
                         sqliteDbPath={String(formData.sqliteDbPath ?? '')}
