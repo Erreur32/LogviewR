@@ -13,6 +13,8 @@ import { MailLogParser } from './MailLogParser.js';
 import { Fail2banHostLogParser } from './Fail2banHostLogParser.js';
 import { CustomLogParser, type CustomParserConfig } from './CustomLogParser.js';
 import { parseJournaldJson, isJournaldJson } from './JournaldJsonParser.js';
+import { parseNextcloudLine, parseScriptLogLine } from './NextcloudLogParser.js';
+import { parsePackageLine, parsePhpFpmLine, parseLynisLine, parseRedisLine, parseMariadbLine, parseClamavLine } from './ServiceLogParsers.js';
 import { detectOS, getDefaultLogFiles, getDefaultFilePatterns } from './OSDetector.js';
 import { detectLogFormatFromLines, validateDetectedFormat } from './LogFormatDetector.js';
 import { logReaderService } from '../../services/logReaderService.js';
@@ -28,8 +30,17 @@ import { globToLogRegex } from '../../utils/globToRegex.js';
 const SYSTEM_BASE_FILE_TYPES = ['syslog', 'journald', 'auth', 'kern', 'daemon', 'mail', 'fail2ban'] as const;
 export type SystemBaseFileType = typeof SYSTEM_BASE_FILE_TYPES[number];
 
-const AUTO_DETECTED_FILE_TYPES = ['syslog', 'auth', 'kern', 'daemon', 'mail', 'fail2ban', 'custom'] as const;
+const AUTO_DETECTED_FILE_TYPES = ['syslog', 'auth', 'kern', 'daemon', 'mail', 'fail2ban', 'nextcloud', 'packages', 'php-fpm', 'lynis', 'redis', 'mariadb', 'clamav', 'custom'] as const;
 export type AutoDetectedFileType = typeof AUTO_DETECTED_FILE_TYPES[number];
+
+/**
+ * Application folders of /var/log scanned one level deep even though host-system skips
+ * subdirectories: their files have a dedicated parser.
+ */
+/** Types with a dedicated parser: chosen from the file name even when the file was added by hand */
+const NAME_DETECTED_TYPES = new Set(['nextcloud', 'packages', 'php-fpm', 'lynis', 'redis', 'mariadb', 'clamav']);
+
+const KNOWN_APP_LOG_DIRS = new Set(['nextcloud', 'apt', 'unattended-upgrades', 'redis', 'mysql', 'mariadb', 'clamav']);
 
 export interface HostSystemPluginConfig {
     // Catégorie 1 : Fichiers Système de Base
@@ -216,13 +227,14 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
             const actualPatterns = patterns.length > 0 ? patterns : this.getDefaultFilePatterns();
 
             const regexPatterns = actualPatterns.map(p => globToLogRegex(p));
+            const excludeFilters = (this.config?.settings as unknown as HostSystemPluginConfig | undefined)?.excludeFilters;
 
             // For host-system: only scan the base directory, not subdirectories
             // System log files are already detected via logging service detection
             // User can manually add files/directories if needed
             const scanDirectory = async (dir: string, depth: number = 0): Promise<void> => {
-                // Only scan base directory (depth 0), skip all subdirectories by default
-                if (depth > 0) {
+                // Only scan base directory (depth 0) and the known application folders (depth 1)
+                if (depth > 1) {
                     return;
                 }
 
@@ -231,7 +243,14 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                     
                     for (const entry of entries) {
                         const fullPath = path.join(dir, entry.name);
-                        
+
+                        if (depth === 0 && entry.isDirectory() && KNOWN_APP_LOG_DIRS.has(entry.name.toLowerCase())) {
+                            if (!this.shouldExcludeByFilters(fullPath, entry.name, true, excludeFilters)) {
+                                await scanDirectory(fullPath, depth + 1);
+                            }
+                            continue;
+                        }
+
                         // Check exclusion filters first (includes default directory exclusion for host-system)
                         if (this.shouldExclude(fullPath, entry.name, entry.isDirectory(), actualBasePath)) {
                             continue;
@@ -294,6 +313,7 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
             };
 
             await scanDirectory(actualBasePath);
+            results.push(...await this.listConfiguredFilesOutside(actualBasePath, results));
         } catch (error) {
             logger.error('HostSystem', `Error scanning files: ${error instanceof Error ? error.message : String(error)}`);
         }
@@ -301,13 +321,50 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
         return results;
     }
 
+    /**
+     * Files added by hand in the plugin settings that sit outside the scanned folder
+     * (e.g. Nextcloud's data/nextcloud.log). Without this they could be saved but never opened.
+     * A file with a dedicated parser gets its type from its name, unless a custom regex is set.
+     */
+    private async listConfiguredFilesOutside(scannedBase: string, already: LogFileInfo[]): Promise<LogFileInfo[]> {
+        const config = this.config?.settings as unknown as HostSystemPluginConfig | undefined;
+        const entries: Array<{ path?: string; type?: string; enabled?: boolean; customParserConfig?: CustomParserConfig }> = [
+            ...(config?.logFiles ?? []),
+            ...(config?.customFiles ?? []),
+            ...(config?.autoDetectedFiles ?? []),
+            ...(config?.systemBaseFiles ?? []),
+        ];
+        const base = path.resolve(scannedBase);
+        const seen = new Set(already.map(f => path.resolve(f.path)));
+        const found: LogFileInfo[] = [];
+
+        for (const entry of entries) {
+            if (typeof entry?.path !== 'string' || !path.isAbsolute(entry.path) || entry.enabled === false) continue;
+            const filePath = path.resolve(this.resolveDockerPathSync(entry.path));
+            if (filePath === base || filePath.startsWith(base + path.sep) || seen.has(filePath)) continue;
+            try {
+                const stats = await fs.stat(filePath);
+                if (!stats.isFile()) continue;
+                const detected = this.determineLogType(entry.path);
+                let type = entry.type || detected;
+                if (entry.customParserConfig?.regex) type = 'custom';
+                else if (NAME_DETECTED_TYPES.has(detected)) type = detected;
+                found.push({ path: filePath, type, size: stats.size, modified: stats.mtime });
+                seen.add(filePath);
+            } catch {
+                // Missing or unreadable: not listed, like the scanned files
+            }
+        }
+        return found;
+    }
+
     parseLogLine(line: string, logType: string): ParsedLogEntry | null {
         if (!line || line.trim().length === 0) {
             return null;
         }
 
-        // Check if line is JSON format (journald JSON) - auto-detect
-        if (isJournaldJson(line)) {
+        // Check if line is JSON format (journald JSON) - auto-detect (nextcloud.log is JSON too)
+        if (logType !== 'nextcloud' && isJournaldJson(line)) {
             const jsonResult = parseJournaldJson(line);
             if (jsonResult) {
                 return jsonResult;
@@ -342,18 +399,32 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                 return MailLogParser.parseMailLine(line);
             case 'fail2ban':
                 return Fail2banHostLogParser.parseFail2banLine(line);
+            case 'nextcloud':
+                return parseNextcloudLine(line);
+            case 'packages':
+                return parsePackageLine(line);
+            case 'php-fpm':
+                return parsePhpFpmLine(line);
+            case 'lynis':
+                return parseLynisLine(line);
+            case 'redis':
+                return parseRedisLine(line);
+            case 'mariadb':
+                return parseMariadbLine(line);
+            case 'clamav':
+                return parseClamavLine(line);
             case 'custom':
                 if (customParserConfig) {
                     return CustomLogParser.parseCustomLine(line, customParserConfig);
                 }
-                // Fallback: try syslog format first, then raw message
-                return SyslogParser.parseSyslogLine(line) || {
+                // Fallback: "date [LEVEL] message" (shell scripts, strict), then syslog, then raw message
+                return parseScriptLogLine(line) || SyslogParser.parseSyslogLine(line) || {
                     message: line.trim(),
                     level: 'info'
                 };
             default:
-                // Try syslog format first, fallback to raw message
-                return SyslogParser.parseSyslogLine(line) || {
+                // "date [LEVEL] message" (shell scripts, strict), then syslog, then raw message
+                return parseScriptLogLine(line) || SyslogParser.parseSyslogLine(line) || {
                     message: line.trim(),
                     level: 'info'
                 };
@@ -375,6 +446,20 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                 return ['timestamp', 'hostname', 'service', 'level', 'action', 'ipAddress', 'queueId', 'message'];
             case 'fail2ban':
                 return ['timestamp', 'level', 'jail', 'action', 'ipAddress', 'message'];
+            case 'nextcloud':
+                return ['timestamp', 'level', 'app', 'user', 'ipAddress', 'method', 'url', 'message'];
+            case 'packages':
+                return ['timestamp', 'level', 'action', 'package', 'version', 'message'];
+            case 'php-fpm':
+                return ['timestamp', 'level', 'pool', 'message'];
+            case 'lynis':
+                return ['timestamp', 'level', 'test', 'message'];
+            case 'redis':
+                return ['timestamp', 'level', 'pid', 'role', 'message'];
+            case 'mariadb':
+                return ['timestamp', 'level', 'component', 'thread', 'message'];
+            case 'clamav':
+                return ['timestamp', 'level', 'message'];
             case 'custom':
             default:
                 return ['timestamp', 'level', 'message'];
@@ -783,6 +868,36 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
         // fail2ban patterns (check first, before generic auth/syslog fallbacks)
         if (baseFilename.startsWith('fail2ban')) {
             return 'fail2ban';
+        }
+
+        // Nextcloud: nextcloud.log (JSON), its archives and the occ maintenance script logs
+        if (baseFilename.startsWith('nextcloud')) {
+            return 'nextcloud';
+        }
+
+        // Debian service logs with a dedicated parser (checked before the generic syslog-like names)
+        const parentDir = path.basename(path.dirname(filePath)).toLowerCase();
+        if (parentDir === 'apt' || parentDir === 'unattended-upgrades' ||
+            baseFilename.startsWith('dpkg') || baseFilename.startsWith('alternatives') ||
+            baseFilename.startsWith('unattended-upgrades')) {
+            return 'packages';
+        }
+        if (/^php[\d.]*-fpm/.test(baseFilename)) {
+            return 'php-fpm';
+        }
+        if (baseFilename.startsWith('lynis') && baseFilename.endsWith('.log')) {
+            return 'lynis';
+        }
+        if (parentDir === 'redis' || baseFilename.startsWith('redis')) {
+            return 'redis';
+        }
+        if (parentDir === 'mysql' || parentDir === 'mariadb' ||
+            baseFilename.startsWith('mysql') || baseFilename.startsWith('mariadb')) {
+            return 'mariadb';
+        }
+        if (parentDir === 'clamav' || baseFilename.startsWith('freshclam') ||
+            baseFilename.startsWith('clamav') || baseFilename.startsWith('clamd')) {
+            return 'clamav';
         }
 
         // auth patterns (check first to avoid false matches)

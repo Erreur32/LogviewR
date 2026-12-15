@@ -5,6 +5,27 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.2] - 2026-12-15
+
+### For users
+
+- **More system logs read field by field:** packages (`dpkg.log`, `alternatives.log`, `apt/history.log`, `apt/term.log`, `unattended-upgrades/`), php-fpm (`php*-fpm.log`), Lynis (`lynis.log`) and Redis (`redis/redis-server.log`). Each gets its date and level, plus its own columns: action, package and version for packages, pool for php-fpm, test id for Lynis (suggestions shown as notice, warnings as warn), pid and role for Redis. Also MariaDB/MySQL (`mysql/error.log`: level, component such as InnoDB, thread) and ClamAV (`freshclam.log`, `clamav.log`: WARNING/ERROR and FOUND set the level). Lines that are free command output (dpkg messages inside `apt/term.log`) stay raw.
+- **`messages` is listed** on Debian, Ubuntu and Mint: it was readable but missing from the file list.
+- **README, "System Log Access" rewritten:** how the container reads the host logs (read-only mount, `node` user, `adm` group, path guard), how to give access to a log that stays closed (recommended: `adm` group plus the logrotate rule, or an ACL for freshclam, which resets its log group at every start; MariaDB, freshclam, php-fpm, rkhunter and letsencrypt cases), how to check it from the container, and the other ways with their drawbacks. Same in French.
+- **Nextcloud logs in System logs:** `nextcloud.log` is now read field by field: level (debug, info, warn, error, crit), app, user, IP, method, URL and message, with the exception class and message added when Nextcloud logged one. Before, these JSON lines were shown raw or read as journald entries.
+- **Nextcloud maintenance scripts:** lines such as `2026-07-09 13:30:47 [INFO] message`, written by scripts around `occ`, get their date and level. Indented lines (the state block printed by `occ status`) stay as they are.
+- **`/var/log/nextcloud/`, `apt/`, `unattended-upgrades/`, `redis/`, `mysql/`, `mariadb/` and `clamav/` are listed:** the System plugin still skips the other subfolders of `/var/log`.
+- **Files added in the System plugin settings are listed:** a log added by hand outside `/var/log` (for example Nextcloud's `data/nextcloud.log`) was saved but never shown in the "Log files" menu, so it could not be opened. It is now listed, and a file with a dedicated parser gets its type from its name (`nextcloud.log` is read as Nextcloud), unless you set your own regex. `nextcloud.log` placed directly in `/var/log` is read as Nextcloud too.
+- **Other script logs:** any file of an unknown type that uses the same `date [LEVEL] message` format now shows its date and level too.
+
+### Technical
+
+- New `server/plugins/host-system/NextcloudLogParser.ts` (`parseNextcloudJsonLine`, `parseScriptLogLine`, `parseNextcloudLine`), log type `nextcloud` (files named `nextcloud*`), columns `timestamp, level, app, user, ipAddress, method, url, message`.
+- `HostSystemLogPlugin`: journald JSON auto-detection skipped for `nextcloud`; `custom` and unknown types try the script format before syslog; `KNOWN_APP_LOG_DIRS` (`nextcloud`) scanned one level deep, exclude filters still applied. Symbolic links are still not listed and the log path guard is unchanged: a `nextcloud.log` linked outside `/var/log` must be added to the plugin settings. `listConfiguredFilesOutside()`: enabled files of `logFiles`, `customFiles`, `autoDetectedFiles`, `systemBaseFiles` outside the scanned folder are appended to the scan (regular files only, no duplicates); `NAME_DETECTED_TYPES` sets their type from the name unless a custom regex is set.
+- New `server/plugins/host-system/ServiceLogParsers.ts` (`parsePackageLine`, `parsePhpFpmLine`, `parseLynisLine`, `parseRedisLine`, `parseMariadbLine`, `parseClamavLine`), log types `packages`, `php-fpm`, `lynis`, `redis`, `mariadb`, `clamav`, chosen by file name or parent folder before the generic syslog-like names. `KNOWN_APP_LOG_DIRS` also holds `apt`, `unattended-upgrades`, `redis`, `mysql`, `mariadb`, `clamav`. `messages*` added to the Debian/Ubuntu and Mint patterns.
+- `LogTable.tsx`: header labels for the new columns (App, Package, Version, Pool, Test, Role, Thread).
+- Tests: `NextcloudLogParser.test.ts` (15), `ServiceLogParsers.test.ts` (19). Checked on the last 400 lines of each real file: dpkg, alternatives, php-fpm, lynis, unattended-upgrades and redis 100% dated. Checked on a real Nextcloud 35 log: 628 of 628 JSON lines parsed. Docs: README (EN/FR), `PARSERS_HELP` (EN/FR).
+
 ## [0.18.1] - 2026-12-14
 
 ### For users

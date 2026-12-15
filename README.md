@@ -7,7 +7,7 @@
 
 <img src="LogviewR_banner.svg" alt="LogviewR" width="512" height="256" />
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.18.1-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.18.2-111827?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-DEVELOPMENT-374151?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
@@ -60,6 +60,8 @@
 <summary><strong>🖥️ Host System</strong> - Linux/Unix system logs</summary>
 
 - Syslog, auth, kernel, daemon, mail, custom logs
+- Nextcloud: `nextcloud.log` (JSON: level, app, user, IP, URL, exception) and occ maintenance scripts (`date [LEVEL] message`), `/var/log/nextcloud/` scanned
+- Packages (dpkg, alternatives, apt, unattended-upgrades), php-fpm, Lynis, Redis, MariaDB/MySQL and ClamAV logs with their own columns
 - Automatic Docker environment detection
 - RFC 3164 / RFC 5424 support
 - Configurable base path (`/var/log` or `/host/logs` in Docker)
@@ -283,8 +285,54 @@ http:
 
 ## 📂 System Log Access
 
-The **Host System** plugin reads log files owned by `root:adm` (permissions `640`).
-The container automatically joins the `adm` group (GID 4) via `group_add` in docker-compose.
+### How the container reads the host logs
+
+LogviewR never needs root on the host to read logs. Three things decide what it can open:
+
+1. **Read-only mount.** `docker-compose.yml` mounts the whole host as `/host` with `- /:/host:ro`: the host `/var/log` is `/host/var/log` in the container (`/host/logs` is a shortcut to it). LogviewR cannot write or delete anything on the host.
+2. **Unprivileged user.** The entrypoint starts as root only to prepare groups, then runs the app as `node` (uid 1000) with `su-exec`. LogviewR reads exactly what a normal user in the same groups could read on the host.
+3. **Groups.** `node` joins the `adm` group (`group_add: "${ADM_GID:-4}"`). On Debian and Ubuntu most logs are `root:adm 640` (syslog, auth.log, kern.log, fail2ban.log...), so they are readable. At startup the entrypoint also joins the group owning `apache2/`, `httpd/`, `nginx/` and the fail2ban socket. Any other file (`mysql:mysql 660`, `clamav:clamav 640`, `root 600`) stays closed.
+
+On top of that, the app only opens files under `/var/log`, under the plugin base path, or under a path added in the plugin settings (`server/services/logPathGuard.ts`). A symbolic link pointing outside these folders is refused.
+
+### Give access to a log (recommended: the `adm` group)
+
+Put the file in the `adm` group on the host, **and** fix the rule that recreates it at rotation, otherwise access is lost at the next rotation. `node` gets no extra right this way: it is the Debian convention for logs.
+
+```bash
+# 1. Now: group adm, read for the group (no write)
+sudo chgrp adm /var/log/<service>/<file>.log && sudo chmod 640 /var/log/<service>/<file>.log
+# 2. If the file is in a folder the group cannot enter
+sudo chmod o+x /var/log/<service>      # or: sudo chgrp adm /var/log/<service> && sudo chmod g+rx /var/log/<service>
+# 3. Rotation: in /etc/logrotate.d/<service>, the "create" line must give the adm group
+#    create 640 <owner> adm
+sudo logrotate -d /etc/logrotate.d/<service>   # dry run: check the rule is read without error
+```
+
+Common cases:
+
+| Log | Usual owner | Durable fix |
+|---|---|---|
+| `/var/log/mysql/error.log` (MariaDB/MySQL) | `mysql:mysql 660` | `chgrp adm` + `chmod 640`, then `create 640 mysql adm` in `/etc/logrotate.d/mariadb` (or `mysql-server`) |
+| `/var/log/clamav/freshclam.log` | `clamav:clamav 640` | freshclam gives the file back to its own group at every start, so `chgrp` does not hold. Use an ACL: `setfacl -m g:adm:rx /var/log/clamav`, `setfacl -d -m g:adm:r /var/log/clamav` (files created later), `setfacl -m g:adm:r /var/log/clamav/freshclam.log*`. Optional: `LogRotate false` in `/etc/clamav/freshclam.conf` so logrotate (`create 640 clamav adm`) does the rotation |
+| `/var/log/php8.x-fpm.log` | `root:adm 600` or `root:root 600` | `chgrp adm` + `chmod 640` (Debian rotation already uses `create 0640 root adm`) |
+| `/var/log/rkhunter.log` | `root:root 600` | `chgrp adm` + `chmod 640`, `create 640 root adm` in `/etc/logrotate.d/rkhunter` |
+| `/var/log/letsencrypt/` | folder `root 700`, files `600` | certbot recreates them in 600 on every run: no durable fix without working around certbot, and these logs talk about your ACME account. Leave them closed. |
+
+A log stored outside `/var/log` (for example Nextcloud's `data/nextcloud.log`): either make the application write it under `/var/log` (Nextcloud: `'logfile' => '/var/log/nextcloud/nextcloud.log'` in `config.php`), or add its real path in *Settings → Plugins → Host System*: it then shows in the "Log files" menu, and a known log (such as `nextcloud.log`) is read with its own parser. A symbolic link in `/var/log` is not enough, it is refused on purpose.
+
+### Check from the container
+
+```bash
+docker exec -u node logviewr head -n 1 /host/var/log/<service>/<file>.log   # prints a line = readable
+```
+
+The container logs also list, at startup, the log folders it could or could not read (`docker logs logviewr | grep "log dir"`).
+
+### Other ways (not recommended)
+
+- **Add the service group to the container** (`group_add: - "117"` for `mysql`): no change on the host, but `node` gets every right of that group (for example the MariaDB socket; authentication is still required). Only case by case.
+- **Make the entrypoint join every owning group automatically**: same widening of rights, decided for every install without the admin choosing it. Not done on purpose.
 
 ### Custom ADM GID
 
@@ -295,20 +343,7 @@ getent group adm | cut -d: -f3   # check the GID on the host
 echo "ADM_GID=your_gid" >> .env
 ```
 
-### Files with restrictive permissions (600)
-
-Some files (`/var/log/php8.0-fpm.log`, `/var/log/rkhunter.log`) are owned by `root:root 600` and are not readable even with `adm` group membership.
-
-Fix them on the host:
-
-```bash
-sudo chgrp adm /var/log/php8.0-fpm.log* && sudo chmod 640 /var/log/php8.0-fpm.log*
-```
-
-To make this persist across log rotation, add to `/etc/logrotate.d/php8.0-fpm`:
-```
-create 640 root adm
-```
+> **Note:** `node` is uid 1000 inside the container. Files owned by the host user with uid 1000 are readable by LogviewR too (still read-only).
 
 ---
 
