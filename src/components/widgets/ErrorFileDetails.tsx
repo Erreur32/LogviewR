@@ -81,6 +81,8 @@ export const ErrorFileDetailsModal: React.FC<ErrorFileDetailsModalProps> = ({ fi
     const topErrors = file.topErrors ?? [];
     const hasSamples = topErrors.length > 0 || SEVERITY_ORDER.some((sev) => (file.uniqueErrorsBySeverity[sev]?.length ?? 0) > 0);
     const isWeb = WEB_PLUGINS.includes(file.pluginId);
+    // Same width for every suspicious badge of the file (monospace: 1ch per letter, + padding)
+    const suspiciousBadgeWidth = `calc(${Math.max(0, ...suspicious.map((f) => t(suspiciousCategoryKey(f.category)).length))}ch + 0.75rem)`;
 
     const explanationIcon = (sample: UniqueErrorSample) => {
         const explanation = isWeb ? getErrorExplanation(sample.message, sample.level) : null;
@@ -185,7 +187,14 @@ export const ErrorFileDetailsModal: React.FC<ErrorFileDetailsModalProps> = ({ fi
                                 key={`suspicious-${i}-${finding.category}`}
                                 count={finding.count}
                                 border="border-red-500/60"
-                                prefix={<span className="shrink-0 px-1.5 rounded bg-red-500/15 uppercase text-[10px] font-semibold text-red-400">{t(suspiciousCategoryKey(finding.category))}</span>}
+                                prefix={
+                                    <span
+                                        className="shrink-0 px-1.5 rounded bg-red-500/15 uppercase text-[10px] font-semibold text-red-400 text-center"
+                                        style={{ width: suspiciousBadgeWidth }}
+                                    >
+                                        {t(suspiciousCategoryKey(finding.category))}
+                                    </span>
+                                }
                                 message={finding.sample}
                             />
                         ))}
