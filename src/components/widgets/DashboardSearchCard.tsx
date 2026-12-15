@@ -11,6 +11,7 @@ import { Search, Filter, ExternalLink, Loader2, Globe, X } from 'lucide-react';
 import { api } from '../../api/client';
 import { getPluginIcon } from '../../utils/pluginIcons';
 import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
+import { SettingsCard, Switch } from '../settings/SettingsUi';
 
 // KEEP IN SYNC with server/services/logSearchService.ts (LOG_SOURCE_PLUGINS)
 const LOG_SOURCE_PLUGIN_IDS = ['host-system', 'apache', 'npm', 'nginx', 'fail2ban'] as const;
@@ -59,18 +60,16 @@ interface DashboardSearchCardProps {
     enabledPluginIds?: string[];
 }
 
-// Small dark toggle switch (no native checkbox styling)
-const Toggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label: string }> = ({ checked, onChange, label }) => (
-    <label className="flex items-center gap-2 cursor-pointer select-none group">
-        <div
-            role="switch"
-            aria-checked={checked}
-            onClick={() => onChange(!checked)}
-            className={`relative w-8 h-4 rounded-full transition-colors duration-150 shrink-0 ${checked ? 'bg-cyan-500' : 'bg-gray-700 group-hover:bg-gray-600'}`}
-        >
-            <div className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-transform duration-150 ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
-        </div>
-        <span className="text-xs text-gray-400 group-hover:text-gray-300 transition-colors">{label}</span>
+/** Plugin filter pill, same look as the plugin buttons of /settings/analysis. */
+const PILL = (on: boolean) => on
+    ? 'border-cyan-500/50 bg-cyan-500/10 text-white'
+    : 'border-gray-700 bg-transparent text-gray-400 hover:border-gray-600 hover:text-gray-200';
+
+/** Search option: switch + label, clicking the label toggles the switch. */
+const OptionSwitch: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label: string }> = ({ checked, onChange, label }) => (
+    <label className="flex items-center gap-2 cursor-pointer select-none">
+        <Switch enabled={checked} onChange={onChange} label={label} />
+        <span className="text-sm text-gray-300">{label}</span>
     </label>
 );
 
@@ -95,7 +94,7 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
             .catch(() => {});
     }, [osType]);
 
-    const hasContentToShow = optionsExpanded || result || error || isSearching;
+    const hasResultsToShow = Boolean(result || error || isSearching || domains.length > 0);
 
     const pluginOrder = enabledPluginIds && enabledPluginIds.length > 0
         ? LOG_SOURCE_PLUGIN_IDS.filter((id) => enabledPluginIds.includes(id))
@@ -171,12 +170,31 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
     };
 
     return (
-        <div className="bg-theme-tertiary rounded-xl border border-theme-border overflow-hidden flex flex-col">
-            {/* Barre de recherche uniquement visible par défaut */}
-            <div className="p-3 flex flex-col sm:flex-row gap-2 items-stretch">
-                <div className="flex items-center gap-2 flex-1 bg-theme-primary border border-theme-border rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-cyan-500/50">
-                    <div className="pl-3 flex items-center shrink-0 text-cyan-400">
-                        <Search size={20} />
+        <SettingsCard
+            icon={Search}
+            color="bg-cyan-500/15 text-cyan-400"
+            title={t('dashboard.searchTitle')}
+            description={t('dashboard.searchSubtitle')}
+            actions={
+                <button
+                    type="button"
+                    onClick={() => setOptionsExpanded((e) => !e)}
+                    aria-pressed={optionsExpanded}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${optionsExpanded
+                        ? 'border-cyan-500/50 bg-cyan-500/10 text-cyan-300'
+                        : 'border-gray-700 text-gray-400 hover:border-gray-600 hover:text-gray-200'}`}
+                    title={t('dashboard.searchFilters')}
+                >
+                    <Filter size={14} />
+                    <span className="hidden sm:inline">{t('dashboard.searchFilters')}</span>
+                </button>
+            }
+        >
+            {/* Search bar, always visible */}
+            <div className="py-3.5 flex flex-col sm:flex-row gap-2 items-stretch">
+                <div className="flex items-center gap-2 flex-1 rounded-lg border border-gray-700 lv-inset overflow-hidden focus-within:border-cyan-500/60 focus-within:ring-1 focus-within:ring-cyan-500/30">
+                    <div className="pl-3 flex items-center shrink-0 text-gray-500">
+                        <Search size={16} />
                     </div>
                     <input
                         type="text"
@@ -184,7 +202,8 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                         onChange={(e) => setQuery(e.target.value)}
                         onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
                         placeholder={t('dashboard.searchPlaceholder')}
-                        className="flex-1 min-w-0 py-2 pr-2 bg-transparent border-0 text-theme-primary placeholder-gray-500 focus:outline-none focus:ring-0"
+                        aria-label={t('dashboard.searchTitle')}
+                        className="flex-1 min-w-0 py-2 pr-2 bg-transparent border-0 text-sm text-white placeholder-gray-500 focus:outline-none focus:ring-0"
                         disabled={isSearching}
                     />
                     {query && (
@@ -199,52 +218,28 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                         </button>
                     )}
                 </div>
-                <div className="flex items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={handleSearch}
-                        disabled={!query.trim() || isSearching}
-                        className="flex items-center justify-center gap-2 px-4 py-2 bg-cyan-500 hover:bg-cyan-600 disabled:bg-gray-600 disabled:cursor-not-allowed text-white rounded-lg font-medium transition-colors"
-                    >
-                        {isSearching ? (
-                            <>
-                                <Loader2 size={18} className="animate-spin" />
-                                {t('dashboard.searching')}
-                            </>
-                        ) : (
-                            <>
-                                <Search size={18} />
-                                {t('dashboard.searchButton')}
-                            </>
-                        )}
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setOptionsExpanded((e) => !e)}
-                        className="p-2 rounded-lg hover:bg-theme-secondary text-gray-400 hover:text-cyan-400 border border-theme-border"
-                        title={t('dashboard.searchFilters')}
-                    >
-                        <Filter size={18} />
-                    </button>
-                </div>
+                <button
+                    type="button"
+                    onClick={handleSearch}
+                    disabled={!query.trim() || isSearching}
+                    className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-600 disabled:bg-gray-700 disabled:text-gray-400 disabled:cursor-not-allowed text-white text-sm font-medium transition-colors"
+                >
+                    {isSearching ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
+                    {isSearching ? t('dashboard.searching') : t('dashboard.searchButton')}
+                </button>
             </div>
 
             {/* Contenu (filtres, résultats, erreur) affiché uniquement quand pertinent */}
-            {hasContentToShow && (
-                <div className="px-3 pb-3 pt-0 border-t border-theme-border space-y-3">
-                    {optionsExpanded && (
-                        <div className="pt-3 p-3 rounded-lg bg-theme-primary/50 border border-theme-border space-y-3">
+            {optionsExpanded && (
+                        <div className="py-3.5 space-y-4">
                             <div>
-                                <p className="text-xs font-medium text-gray-400 mb-2">{t('dashboard.searchPluginFilter')}</p>
+                                <p className="text-sm font-medium text-gray-100 mb-2">{t('dashboard.searchPluginFilter')}</p>
                                 <div className="flex flex-wrap gap-2">
                                     <button
                                         type="button"
                                         onClick={() => setSelectedPlugins([])}
-                                        className={`px-2 py-1 rounded text-xs font-medium ${
-                                            selectedPlugins.length === 0
-                                                ? 'bg-cyan-500/30 text-cyan-300 border border-cyan-500/50'
-                                                : 'bg-theme-secondary text-gray-400 border border-theme-border hover:border-cyan-500/30'
-                                        }`}
+                                        aria-pressed={selectedPlugins.length === 0}
+                                        className={`px-3 py-1.5 rounded-lg border text-sm transition-colors ${PILL(selectedPlugins.length === 0)}`}
                                     >
                                         {t('dashboard.searchAllPlugins')}
                                     </button>
@@ -253,29 +248,30 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                                             key={id}
                                             type="button"
                                             onClick={() => togglePlugin(id)}
-                                            className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium border ${
-                                                selectedPlugins.includes(id)
-                                                    ? 'bg-cyan-500/30 text-cyan-300 border-cyan-500/50'
-                                                    : 'bg-theme-secondary text-gray-400 border-theme-border hover:border-cyan-500/30'
-                                            }`}
+                                            aria-pressed={selectedPlugins.includes(id)}
+                                            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm transition-colors ${PILL(selectedPlugins.includes(id))}`}
                                         >
                                             <img
                                                 src={getPluginIcon(id, id === 'host-system' ? resolvedOsType : undefined)}
                                                 alt=""
-                                                className="w-3.5 h-3.5 opacity-80"
+                                                className={`w-4 h-4 ${selectedPlugins.includes(id) ? '' : 'opacity-50 grayscale'}`}
                                             />
                                             {pluginLabel(id)}
                                         </button>
                                     ))}
                                 </div>
                             </div>
-                            <div className="flex flex-wrap gap-4">
-                                <Toggle checked={caseSensitive} onChange={setCaseSensitive} label={t('dashboard.searchCaseSensitive')} />
-                                <Toggle checked={useRegex} onChange={setUseRegex} label={t('dashboard.searchRegex')} />
-                                <Toggle checked={includeCompressed} onChange={setIncludeCompressed} label={t('dashboard.searchIncludeGz')} />
+                            <div className="flex flex-wrap gap-x-6 gap-y-2">
+                                <OptionSwitch checked={caseSensitive} onChange={setCaseSensitive} label={t('dashboard.searchCaseSensitive')} />
+                                <OptionSwitch checked={useRegex} onChange={setUseRegex} label={t('dashboard.searchRegex')} />
+                                <OptionSwitch checked={includeCompressed} onChange={setIncludeCompressed} label={t('dashboard.searchIncludeGz')} />
                             </div>
                         </div>
-                    )}
+            )}
+
+            {/* Results, errors and progress, shown only when relevant */}
+            {hasResultsToShow && (
+                <div className="py-3.5 space-y-3">
 
                     {error && (
                         <div className="py-2 px-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
@@ -287,7 +283,7 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                             <p className="text-xs text-gray-500">{t('dashboard.searchDomains', { count: domains.length })}</p>
                             <div className="grid gap-2 sm:grid-cols-2 max-h-72 overflow-y-auto">
                                 {domains.map((d) => (
-                                    <div key={d.domain} className="rounded-lg border border-theme-border bg-theme-primary p-2.5 space-y-1.5">
+                                    <div key={d.domain} className="rounded-lg border lv-border lv-inset p-2.5 space-y-1.5">
                                         <div className="flex items-center gap-2 min-w-0">
                                             <DomainInitial domain={d.domain} size={16} />
                                             <span className="font-mono text-sm text-gray-200 truncate" title={d.domain}>{d.domain}</span>
@@ -311,7 +307,7 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                                                     type="button"
                                                     onClick={() => onOpenFile(f.pluginId, f.path, f.logType)}
                                                     title={f.path}
-                                                    className="flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border border-theme-border text-gray-300 hover:border-cyan-500/50 hover:text-cyan-300"
+                                                    className="flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border border-gray-700 text-gray-300 hover:border-cyan-500/50 hover:text-cyan-300"
                                                 >
                                                     <img src={getPluginIcon(f.pluginId)} alt="" className="w-3 h-3 opacity-80" />
                                                     {f.pluginId === 'npm' ? 'NPM' : 'Apache'} {f.logType}
@@ -341,7 +337,7 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                                     {result.matchCountPerFile.slice(0, 8).map((fc) => (
                                         <span
                                             key={`${fc.pluginId}-${fc.filePath}`}
-                                            className="text-xs px-2 py-0.5 rounded bg-theme-primary border border-theme-border text-gray-400"
+                                            className="text-xs px-2 py-0.5 rounded-full lv-inset border lv-border text-gray-400"
                                             title={fc.filePath}
                                         >
                                             {pluginLabel(fc.pluginId)} · {fc.fileName}: <span className={`font-semibold ${getCountColor(fc.count)}`}>{fc.count}</span>
@@ -381,7 +377,7 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                                                     return (
                                                         <div
                                                             key={`${m.pluginId}-${m.filePath}`}
-                                                            className="rounded border border-theme-border bg-theme-secondary p-2 hover:border-cyan-500/30 transition-colors"
+                                                            className="rounded-lg border lv-border lv-inset p-2 hover:border-cyan-500/30 transition-colors"
                                                         >
                                                             <div className="flex items-start gap-2">
                                                                 <div className="flex-1 min-w-0">
@@ -404,7 +400,7 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                                                                             </span>
                                                                         )}
                                                                         <span
-                                                                            className="text-xs px-1.5 py-0.5 rounded bg-theme-primary border border-theme-border shrink-0"
+                                                                            className="text-xs px-1.5 py-0.5 rounded-full lv-muted border lv-border shrink-0"
                                                                             title={t('dashboard.searchOccurrences', { count })}
                                                                         >
                                                                             <span className={`font-semibold ${getCountColor(count)}`}>{count}</span>
@@ -448,6 +444,6 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                     )}
                 </div>
             )}
-        </div>
+        </SettingsCard>
     );
 };

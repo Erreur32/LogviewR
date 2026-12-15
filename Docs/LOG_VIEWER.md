@@ -144,7 +144,7 @@ The generator splits the line into tokens and recognises bracketed and ISO times
 
 **Analysis** page (`/analysis`, shield icon at the bottom left of the footer, next to the Log stats icon; shown only when the analysis is enabled). Until v0.18.7 it was a dashboard card. The scan runs when the page is opened, never on the dashboard. It scans log files of the selected plugins and counts, per file, `[error]` / `[warn]` tags and, for Apache, Nginx and NPM, HTTP 3xx, 4xx and 5xx codes. One row per file (size, name, domain with favicon or machine name, error count); a click on a row opens a window with the unique messages per severity, the top errors and suspicious entries (403/401, injection patterns, brute force).
 
-- Results are cached 60 s; the refresh button (**Run a new scan (refresh results)**) forces a new scan.
+- Results are cached 5 min (last scan time shown); the refresh button (**Run a new scan (refresh results)**) forces a new scan.
 - `.gz`, `.tgz` and rotated `.log.N` files are skipped.
 - Files above the size limit appear under **Files not analyzed (too large)**, with **Analyze** (one file) and **Analyze all large files**. Those buttons read the whole file.
 
@@ -219,7 +219,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 | POST | `/plugins/:pluginId/read-raw` | Read raw lines (allowed directories only, else 403) |
 | POST | `/search-all` | Search across all logs |
 | GET | `/domains?q=` | Domains matching `q` (dashboard search card) |
-| GET | `/error-summary` | Error summary (cached 60 s) |
+| GET | `/error-summary` | Error summary (cached 5 min) |
 | POST | `/error-summary/invalidate` | Clear the cache |
 | POST | `/error-summary/analyze-file` | Analyze one large file (allowed directories only, else 403) |
 | GET | `/plugins/:pluginId/regex-config` | Custom regex of a file |

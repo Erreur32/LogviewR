@@ -1,14 +1,16 @@
 /**
  * Exporter Section Component
  *
- * Configuration for metrics export (Prometheus and InfluxDB)
- * and overview stats (files count, .gz, active plugins, errors/anomalies placeholder).
+ * Administration > Metrics (/settings/exporter): MQTT / Home Assistant, Prometheus and InfluxDB export.
+ * Layout: one tab per exporter; each tab = master bar (enable switch + save) then topic cards,
+ * every row = label + help on the left, control in the fixed right column (settings/SettingsUi).
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Share2, Server, Database, Save, Loader2, ExternalLink, AlertCircle, CheckCircle, Wifi, RefreshCw, Send } from 'lucide-react';
-import { Section, SettingRow } from './SettingsSection';
+import { Share2, Server, Database, Save, Loader2, ExternalLink, AlertCircle, CheckCircle, Wifi, RefreshCw, Send, KeyRound, Copy, FileCode, Home } from 'lucide-react';
+import { Section } from './SettingsSection';
+import { Switch, SettingRow, SettingBlock, SettingsCard, MasterBar, FIELD_CLASS } from './settings/SettingsUi';
 import { api } from '../api/client';
 
 interface MetricsConfig {
@@ -256,448 +258,301 @@ export const ExporterSection: React.FC = () => {
         { id: 'influxdb'   as const, label: 'InfluxDB',   icon: Database,  activeColor: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' },
     ] as const;
 
-    return (
-        <div className="space-y-4">
-            {/* Tab bar */}
-            <div className="flex gap-1 p-1 bg-[#111] border border-gray-800 rounded-lg w-fit">
-                {TABS.map(tab => {
-                    const Icon = tab.icon;
-                    const isActive = activeTab === tab.id;
-                    return (
-                        <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-all ${
-                                isActive
-                                    ? tab.activeColor
-                                    : 'border-transparent text-gray-400 hover:text-gray-200'
-                            }`}>
-                            <Icon size={12} />
-                            {tab.label}
-                        </button>
-                    );
-                })}
-            </div>
+    const defaultPort = getDefaultPort();
+    const port = config.prometheus.port || defaultPort;
 
-            {/* MQTT tab */}
-            {activeTab === 'mqtt' && (
-                <Section title="MQTT / Home Assistant" icon={Wifi} iconColor="teal">
-                    <MqttSection />
-                </Section>
-            )}
-
-            {/* Prometheus tab */}
-            {activeTab === 'prometheus' && (
-            <div className="space-y-6">
-            {/* Unsaved Changes Notification */}
+    // Save button + unsaved state, shown at the right of the Prometheus and InfluxDB master bars
+    const saveControls = (
+        <div className="flex items-center gap-3">
             {hasUnsavedChanges && (
-                <div className="p-4 bg-amber-900/20 border border-amber-700/50 rounded-lg flex items-start gap-3">
-                    <AlertCircle size={20} className="text-amber-400 mt-0.5 flex-shrink-0" />
-                    <div className="flex-1">
-                        <h4 className="text-sm font-medium text-amber-400 mb-1">
-                            {t('exporter.unsavedTitle')}
-                        </h4>
-                        <p className="text-xs text-amber-300">
-                            {t('exporter.unsavedHint')}
-                        </p>
-                    </div>
-                </div>
+                <span className="flex items-center gap-1.5 text-xs text-amber-400" title={t('exporter.unsavedHint')}>
+                    <AlertCircle size={14} />
+                    {t('exporter.unsavedTitle')}
+                </span>
             )}
-            {message && activeTab === 'prometheus' && (
-                <div className={`p-3 rounded text-sm ${message.type === 'success' ? 'bg-emerald-900/30 border border-emerald-700 text-emerald-400' : 'bg-red-900/30 border border-red-700 text-red-400'}`}>
-                    {message.text}
-                </div>
-            )}
+            <button
+                type="button"
+                onClick={saveConfig}
+                disabled={isSaving}
+                className={PRIMARY_BUTTON}
+            >
+                {isSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                {t('exporter.saveConfig')}
+            </button>
+        </div>
+    );
 
-            {/* Prometheus Section */}
-            <Section title={t('exporter.prometheusTitle')} icon={Server} iconColor="orange">
-                <SettingRow
-                    label={t('exporter.enablePrometheus')}
-                    description={t('exporter.prometheusDesc')}
-                >
-                    <div className="flex items-center gap-2">
-                        <input
-                            type="checkbox"
-                            checked={config.prometheus.enabled}
-                            onChange={(e) => setConfig({
-                                ...config,
-                                prometheus: { ...config.prometheus, enabled: e.target.checked }
-                            })}
-                            className="w-4 h-4 text-blue-600 bg-[#1a1a1a] border-gray-700 rounded focus:ring-0"
+    const feedback = message && <Feedback ok={message.type === 'success'} text={message.text} />;
+
+    return (
+        <Section title={t('admin.tabs.exporter')} icon={Share2} iconColor="amber">
+            <div className="space-y-5">
+                {/* Tab bar */}
+                <div className="flex gap-1 p-1 lv-inset border lv-border rounded-lg w-fit">
+                    {TABS.map(tab => {
+                        const Icon = tab.icon;
+                        const isActive = activeTab === tab.id;
+                        return (
+                            <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-all ${
+                                    isActive
+                                        ? tab.activeColor
+                                        : 'border-transparent text-gray-400 hover:text-gray-200'
+                                }`}>
+                                <Icon size={12} />
+                                {tab.label}
+                            </button>
+                        );
+                    })}
+                </div>
+
+                {/* MQTT tab */}
+                {activeTab === 'mqtt' && <MqttSection />}
+
+                {/* Prometheus tab */}
+                {activeTab === 'prometheus' && (
+                    <div className="space-y-5">
+                        <MasterBar
+                            title={t('exporter.enablePrometheus')}
+                            help={t('exporter.prometheusDesc')}
+                            switchProps={{
+                                enabled: config.prometheus.enabled,
+                                onChange: (v) => setConfig({ ...config, prometheus: { ...config.prometheus, enabled: v } })
+                            }}
+                            right={saveControls}
                         />
-                        <span className="text-sm text-gray-400">
-                            {config.prometheus.enabled ? (
-                                <span className="flex items-center gap-1 text-green-400">
-                                    <CheckCircle size={14} />
-                                    {t('exporter.enabled')}
-                                </span>
-                            ) : (
-                                t('exporter.disabled')
-                            )}
-                        </span>
-                    </div>
-                </SettingRow>
+                        {hasUnsavedChanges && <p className="text-xs text-amber-300/80 px-1">{t('exporter.unsavedHint')}</p>}
+                        {feedback}
 
-                {config.prometheus.enabled && (
-                    <>
-                        <SettingRow
-                            label={t('exporter.serverPort')}
-                            description={t('exporter.serverPortDesc')}
-                        >
-                            <div className="flex items-center gap-2">
-                                <input
-                                    type="number"
-                                    min="1024"
-                                    max="65535"
-                                    value={config.prometheus.port || getDefaultPort()}
-                                    onChange={(e) => {
-                                        const port = Number.parseInt(e.target.value) || getDefaultPort();
-                                        setConfig({
-                                            ...config,
-                                            prometheus: { ...config.prometheus, port }
-                                        });
-                                    }}
-                                    className="w-32 px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                />
-                                <span className="text-sm text-gray-400">{t('exporter.port')}</span>
-                                <span className="text-xs text-gray-500">
-                                    {t('exporter.defaultPort', { port: getDefaultPort() })}
-                                </span>
-                            </div>
-                        </SettingRow>
-
-                        <SettingRow
-                            label={t('exporter.endpointPath')}
-                            description={t('exporter.endpointPathDesc')}
-                        >
-                            <div className="flex items-center gap-2">
-                                <input
-                                    type="text"
-                                    value={config.prometheus.path || '/metrics'}
-                                    onChange={(e) => setConfig({
-                                        ...config,
-                                        prometheus: { ...config.prometheus, path: e.target.value }
-                                    })}
-                                    className="flex-1 px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-sm focus:outline-none focus:outline-none"
-                                    placeholder="/metrics"
-                                />
-                            </div>
-                        </SettingRow>
-
-                        <SettingRow
-                            label={t('exporter.endpointUrl')}
-                            description={t('exporter.endpointUrlDesc')}
-                        >
-                            <div className="w-full">
-                                <div className="flex items-center gap-2 w-full">
-                                    <input
-                                        type="text"
-                                        value={prometheusUrl}
-                                        readOnly
-                                        className="flex-1 px-4 py-3 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-base opacity-90 cursor-not-allowed font-mono"
-                                        style={{ width: '100%', minWidth: '600px' }}
-                                    />
-                                    <button
-                                        onClick={testPrometheus}
-                                        className="px-4 py-3 bg-blue-600 hover:bg-blue-700 rounded-lg text-white text-sm transition-colors flex items-center gap-2 flex-shrink-0 whitespace-nowrap"
+                        {config.prometheus.enabled && (
+                            <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+                                {/* Endpoint and scrape token */}
+                                <SettingsCard icon={Server} color="bg-orange-500/15 text-orange-400" title={t('exporter.prometheusTitle')} description={t('exporter.endpointUrlDesc')}>
+                                    <SettingRow
+                                        label={t('exporter.serverPort')}
+                                        help={<>{t('exporter.serverPortDesc')} {t('exporter.defaultPort', { port: defaultPort })}</>}
                                     >
-                                        <ExternalLink size={16} />
-                                        {t('exporter.test')}
-                                    </button>
-                                    <button
-                                        onClick={auditPrometheus}
-                                        disabled={isAuditing}
-                                        className="px-4 py-3 bg-orange-600 hover:bg-orange-700 rounded-lg text-white text-sm transition-colors flex items-center gap-2 flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-                                    >
-                                        {isAuditing ? <Loader2 size={16} className="animate-spin" /> : <AlertCircle size={16} />}
-                                        {t('exporter.audit')}
-                                    </button>
-                                </div>
-                            </div>
-                        </SettingRow>
-                        
-                        <SettingRow
-                            label={t('exporter.scrapeToken')}
-                            description={t('exporter.scrapeTokenDesc')}
-                        >
-                            <div className="flex items-center gap-2 w-full">
-                                <input
-                                    type="text"
-                                    value={config.prometheus.token || t('exporter.scrapeTokenPending')}
-                                    readOnly
-                                    className="flex-1 px-4 py-3 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-sm opacity-90 font-mono"
-                                    style={{ width: '100%', minWidth: '420px' }}
-                                />
-                                <button
-                                    onClick={copyToken}
-                                    disabled={!config.prometheus.token}
-                                    className="px-4 py-3 bg-gray-700 hover:bg-gray-600 rounded-lg text-white text-sm transition-colors flex-shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
-                                >
-                                    {t('exporter.copy')}
-                                </button>
-                                <button
-                                    onClick={regenerateToken}
-                                    disabled={!config.prometheus.token}
-                                    className="px-4 py-3 bg-gray-700 hover:bg-gray-600 rounded-lg text-white text-sm transition-colors flex-shrink-0 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
-                                >
-                                    <RefreshCw size={14} className="inline mr-1" />
-                                    {t('exporter.regenerate')}
-                                </button>
-                            </div>
-                        </SettingRow>
-
-                        {auditResult && (
-                            <div className="mt-4 p-4 bg-gray-900/50 border border-gray-700 rounded-lg">
-                                <div className="flex items-center justify-between mb-3">
-                                    <h4 className="text-sm font-semibold text-gray-300">{t('exporter.auditResultsTitle')}</h4>
-                                    <span className={`text-xs px-2 py-1 rounded ${
-                                        auditResult.summary.errors === 0 
-                                            ? 'bg-green-900/40 text-green-400' 
-                                            : 'bg-orange-900/40 text-orange-400'
-                                    }`}>
-                                        {t('exporter.auditPassed', { success: auditResult.summary.success, total: auditResult.summary.total })}
-                                    </span>
-                                </div>
-                                <div className="space-y-2">
-                                    {auditResult.results.map((result, index) => (
-                                        <div key={index} className={`p-2 rounded text-xs ${
-                                            result.status === 'success' 
-                                                ? 'bg-green-900/20 border border-green-700/50' 
-                                                : 'bg-red-900/20 border border-red-700/50'
-                                        }`}>
-                                            <div className="flex items-center justify-between mb-1">
-                                                <span className="font-medium text-gray-300">{result.endpoint}</span>
-                                                <span className={`px-2 py-0.5 rounded text-[10px] ${
-                                                    result.status === 'success' 
-                                                        ? 'bg-green-700/50 text-green-300' 
-                                                        : 'bg-red-700/50 text-red-300'
-                                                }`}>
-                                                    {result.status === 'success' ? t('exporter.ok') : t('exporter.error')}
-                                                </span>
-                                            </div>
-                                            <p className="text-gray-400">{result.message}</p>
-                                            {result.metricsCount !== undefined && (
-                                                <p className="text-gray-500 mt-1">{t('exporter.metricsCount', { count: result.metricsCount })}</p>
-                                            )}
-                                            {result.sampleMetrics && result.sampleMetrics.length > 0 && (
-                                                <div className="mt-1">
-                                                    <p className="text-gray-500 text-[10px]">{t('exporter.samples')} {result.sampleMetrics.slice(0, 5).join(', ')}</p>
-                                                </div>
-                                            )}
-                                            {result.errors && result.errors.length > 0 && (
-                                                <div className="mt-1 text-red-400 text-[10px]">
-                                                    {result.errors.map((err: string, i: number) => (
-                                                        <div key={i}>{err}</div>
-                                                    ))}
-                                                </div>
-                                            )}
+                                        <PortField
+                                            label={t('exporter.serverPort')}
+                                            value={port}
+                                            unit={t('exporter.port')}
+                                            onChange={(value) => {
+                                                const newPort = Number.parseInt(value) || getDefaultPort();
+                                                setConfig({ ...config, prometheus: { ...config.prometheus, port: newPort } });
+                                            }}
+                                        />
+                                    </SettingRow>
+                                    <SettingRow label={t('exporter.endpointPath')} help={t('exporter.endpointPathDesc')} htmlFor="exporter-prom-path">
+                                        <input
+                                            id="exporter-prom-path"
+                                            type="text"
+                                            value={config.prometheus.path || '/metrics'}
+                                            onChange={(e) => setConfig({ ...config, prometheus: { ...config.prometheus, path: e.target.value } })}
+                                            placeholder="/metrics"
+                                            className={`w-48 font-mono ${FIELD_CLASS}`}
+                                        />
+                                    </SettingRow>
+                                    <SettingBlock label={t('exporter.endpointUrl')} help={t('exporter.endpointUrlDesc')}>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <input
+                                                type="text"
+                                                value={prometheusUrl}
+                                                readOnly
+                                                aria-label={t('exporter.endpointUrl')}
+                                                className={`flex-1 min-w-0 font-mono text-gray-300 ${FIELD_CLASS}`}
+                                            />
+                                            <button type="button" onClick={testPrometheus} className={SECONDARY_BUTTON}>
+                                                <ExternalLink size={14} />
+                                                {t('exporter.test')}
+                                            </button>
+                                            <button type="button" onClick={auditPrometheus} disabled={isAuditing} className={SECONDARY_BUTTON}>
+                                                {isAuditing ? <Loader2 size={14} className="animate-spin" /> : <AlertCircle size={14} />}
+                                                {t('exporter.audit')}
+                                            </button>
                                         </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
+                                    </SettingBlock>
+                                    <SettingBlock label={t('exporter.scrapeToken')} help={t('exporter.scrapeTokenDesc')} icon={KeyRound}>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <input
+                                                type="text"
+                                                value={config.prometheus.token || t('exporter.scrapeTokenPending')}
+                                                readOnly
+                                                aria-label={t('exporter.scrapeToken')}
+                                                className={`flex-1 min-w-0 font-mono text-gray-300 ${FIELD_CLASS}`}
+                                            />
+                                            <button type="button" onClick={copyToken} disabled={!config.prometheus.token} className={SECONDARY_BUTTON}>
+                                                <Copy size={14} />
+                                                {t('exporter.copy')}
+                                            </button>
+                                            <button type="button" onClick={regenerateToken} disabled={!config.prometheus.token} className={SECONDARY_BUTTON}>
+                                                <RefreshCw size={14} />
+                                                {t('exporter.regenerate')}
+                                            </button>
+                                        </div>
+                                    </SettingBlock>
+                                    {auditResult && (
+                                        <SettingBlock label={t('exporter.auditResultsTitle')}>
+                                            <div className="space-y-2">
+                                                <span className={`inline-block text-xs px-2 py-0.5 rounded ${
+                                                    auditResult.summary.errors === 0
+                                                        ? 'bg-emerald-500/15 text-emerald-400'
+                                                        : 'bg-orange-500/15 text-orange-400'
+                                                }`}>
+                                                    {t('exporter.auditPassed', { success: auditResult.summary.success, total: auditResult.summary.total })}
+                                                </span>
+                                                {auditResult.results.map((result, index) => (
+                                                    <div key={index} className={`p-2.5 rounded-lg border text-xs ${
+                                                        result.status === 'success'
+                                                            ? 'border-emerald-700/40 bg-emerald-500/5'
+                                                            : 'border-red-700/40 bg-red-500/5'
+                                                    }`}>
+                                                        <div className="flex items-center justify-between mb-1">
+                                                            <span className="font-medium text-gray-200">{result.endpoint}</span>
+                                                            <span className={`px-2 py-0.5 rounded text-[10px] ${
+                                                                result.status === 'success'
+                                                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                                                    : 'bg-red-500/20 text-red-300'
+                                                            }`}>
+                                                                {result.status === 'success' ? t('exporter.ok') : t('exporter.error')}
+                                                            </span>
+                                                        </div>
+                                                        <p className="text-gray-400">{result.message}</p>
+                                                        {result.metricsCount !== undefined && (
+                                                            <p className="text-gray-500 mt-1">{t('exporter.metricsCount', { count: result.metricsCount })}</p>
+                                                        )}
+                                                        {result.sampleMetrics && result.sampleMetrics.length > 0 && (
+                                                            <p className="text-gray-500 text-[10px] mt-1">{t('exporter.samples')} {result.sampleMetrics.slice(0, 5).join(', ')}</p>
+                                                        )}
+                                                        {result.errors && result.errors.length > 0 && (
+                                                            <div className="mt-1 text-red-400 text-[10px]">
+                                                                {result.errors.map((err: string, i: number) => (
+                                                                    <div key={i}>{err}</div>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </SettingBlock>
+                                    )}
+                                </SettingsCard>
 
-                        <div className="mt-4 p-3 bg-blue-900/20 border border-blue-700/50 rounded-lg">
-                            <p className="text-xs text-blue-300 mb-2">
-                                <strong>{t('exporter.prometheusConfigTitle')}</strong>
-                            </p>
-                            <pre className="text-xs text-gray-400 overflow-x-auto">
+                                {/* Ready-to-paste scrape config */}
+                                <SettingsCard
+                                    icon={FileCode}
+                                    color="bg-blue-500/15 text-blue-400"
+                                    title={t('exporter.prometheusConfigTitle').replace(/\s*:\s*$/, '')}
+                                    description={t('exporter.prometheusNote', { port })}
+                                >
+                                    <div className="py-3.5">
+                                        <pre className="text-xs text-gray-300 font-mono overflow-x-auto rounded-lg border lv-border lv-inset p-3">
 {`scrape_configs:
   - job_name: 'logviewr'
     scrape_interval: 30s
     static_configs:
-      - targets: ['${window.location.hostname}:${config.prometheus.port || getDefaultPort()}']
+      - targets: ['${window.location.hostname}:${port}']
     metrics_path: '/api/metrics/prometheus'
     authorization:
       type: Bearer
       credentials: '${config.prometheus.token || '<scrape token>'}'`}
-                            </pre>
-                            <p className="text-xs text-blue-400 mt-2">
-                                <strong>{t('exporter.prometheusNote', { port: config.prometheus.port || getDefaultPort() })}</strong>
-                            </p>
-                        </div>
-                    </>
-                )}
-            </Section>
-
-            {/* Save Button */}
-            <div className="flex justify-end pt-4">
-                <button
-                    onClick={saveConfig}
-                    disabled={isSaving}
-                    className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                    {isSaving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-                    <span>{t('exporter.saveConfig')}</span>
-                </button>
-            </div>
-        </div>
-        )}
-
-        {/* InfluxDB tab */}
-        {activeTab === 'influxdb' && (
-        <div className="space-y-6">
-            {hasUnsavedChanges && (
-                <div className="p-4 bg-amber-900/20 border border-amber-700/50 rounded-lg flex items-start gap-3">
-                    <AlertCircle size={20} className="text-amber-400 mt-0.5 flex-shrink-0" />
-                    <div className="flex-1">
-                        <h4 className="text-sm font-medium text-amber-400 mb-1">
-                            {t('exporter.unsavedTitle')}
-                        </h4>
-                        <p className="text-xs text-amber-300">
-                            {t('exporter.unsavedHint')}
-                        </p>
+                                        </pre>
+                                    </div>
+                                </SettingsCard>
+                            </div>
+                        )}
                     </div>
-                </div>
-            )}
-            {message && activeTab === 'influxdb' && (
-                <div className={`p-3 rounded text-sm ${message.type === 'success' ? 'bg-emerald-900/30 border border-emerald-700 text-emerald-400' : 'bg-red-900/30 border border-red-700 text-red-400'}`}>
-                    {message.text}
-                </div>
-            )}
+                )}
 
-            {/* InfluxDB Section */}
-            <Section title={t('exporter.influxTitle')} icon={Database} iconColor="cyan">
-                <SettingRow
-                    label={t('exporter.enableInflux')}
-                    description={t('exporter.influxDesc')}
-                >
-                    <div className="flex items-center gap-2">
-                        <input
-                            type="checkbox"
-                            checked={config.influxdb.enabled}
-                            onChange={(e) => setConfig({
-                                ...config,
-                                influxdb: { ...config.influxdb, enabled: e.target.checked }
-                            })}
-                            className="w-4 h-4 text-blue-600 bg-[#1a1a1a] border-gray-700 rounded focus:ring-0"
+                {/* InfluxDB tab */}
+                {activeTab === 'influxdb' && (
+                    <div className="space-y-5">
+                        <MasterBar
+                            title={t('exporter.enableInflux')}
+                            help={t('exporter.influxDesc')}
+                            switchProps={{
+                                enabled: config.influxdb.enabled,
+                                onChange: (v) => setConfig({ ...config, influxdb: { ...config.influxdb, enabled: v } })
+                            }}
+                            right={saveControls}
                         />
-                        <span className="text-sm text-gray-400">
-                            {config.influxdb.enabled ? (
-                                <span className="flex items-center gap-1 text-green-400">
-                                    <CheckCircle size={14} />
-                                    {t('exporter.enabled')}
-                                </span>
-                            ) : (
-                                t('exporter.disabled')
-                            )}
-                        </span>
+                        {hasUnsavedChanges && <p className="text-xs text-amber-300/80 px-1">{t('exporter.unsavedHint')}</p>}
+                        {feedback}
+
+                        {config.influxdb.enabled && (
+                            <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+                                <SettingsCard
+                                    icon={Database}
+                                    color="bg-cyan-500/15 text-cyan-400"
+                                    title={t('exporter.influxTitle')}
+                                    description={t('exporter.influxNote')}
+                                    actions={
+                                        <button type="button" onClick={testInfluxDB} className={SECONDARY_BUTTON}>
+                                            <ExternalLink size={14} />
+                                            {t('exporter.testExport')}
+                                        </button>
+                                    }
+                                >
+                                    {INFLUX_FIELDS.map(f => (
+                                        <SettingRow key={f.key} label={t(f.labelKey)} help={t(f.descKey)} htmlFor={`exporter-influx-${f.key}`}>
+                                            <input
+                                                id={`exporter-influx-${f.key}`}
+                                                type={f.key === 'password' ? 'password' : 'text'}
+                                                value={config.influxdb[f.key] || ''}
+                                                onChange={(e) => setConfig({ ...config, influxdb: { ...config.influxdb, [f.key]: e.target.value } })}
+                                                placeholder={f.placeholder}
+                                                className={`w-48 placeholder-gray-600 ${FIELD_CLASS}`}
+                                            />
+                                        </SettingRow>
+                                    ))}
+                                </SettingsCard>
+                            </div>
+                        )}
                     </div>
-                </SettingRow>
-
-                {config.influxdb.enabled && (
-                    <>
-                        <SettingRow
-                            label={t('exporter.influxUrl')}
-                            description={t('exporter.influxUrlDesc')}
-                        >
-                            <input
-                                type="text"
-                                value={config.influxdb.url || ''}
-                                onChange={(e) => setConfig({
-                                    ...config,
-                                    influxdb: { ...config.influxdb, url: e.target.value }
-                                })}
-                                placeholder="http://localhost:8086"
-                                className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:outline-none transition-colors"
-                            />
-                        </SettingRow>
-
-                        <SettingRow
-                            label={t('exporter.influxDatabase')}
-                            description={t('exporter.influxDatabaseDesc')}
-                        >
-                            <input
-                                type="text"
-                                value={config.influxdb.database || ''}
-                                onChange={(e) => setConfig({
-                                    ...config,
-                                    influxdb: { ...config.influxdb, database: e.target.value }
-                                })}
-                                placeholder="logviewr"
-                                className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:outline-none transition-colors"
-                            />
-                        </SettingRow>
-
-                        <SettingRow
-                            label={t('exporter.influxUsername')}
-                            description={t('exporter.influxUsernameDesc')}
-                        >
-                            <input
-                                type="text"
-                                value={config.influxdb.username || ''}
-                                onChange={(e) => setConfig({
-                                    ...config,
-                                    influxdb: { ...config.influxdb, username: e.target.value }
-                                })}
-                                placeholder="admin"
-                                className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:outline-none transition-colors"
-                            />
-                        </SettingRow>
-
-                        <SettingRow
-                            label={t('exporter.influxPassword')}
-                            description={t('exporter.influxPasswordDesc')}
-                        >
-                            <input
-                                type="password"
-                                value={config.influxdb.password || ''}
-                                onChange={(e) => setConfig({
-                                    ...config,
-                                    influxdb: { ...config.influxdb, password: e.target.value }
-                                })}
-                                placeholder="••••••••"
-                                className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:outline-none transition-colors"
-                            />
-                        </SettingRow>
-
-                        <SettingRow
-                            label={t('exporter.retention')}
-                            description={t('exporter.retentionDesc')}
-                        >
-                            <input
-                                type="text"
-                                value={config.influxdb.retention || ''}
-                                onChange={(e) => setConfig({
-                                    ...config,
-                                    influxdb: { ...config.influxdb, retention: e.target.value }
-                                })}
-                                placeholder="30d"
-                                className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:outline-none transition-colors"
-                            />
-                        </SettingRow>
-
-                        <div className="mt-4 p-3 bg-purple-900/20 border border-purple-700/50 rounded-lg">
-                            <p className="text-xs text-purple-300 mb-2">
-                                <strong>{t('exporter.influxNote')}</strong>
-                            </p>
-                            <button
-                                onClick={testInfluxDB}
-                                className="mt-2 px-3 py-1.5 bg-purple-600 hover:bg-purple-700 rounded text-white text-xs transition-colors flex items-center gap-2"
-                            >
-                                <ExternalLink size={12} />
-                                {t('exporter.testExport')}
-                            </button>
-                        </div>
-                    </>
                 )}
-            </Section>
-
-            {/* Save Button */}
-            <div className="flex justify-end pt-4">
-                <button
-                    onClick={saveConfig}
-                    disabled={isSaving}
-                    className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                    {isSaving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-                    <span>{t('exporter.saveConfig')}</span>
-                </button>
             </div>
-        </div>
-        )}
-
-    </div>
+        </Section>
     );
 };
+
+// ── Local presentation helpers ────────────────────────────────────────────────────
+
+const PRIMARY_BUTTON = 'flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-cyan-600 hover:bg-cyan-500 text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors';
+const SECONDARY_BUTTON = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-gray-700 text-gray-200 lv-muted hover:border-gray-600 hover:bg-[#21262d] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0';
+
+const INFLUX_FIELDS: { key: 'url' | 'database' | 'username' | 'password' | 'retention'; labelKey: string; descKey: string; placeholder: string }[] = [
+    { key: 'url',       labelKey: 'exporter.influxUrl',      descKey: 'exporter.influxUrlDesc',      placeholder: 'http://localhost:8086' },
+    { key: 'database',  labelKey: 'exporter.influxDatabase', descKey: 'exporter.influxDatabaseDesc', placeholder: 'logviewr' },
+    { key: 'username',  labelKey: 'exporter.influxUsername', descKey: 'exporter.influxUsernameDesc', placeholder: 'admin' },
+    { key: 'password',  labelKey: 'exporter.influxPassword', descKey: 'exporter.influxPasswordDesc', placeholder: '••••••••' },
+    { key: 'retention', labelKey: 'exporter.retention',      descKey: 'exporter.retentionDesc',      placeholder: '30d' },
+];
+
+/** Result line of an action (save, test, audit): small colored text with an icon. */
+const Feedback: React.FC<{ ok: boolean; text: string }> = ({ ok, text }) => (
+    <p className={`flex items-center gap-1.5 text-xs px-1 ${ok ? 'text-emerald-400' : 'text-red-400'}`} aria-live="polite">
+        {ok ? <CheckCircle size={14} /> : <AlertCircle size={14} />}
+        {text}
+    </p>
+);
+
+/**
+ * Port input with its unit attached, same look as NumberField. Kept local because NumberField
+ * clamps every keystroke to [min, max], while this field must keep the raw parse behavior.
+ */
+const PortField: React.FC<{ value: number; unit: string; label: string; onChange: (raw: string) => void }> = ({ value, unit, label, onChange }) => (
+    <div className="flex items-stretch w-48 rounded-lg border border-gray-700 overflow-hidden focus-within:border-cyan-500/60 focus-within:ring-1 focus-within:ring-cyan-500/30">
+        <input
+            type="number"
+            min="1024"
+            max="65535"
+            value={value}
+            aria-label={label}
+            onChange={(e) => onChange(e.target.value)}
+            className="w-full min-w-0 border-0 rounded-none lv-inset px-3 py-1.5 text-sm text-right text-white tabular-nums focus:outline-none"
+        />
+        <span className="flex items-center justify-center shrink-0 w-16 border-l border-gray-700 lv-muted text-xs text-gray-400">{unit}</span>
+    </div>
+);
 
 // ── MQTT Section ──────────────────────────────────────────────────────────────────
 
@@ -812,164 +667,113 @@ const MqttSection: React.FC = () => {
         </div>
     );
 
+    const off = !config.enabled;
+
     return (
         <div className="space-y-5">
-            {/* Header row: enable toggle + status badge */}
-            <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                    <button type="button" onClick={() => setConfig(c => ({ ...c, enabled: !c.enabled }))}
-                        className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
-                            config.enabled ? 'bg-teal-500' : 'bg-gray-700'
+            {/* Master switch + connection status + actions */}
+            <MasterBar
+                title={t('exporter.mqtt.enablePublish')}
+                switchProps={{ enabled: config.enabled, onChange: (v) => setConfig(c => ({ ...c, enabled: v })) }}
+                right={
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded-full font-medium ${
+                            connected ? 'bg-emerald-500/15 text-emerald-400' : 'bg-gray-700/40 text-gray-500'
                         }`}>
-                        <span className={`inline-block h-5 w-5 transform rounded-full bg-gray-100 shadow transition duration-200 ${
-                            config.enabled ? 'translate-x-5' : 'translate-x-0'
-                        }`} />
-                    </button>
-                    <span className="text-sm text-gray-300 cursor-pointer select-none"
-                        role="button" tabIndex={0}
-                        onClick={() => setConfig(c => ({ ...c, enabled: !c.enabled }))}
-                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setConfig(c => ({ ...c, enabled: !c.enabled })); } }}>
-                        {t('exporter.mqtt.enablePublish')}
-                    </span>
-                </div>
-                <span className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded-full font-medium ${
-                    connected ? 'bg-emerald-500/15 text-emerald-400' : 'bg-gray-700/40 text-gray-500'
-                }`}>
-                    <Wifi size={11} />
-                    {connected ? t('exporter.mqtt.connected') : t('exporter.mqtt.disconnected')}
-                </span>
-            </div>
+                            <Wifi size={11} />
+                            {connected ? t('exporter.mqtt.connected') : t('exporter.mqtt.disconnected')}
+                        </span>
+                        <button type="button" onClick={test} disabled={testing || !config.broker} className={SECONDARY_BUTTON}>
+                            {testing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                            {t('exporter.mqtt.testConnection')}
+                        </button>
+                        <button type="button" onClick={publishNow} disabled={publishing || !connected} className={SECONDARY_BUTTON}>
+                            {publishing ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                            {t('exporter.mqtt.publishNow')}
+                        </button>
+                        <button type="button" onClick={save} disabled={saving} className={PRIMARY_BUTTON}>
+                            {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                            {t('exporter.mqtt.save')}
+                        </button>
+                    </div>
+                }
+            />
 
-            {/* Connection */}
-            <div className="grid grid-cols-1 gap-3">
-                <div>
-                    <label htmlFor="mqtt-broker-url" className="block text-xs text-gray-400 mb-1">{t('exporter.mqtt.brokerUrl')}</label>
-                    <input id="mqtt-broker-url" type="text" value={config.broker}
-                        onChange={e => setConfig(c => ({ ...c, broker: e.target.value }))}
-                        placeholder="mqtt://192.168.1.1:1883"
-                        className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-sm font-mono placeholder-gray-600 focus:outline-none focus:border-cyan-500/50" />
-                    <p className="mt-1 text-xs text-gray-500">{t('exporter.mqtt.formatsLabel')} <code>mqtt://</code> · <code>mqtts://</code> · <code>ws://</code></p>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                    <div>
-                        <label htmlFor="mqtt-username" className="block text-xs text-gray-400 mb-1">{t('exporter.mqtt.username')}</label>
+            {msg && <Feedback ok={msg.ok} text={msg.text} />}
+
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+                {/* Broker connection */}
+                <SettingsCard icon={Wifi} color="bg-teal-500/15 text-teal-300" title={t('exporter.mqtt.connectionTitle')}>
+                    <SettingRow
+                        label={t('exporter.mqtt.brokerUrl')}
+                        help={<>{t('exporter.mqtt.formatsLabel')} <code>mqtt://</code> · <code>mqtts://</code> · <code>ws://</code></>}
+                        htmlFor="mqtt-broker-url"
+                        disabled={off}
+                    >
+                        <input id="mqtt-broker-url" type="text" value={config.broker}
+                            onChange={e => setConfig(c => ({ ...c, broker: e.target.value }))}
+                            placeholder="mqtt://192.168.1.1:1883"
+                            className={`w-48 font-mono placeholder-gray-600 ${FIELD_CLASS}`} />
+                    </SettingRow>
+                    <SettingRow label={t('exporter.mqtt.username')} htmlFor="mqtt-username" disabled={off}>
                         <input id="mqtt-username" type="text" value={config.username ?? ''}
                             onChange={e => setConfig(c => ({ ...c, username: e.target.value }))}
                             placeholder="user"
-                            className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-sm placeholder-gray-600 focus:outline-none focus:border-cyan-500/50" />
-                    </div>
-                    <div>
-                        <label htmlFor="mqtt-password" className="block text-xs text-gray-400 mb-1">{t('exporter.mqtt.password')}</label>
-                        <div className="relative">
+                            className={`w-48 placeholder-gray-600 ${FIELD_CLASS}`} />
+                    </SettingRow>
+                    <SettingRow label={t('exporter.mqtt.password')} htmlFor="mqtt-password" disabled={off}>
+                        <div className="relative w-48">
                             <input id="mqtt-password" type={showPass ? 'text' : 'password'} value={config.password ?? ''}
                                 onChange={e => setConfig(c => ({ ...c, password: e.target.value }))}
                                 placeholder="••••••••"
-                                className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-sm placeholder-gray-600 focus:outline-none focus:border-cyan-500/50 pr-8" />
+                                className={`w-full pr-16 placeholder-gray-600 ${FIELD_CLASS}`} />
                             <button type="button" onClick={() => setShowPass(v => !v)}
                                 className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300 text-xs">
                                 {showPass ? t('exporter.mqtt.hidePassword') : t('exporter.mqtt.showPassword')}
                             </button>
                         </div>
-                    </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                    <div>
-                        <label htmlFor="mqtt-topic-prefix" className="block text-xs text-gray-400 mb-1">{t('exporter.mqtt.topicPrefix')}</label>
+                    </SettingRow>
+                    <SettingRow
+                        label={t('exporter.mqtt.topicPrefix')}
+                        help={<>{t('exporter.mqtt.topicStateLabel')} <code className="text-gray-400 break-all">{config.topicPrefix || 'logviewr'}/sensor/bans_today/state</code></>}
+                        htmlFor="mqtt-topic-prefix"
+                        disabled={off}
+                    >
                         <input id="mqtt-topic-prefix" type="text" value={config.topicPrefix}
                             onChange={e => setConfig(c => ({ ...c, topicPrefix: e.target.value }))}
                             placeholder="logviewr"
-                            className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-sm font-mono placeholder-gray-600 focus:outline-none focus:border-cyan-500/50" />
-                        <p className="mt-1 text-xs text-gray-500">{t('exporter.mqtt.topicStateLabel')} <code className="text-gray-400">{config.topicPrefix || 'logviewr'}/sensor/bans_today/state</code></p>
-                    </div>
-                    <div>
-                        <label htmlFor="mqtt-interval" className="block text-xs text-gray-400 mb-1">{t('exporter.mqtt.interval')}</label>
+                            className={`w-48 font-mono placeholder-gray-600 ${FIELD_CLASS}`} />
+                    </SettingRow>
+                    <SettingRow label={t('exporter.mqtt.interval')} htmlFor="mqtt-interval" disabled={off}>
                         <select id="mqtt-interval" value={config.intervalMinutes}
                             onChange={e => setConfig(c => ({ ...c, intervalMinutes: Number(e.target.value) }))}
-                            className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-sm focus:outline-none focus:border-cyan-500/50">
+                            className={`w-48 ${FIELD_CLASS}`}>
                             {INTERVAL_OPTIONS.map(o => (
                                 <option key={o.value} value={o.value}>{o.label}</option>
                             ))}
                         </select>
+                    </SettingRow>
+                </SettingsCard>
+
+                {/* Home Assistant: auto-discovery + published sensors */}
+                <SettingsCard icon={Home} color="bg-cyan-500/15 text-cyan-400" title="Home Assistant">
+                    <SettingRow
+                        label={t('exporter.mqtt.haDiscoveryTitle')}
+                        help={<>{t('exporter.mqtt.haDiscoveryIntro')} <code className="text-gray-400 break-all">homeassistant/sensor/logviewr_*/config</code> {t('exporter.mqtt.haDiscoveryOnStartup')} {t('exporter.mqtt.haDiscoverySensors')}</>}
+                        disabled={off}
+                    >
+                        <Switch enabled={config.discovery} onChange={(v) => setConfig(c => ({ ...c, discovery: v }))} label={t('exporter.mqtt.haDiscoveryTitle')} />
+                    </SettingRow>
+                    <div className={`pt-3.5 pb-1 ${off ? 'opacity-50' : ''}`}>
+                        <p className="text-sm font-medium text-gray-100">{t('exporter.mqtt.statsToPublish')}</p>
                     </div>
-                </div>
-            </div>
-
-            {/* HA auto-discovery */}
-            <div className="p-3 bg-[#0d1117] border border-gray-800 rounded-lg space-y-2">
-                <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium text-gray-200">{t('exporter.mqtt.haDiscoveryTitle')}</span>
-                    <button type="button" onClick={() => setConfig(c => ({ ...c, discovery: !c.discovery }))}
-                        className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
-                            config.discovery ? 'bg-teal-500' : 'bg-gray-700'
-                        }`}>
-                        <span className={`inline-block h-4 w-4 transform rounded-full bg-gray-100 shadow transition duration-200 ${
-                            config.discovery ? 'translate-x-4' : 'translate-x-0'
-                        }`} />
-                    </button>
-                </div>
-                <p className="text-xs text-gray-500">
-                    {t('exporter.mqtt.haDiscoveryIntro')} <code className="text-gray-400">homeassistant/sensor/logviewr_*/config</code> {t('exporter.mqtt.haDiscoveryOnStartup')}
-                    {' '}{t('exporter.mqtt.haDiscoverySensors')}
-                </p>
-            </div>
-
-            {/* Stat selection */}
-            <div>
-                <p className="text-xs font-medium text-gray-400 mb-2">{t('exporter.mqtt.statsToPublish')}</p>
-                <div className="space-y-2">
                     {STAT_LABEL_KEYS.map(s => (
-                        <div key={s.key} className="flex items-center justify-between gap-3 cursor-pointer group"
-                            role="button" tabIndex={0}
-                            onClick={() => setStat(s.key, !config.stats[s.key])}
-                            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStat(s.key, !config.stats[s.key]); } }}>
-                            <div>
-                                <span className="text-sm text-gray-300 group-hover:text-gray-100 transition-colors">{t(s.labelKey)}</span>
-                                <span className="text-xs text-gray-600 block">{t(s.descKey)}</span>
-                            </div>
-                            <button type="button"
-                                className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${
-                                    config.stats[s.key] ? 'bg-teal-500' : 'bg-gray-700'
-                                }`}>
-                                <span className={`inline-block h-4 w-4 transform rounded-full bg-gray-100 shadow transition duration-200 ${
-                                    config.stats[s.key] ? 'translate-x-4' : 'translate-x-0'
-                                }`} />
-                            </button>
-                        </div>
+                        <SettingRow key={s.key} sub label={t(s.labelKey)} help={t(s.descKey)} disabled={off}>
+                            <Switch enabled={config.stats[s.key]} onChange={(v) => setStat(s.key, v)} label={t(s.labelKey)} />
+                        </SettingRow>
                     ))}
-                </div>
-            </div>
-
-            {/* Feedback */}
-            {msg && (
-                <div className={`flex items-center gap-2 text-xs p-2.5 rounded-lg ${
-                    msg.ok ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'
-                }`}>
-                    {msg.ok ? <CheckCircle size={13} /> : <AlertCircle size={13} />}
-                    {msg.text}
-                </div>
-            )}
-
-            {/* Actions */}
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button onClick={test} disabled={testing || !config.broker}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-teal-700/50 text-teal-400 bg-teal-500/10 hover:bg-teal-500/20 disabled:opacity-40 transition-colors">
-                    {testing ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
-                    {t('exporter.mqtt.testConnection')}
-                </button>
-                <button onClick={publishNow} disabled={publishing || !connected}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-cyan-700/50 text-cyan-400 bg-cyan-500/10 hover:bg-cyan-500/20 disabled:opacity-40 transition-colors">
-                    {publishing ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
-                    {t('exporter.mqtt.publishNow')}
-                </button>
-                <div className="flex-1" />
-                <button onClick={save} disabled={saving}
-                    className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium bg-teal-600 hover:bg-teal-500 text-gray-100 disabled:opacity-40 transition-colors">
-                    {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-                    {t('exporter.mqtt.save')}
-                </button>
+                </SettingsCard>
             </div>
         </div>
     );
 };
-
-

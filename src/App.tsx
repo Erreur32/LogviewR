@@ -718,9 +718,9 @@ const App: React.FC = () => {
           updateBanner={{ show: showUpdateBanner, currentVersion: updateInfo?.currentVersion, latestVersion: updateInfo?.latestVersion, releaseSummary: updateInfo?.releaseSummary, onDismiss: dismissBanner }}
         />
         <main className="p-4 md:p-6 max-w-[1920px] mx-auto">
-          <div className="mb-8">
-            <h1 className="text-2xl font-bold mb-2">{t('dashboard.pageTitle')}</h1>
-            <p className="text-gray-400">{t('dashboard.pageSubtitle')}</p>
+          <div className="mb-6">
+            <h1 className="text-2xl font-bold mb-1">{t('dashboard.pageTitle')}</h1>
+            <p className="text-sm text-gray-400">{t('dashboard.pageSubtitle')}</p>
           </div>
 
           {/* Plugin Stats Cards */}
@@ -729,41 +729,35 @@ const App: React.FC = () => {
               <p className="text-gray-400 mb-4">{t('dashboard.loadingPlugins')}</p>
             </div>
           ) : (
-            <>
-              {/* Recherche globale dans tous les logs actifs */}
-              <div className="mb-8">
-                <DashboardSearchCard
-                  onOpenFile={(pluginId, filePath, _logType) => {
-                    navigate(`/log/${pluginId}?file=${encodeURIComponent(filePath)}`);
-                  }}
-                  osType={pluginHeaderData?.osType}
-                  enabledPluginIds={[
-                    ...plugins
-                      .filter((p) => p.enabled && ['host-system', 'apache', 'npm', 'nginx'].includes(p.id))
-                      .map((p) => p.id),
-                    // f2b_events is no longer synced once the old plugin is off
-                    ...(fail2banPluginOn ? ['fail2ban'] : []),
-                  ]}
-                />
-              </div>
+            <div className="space-y-5">
+              {/* Global search across all active logs */}
+              <DashboardSearchCard
+                onOpenFile={(pluginId, filePath, _logType) => {
+                  navigate(`/log/${pluginId}?file=${encodeURIComponent(filePath)}`);
+                }}
+                osType={pluginHeaderData?.osType}
+                enabledPluginIds={[
+                  ...plugins
+                    .filter((p) => p.enabled && ['host-system', 'apache', 'npm', 'nginx'].includes(p.id))
+                    .map((p) => p.id),
+                  // f2b_events is no longer synced once the old plugin is off
+                  ...(fail2banPluginOn ? ['fail2ban'] : []),
+                ]}
+              />
 
-              {/* Accès rapide (favoris / récents), en second, après la recherche */}
-              <div className="mb-8">
-                <LogHistoryCard
-                  onOpenLog={(entry) => {
-                    navigate(`/log/${entry.pluginId}?file=${encodeURIComponent(entry.filePath)}`);
-                  }}
-                />
-              </div>
+              {/* Quick access (favorites / recent), second, after the search */}
+              <LogHistoryCard
+                onOpenLog={(entry) => {
+                  navigate(`/log/${entry.pluginId}?file=${encodeURIComponent(entry.filePath)}`);
+                }}
+              />
 
-              {/* Plus gros fichiers de logs (top 10, tous plugins) */}
-              <div className="mb-8">
-                <LargestFilesCard />
-              </div>
+              {/* Largest log files (top 10, all plugins) */}
+              <LargestFilesCard />
 
-              {/* Message si aucun plugin activé */}
+              {/* Message when no log plugin is enabled */}
               {plugins.filter(p => p.enabled && (p.id === 'host-system' || p.id === 'nginx' || p.id === 'apache' || p.id === 'npm')).length === 0 && (
-                <div className="text-center py-12 bg-theme-tertiary rounded-lg border border-theme-border mb-8">
+                <div className="text-center py-10 rounded-xl border lv-border lv-card">
                   <FileText size={48} className="mx-auto mb-4 text-gray-500" />
                   <p className="text-gray-400 mb-2">{t('dashboard.noPluginEnabledTitle')}</p>
                   <p className="text-sm text-gray-500">{t('dashboard.noPluginEnabledHint')}</p>
@@ -771,9 +765,9 @@ const App: React.FC = () => {
               )}
 
 
-              {/* Statistiques rapides des plugins de logs (repliées par défaut) */}
+              {/* Quick stats of the log plugins (collapsed by default) */}
               <QuickPluginStatsCard />
-            </>
+            </div>
           )}
         </main>
       </>

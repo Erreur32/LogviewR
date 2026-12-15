@@ -2276,3 +2276,15 @@ html[data-theme="elegant"] body[style*="background"] {
 }
 
 
+
+/* ==========================================================================
+   Card template of the Administration screens and dashboard widgets
+   (src/components/settings/SettingsUi.tsx). Colors come from the theme
+   variables, so every theme and the custom colors of the Theme screen apply.
+   ========================================================================== */
+.lv-card { background-color: var(--card-bg, var(--bg-card)); }
+.lv-card-head { background-color: var(--bg-secondary); }
+.lv-muted { background-color: var(--bg-secondary); }
+.lv-inset { background-color: var(--bg-primary); }
+.lv-border { border-color: var(--border-color); }
+.lv-divide > :not([hidden]) ~ :not([hidden]) { border-color: var(--border-color); }

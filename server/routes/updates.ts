@@ -138,6 +138,15 @@ async function checkDockerImageAvailable(version: string): Promise<boolean> {
   }
 }
 
+/** GitHub said the anonymous quota is spent: no call before this time (ms), even with force. */
+let rateLimitedUntil = 0;
+
+/** Remember the GitHub reset time from a 403/429 answer (falls back to 15 min). */
+function noteRateLimit(headers: Headers): void {
+  const reset = Number.parseInt(headers.get('x-ratelimit-reset') ?? '', 10);
+  rateLimitedUntil = Number.isFinite(reset) && reset * 1000 > Date.now() ? reset * 1000 : Date.now() + 15 * 60_000;
+}
+
 /**
  * GET /api/updates/check
  * Check for available updates from GitHub Container Registry
@@ -145,6 +154,24 @@ async function checkDockerImageAvailable(version: string): Promise<boolean> {
 router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
   const db = getDatabase();
   const force = req.query.force === 'true';
+  const readCache = (): { cachedAt: string; result: Record<string, unknown> } | null => {
+    try {
+      const row = db.prepare('SELECT value FROM app_config WHERE key = ?').get('update_check_cache') as { value: string } | undefined;
+      return row ? JSON.parse(row.value) : null;
+    } catch { return null; }
+  };
+  // Every answer goes through here, so a successful check is always cached (avoids GitHub rate limiting)
+  const reply = (result: { latestVersion?: string | null; error?: string } & Record<string, unknown>) => {
+    if (!result.error && result.latestVersion) {
+      try {
+        db.prepare(`
+          INSERT INTO app_config (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
+        `).run('update_check_cache', JSON.stringify({ cachedAt: new Date().toISOString(), result }));
+      } catch { /* non-critical */ }
+    }
+    return res.json({ success: true, result });
+  };
 
   // Check if update checking is enabled
   const updateConfigStmt = db.prepare('SELECT value FROM app_config WHERE key = ?');
@@ -163,31 +190,28 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
   }
 
   if (!updateCheckEnabled) {
-    return res.json({
-      success: true,
-      result: {
+    return reply({
         enabled: false,
         currentVersion: getCurrentVersion(),
         latestVersion: null,
         updateAvailable: false,
         message: 'Update checking is disabled'
-      }
-    });
+      });
   }
 
   // Return cached result if fresh enough (avoids GitHub API rate limiting)
-  if (!force) {
-    const cacheRow = db.prepare('SELECT value FROM app_config WHERE key = ?').get('update_check_cache') as { value: string } | undefined;
-    if (cacheRow) {
-      try {
-        const cached = JSON.parse(cacheRow.value) as { cachedAt: string; result: unknown };
-        const ageMs = Date.now() - new Date(cached.cachedAt).getTime();
-        if (ageMs < frequencyHours * 3_600_000) {
-          logger.debug('Updates', `Returning cached result (age ${Math.round(ageMs / 60_000)}min, ttl ${frequencyHours}h)`);
-          return res.json({ success: true, result: cached.result });
-        }
-      } catch { /* ignore malformed cache */ }
+  const cached = readCache();
+  if (!force && cached) {
+    const ageMs = Date.now() - new Date(cached.cachedAt).getTime();
+    if (ageMs < frequencyHours * 3_600_000) {
+      logger.debug('Updates', `Returning cached result (age ${Math.round(ageMs / 60_000)}min, ttl ${frequencyHours}h)`);
+      return res.json({ success: true, result: cached.result });
     }
+  }
+  // Quota spent: asking again only keeps it at zero for the whole LAN, wait for the reset
+  if (Date.now() < rateLimitedUntil) {
+    const error = `GitHub API rate limit exceeded. Next check after ${new Date(rateLimitedUntil).toLocaleTimeString('fr-FR')}.`;
+    return res.json({ success: true, result: cached ? { ...cached.result, error } : { enabled: true, currentVersion: getCurrentVersion(), latestVersion: null, updateAvailable: false, error } });
   }
 
   const currentVersion = getCurrentVersion();
@@ -296,9 +320,7 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
               } catch { /* non-critical */ }
             }
 
-            return res.json({
-              success: true,
-              result: {
+            return reply({
                 enabled: true,
                 currentVersion,
                 latestVersion,
@@ -307,11 +329,11 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
                 releaseNotes,
                 releaseSummary: summarizeReleaseNotes(fullNotes ?? releaseNotes),
                 error: undefined
-              }
-            });
+              });
           }
         }
-      } else if (tagsResponse.status === 403) {
+      } else if (tagsResponse.status === 403 || tagsResponse.status === 429) {
+        noteRateLimit(tagsResponse.headers);
         const rateLimitRemaining = tagsResponse.headers.get('x-ratelimit-remaining');
         const rateLimitReset = tagsResponse.headers.get('x-ratelimit-reset');
         const resetTime = rateLimitReset ? new Date(Number.parseInt(rateLimitReset) * 1000).toLocaleString('fr-FR') : 'unknown';
@@ -383,9 +405,7 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
           latestVersion = versionTags[0];
           updateAvailable = compareVersions(latestVersion, currentVersion) > 0;
           const changelogNotes = getReleaseNotesFromChangelog(latestVersion);
-          return res.json({
-            success: true,
-            result: {
+          return reply({
               enabled: true,
               currentVersion,
               latestVersion,
@@ -393,11 +413,11 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
               releaseNotes: changelogNotes,
               releaseSummary: summarizeReleaseNotes(changelogNotes),
               error: undefined
-            }
-          });
+            });
         }
       } else if (githubResponse.status === 401 || githubResponse.status === 403) {
         const rl = githubResponse.headers.get('x-ratelimit-remaining');
+        if (rl === '0') noteRateLimit(githubResponse.headers);
         lastError = rl === '0'
           ? 'GitHub API rate limit exceeded. Set GITHUB_TOKEN in .env for 5000 req/h instead of 60.'
           : 'GitHub API requires authentication for packages. Set GITHUB_TOKEN in .env.';
@@ -489,17 +509,14 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
               if (versionTags.length > 0) {
                 latestVersion = versionTags[0];
                 updateAvailable = compareVersions(latestVersion, currentVersion) > 0;
-                return res.json({
-                  success: true,
-                  result: {
+                return reply({
                     enabled: true,
                     currentVersion,
                     latestVersion,
                     updateAvailable,
                     releaseNotes: getReleaseNotesFromChangelog(latestVersion),
                     error: undefined
-                  }
-                });
+                  });
               }
             }
           } else if (graphqlData.errors) {
@@ -548,17 +565,14 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
           if (versionTags.length > 0) {
             latestVersion = versionTags[0];
             updateAvailable = compareVersions(latestVersion, currentVersion) > 0;
-            return res.json({
-              success: true,
-              result: {
+            return reply({
                 enabled: true,
                 currentVersion,
                 latestVersion,
                 updateAvailable,
                 releaseNotes: getReleaseNotesFromChangelog(latestVersion),
                 error: undefined
-              }
-            });
+              });
           } else {
             logger.debug('Updates', 'Docker Registry: no version tags after filtering');
           }
@@ -606,17 +620,7 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
     error: error || undefined
   };
 
-  // Cache successful results to avoid hitting GitHub API rate limits on every page load
-  if (!error && latestVersion) {
-    try {
-      db.prepare(`
-        INSERT INTO app_config (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
-      `).run('update_check_cache', JSON.stringify({ cachedAt: new Date().toISOString(), result }));
-    } catch { /* non-critical */ }
-  }
-
-  res.json({ success: true, result });
+  return reply(result);
 }));
 
 /**

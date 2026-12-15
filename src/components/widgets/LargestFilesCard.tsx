@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { HardDrive, ChevronDown, ChevronUp, RefreshCw, Archive, AlertTriangle, Server } from 'lucide-react';
+import { HardDrive, RefreshCw, Archive, AlertTriangle, Server } from 'lucide-react';
 import { api } from '../../api/client';
 import { getPluginIcon } from '../../utils/pluginIcons';
 import { Tooltip } from '../ui/Tooltip';
 import { formatBytes, displayPath } from '../../utils/constants';
 import { F2bTooltip, TT } from '../../pages/fail2ban/helpers';
 import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
+import { Switch } from '../settings/SettingsUi';
+import { CollapsibleCard } from '../settings/SettingsUi';
 
 /** Colour of each family of log types */
 const FAMILY_STYLE: Record<string, { color: string; border: string; bg: string }> = {
@@ -98,17 +100,6 @@ interface Props {
     limit?: number;
 }
 
-const Toggle: React.FC<{ checked: boolean; onChange: () => void; color?: string }> = ({ checked, onChange, color = 'bg-amber-500' }) => (
-    <div
-        role="switch"
-        aria-checked={checked}
-        onClick={onChange}
-        className={`relative w-8 h-4 rounded-full transition-colors duration-150 shrink-0 cursor-pointer ${checked ? color : 'bg-gray-700 hover:bg-gray-600'}`}
-    >
-        <div className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-transform duration-150 ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
-    </div>
-);
-
 export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
     const { t, i18n } = useTranslation();
     const [files, setFiles] = useState<LargestFileEntry[]>([]);
@@ -154,84 +145,68 @@ export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
     const thresholdLabel = formatBytes(LARGE_FILE_THRESHOLD);
 
     return (
-        <section className="bg-theme-tertiary rounded-xl border border-theme-border overflow-hidden">
-            <button
-                type="button"
-                onClick={() => setIsExpanded(prev => !prev)}
-                className="w-full flex items-center justify-between p-4 md:p-5 hover:bg-theme-secondary transition-colors"
-            >
-                <div className="flex items-center gap-3">
-                    <div className={`p-2 rounded-lg ${filesOverThreshold.length > 0 ? 'bg-red-500/20' : 'bg-orange-500/20'}`}>
-                        <HardDrive size={22} className={filesOverThreshold.length > 0 ? 'text-red-400' : 'text-orange-400'} />
-                    </div>
-                    <div className="text-left">
-                        <h2 className="text-sm md:text-base font-semibold text-theme-primary">
-                            {t('analytics.largestFilesTitle')}
-                        </h2>
-                        <p className="text-xs text-gray-500">{t('analytics.largestFilesDesc')}</p>
-                    </div>
-                    {filesOverThreshold.length > 0 && (
-                        <div className="flex items-center gap-1.5 px-2.5 py-1 bg-red-500/15 border border-red-500/30 rounded-full ml-auto">
-                            <AlertTriangle size={13} className="text-red-400" />
-                            <span className="text-xs font-semibold text-red-400 whitespace-nowrap">
-                                {filesOverThreshold.length} &gt; {thresholdLabel}
-                            </span>
-                        </div>
-                    )}
-                </div>
-                {isExpanded ? <ChevronUp size={18} className="text-gray-400" /> : <ChevronDown size={18} className="text-gray-400" />}
-            </button>
-
-            {isExpanded && (
-                <div className="px-4 md:px-6 pb-4 md:pb-6">
+        <CollapsibleCard
+            icon={HardDrive}
+            color={filesOverThreshold.length > 0 ? 'bg-red-500/15 text-red-400' : 'bg-orange-500/15 text-orange-400'}
+            title={t('analytics.largestFilesTitle')}
+            description={t('analytics.largestFilesDesc')}
+            badge={filesOverThreshold.length > 0 && (
+                <span className="flex items-center gap-1.5 px-2.5 py-1 bg-red-500/10 border border-red-500/30 rounded-full">
+                    <AlertTriangle size={13} className="text-red-400" />
+                    <span className="text-xs font-semibold text-red-400 whitespace-nowrap">
+                        {filesOverThreshold.length} &gt; {thresholdLabel}
+                    </span>
+                </span>
+            )}
+            expanded={isExpanded}
+            onToggle={() => setIsExpanded(prev => !prev)}
+        >
                     {/* Filter bar */}
-                    <div className="flex flex-wrap items-center gap-3 mb-4">
-                        <label className="flex items-center gap-2 cursor-pointer select-none group">
-                            <Toggle checked={showAll} onChange={() => setShowAll(v => !v)} color="bg-cyan-500" />
-                            <span className="text-xs text-gray-400 group-hover:text-gray-300">{t('analytics.showAll')}</span>
-                        </label>
-                        <div className="w-px h-4 bg-gray-700" />
-                        <label className="flex items-center gap-2 cursor-pointer select-none group">
-                            <Toggle checked={hideGz} onChange={() => setHideGz(v => !v)} />
-                            <span className="text-xs text-gray-400 group-hover:text-gray-300">{t('analytics.hideGz')}</span>
-                        </label>
-                        <label className="flex items-center gap-2 cursor-pointer select-none group">
-                            <Toggle checked={hideRotated} onChange={() => setHideRotated(v => !v)} />
-                            <span className="text-xs text-gray-400 group-hover:text-gray-300">{t('analytics.hideRotated')}</span>
-                        </label>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 py-3.5">
+                        {([
+                            [showAll, setShowAll, t('analytics.showAll')],
+                            [hideGz, setHideGz, t('analytics.hideGz')],
+                            [hideRotated, setHideRotated, t('analytics.hideRotated')],
+                        ] as const).map(([checked, set, label]) => (
+                            <label key={label} className="flex items-center gap-2 cursor-pointer select-none">
+                                <Switch enabled={checked} onChange={set} label={label} />
+                                <span className="text-sm text-gray-300">{label}</span>
+                            </label>
+                        ))}
                         {isLoading && <RefreshCw size={13} className="text-gray-500 animate-spin ml-auto" />}
                     </div>
 
+                    <div className="py-3.5">
                     {isLoading ? (
                         <div className="flex items-center justify-center py-6">
                             <RefreshCw className="w-5 h-5 text-gray-500 animate-spin" />
                             <span className="ml-2 text-gray-500 text-sm">{t('analytics.loading')}</span>
                         </div>
                     ) : filtered.length === 0 ? (
-                        <div className="bg-[#0a0a0a] rounded-lg p-4 border border-gray-700">
+                        <div className="rounded-lg px-4 py-2.5 border lv-border lv-inset">
                             <div className="text-sm text-gray-500">{t('analytics.noFilesFound')}</div>
                         </div>
                     ) : (
-                        <div className="bg-[#0a0a0a] rounded-lg border border-gray-700 overflow-hidden">
+                        <div className="rounded-lg border lv-border lv-inset overflow-hidden">
                             <div className="overflow-x-auto">
                                 <table className="w-full">
-                                    <thead className="bg-[#0f0f0f] border-b border-gray-800">
+                                    <thead className="lv-muted border-b lv-border">
                                         <tr>
-                                            <th className="px-4 py-3 text-left text-xs font-semibold text-gray-400 uppercase">#</th>
-                                            <th className="px-4 py-3 text-left text-xs font-semibold text-gray-400 uppercase">{t('analytics.tablePlugin')}</th>
-                                            <th className="px-4 py-3 text-left text-xs font-semibold text-gray-400 uppercase">{t('analytics.tablePath')}</th>
-                                            <th className="px-4 py-3 text-left text-xs font-semibold text-gray-400 uppercase">{t('analytics.tableDomain')}</th>
-                                            <th className="px-4 py-3 text-right text-xs font-semibold text-gray-400 uppercase">{t('analytics.tableSize')}</th>
-                                            <th className="px-4 py-3 text-center text-xs font-semibold text-gray-400 uppercase">{t('analytics.tableType')}</th>
+                                            <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">#</th>
+                                            <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">{t('analytics.tablePlugin')}</th>
+                                            <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">{t('analytics.tablePath')}</th>
+                                            <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">{t('analytics.tableDomain')}</th>
+                                            <th className="px-4 py-2.5 text-right text-xs font-semibold text-gray-500 uppercase tracking-wide">{t('analytics.tableSize')}</th>
+                                            <th className="px-4 py-2.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wide">{t('analytics.tableType')}</th>
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-gray-800">
+                                    <tbody className="divide-y lv-divide">
                                         {displayed.map((file, index) => {
                                             const isOversize = file.size > LARGE_FILE_THRESHOLD;
                                             return (
-                                            <tr key={`${file.pluginId}:${file.path}:${index}`} className={`hover:bg-[#0f0f0f] transition-colors ${isOversize ? 'bg-red-500/5 border-l-2 border-l-red-500/40' : ''}`}>
-                                                <td className="px-4 py-3 text-sm text-gray-400 font-mono">{index + 1}</td>
-                                                <td className="px-4 py-3">
+                                            <tr key={`${file.pluginId}:${file.path}:${index}`} className={`hover:bg-white/[0.03] transition-colors ${isOversize ? 'bg-red-500/5 border-l-2 border-l-red-500/40' : ''}`}>
+                                                <td className="px-4 py-2.5 text-sm text-gray-400 font-mono">{index + 1}</td>
+                                                <td className="px-4 py-2.5">
                                                     <div className="flex items-center gap-2">
                                                         <img
                                                             src={getPluginIcon(file.pluginId)}
@@ -246,7 +221,7 @@ export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
                                                         )}
                                                     </div>
                                                 </td>
-                                                <td className="px-4 py-3">
+                                                <td className="px-4 py-2.5">
                                                     <F2bTooltip
                                                         title={file.path.split('/').pop() || file.path}
                                                         color="muted"
@@ -272,7 +247,7 @@ export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
                                                         </a>
                                                     </F2bTooltip>
                                                 </td>
-                                                <td className="px-4 py-3">
+                                                <td className="px-4 py-2.5">
                                                     {/* Web logs only (Apache, Nginx, NPM): favicon fetched by the server, LAN sites too */}
                                                     {file.machine ? (
                                                         <div className="flex items-center gap-1.5 min-w-0" title={t('analytics.machineHelp')}>
@@ -291,13 +266,13 @@ export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
                                                         <span className="text-xs text-gray-600">-</span>
                                                     )}
                                                 </td>
-                                                <td className="px-4 py-3 text-right">
+                                                <td className="px-4 py-2.5 text-right">
                                                     <span className={`text-sm font-semibold whitespace-nowrap flex items-center justify-end gap-1.5 ${isOversize ? 'text-red-400' : 'text-white'}`}>
                                                         {isOversize && <AlertTriangle size={13} className="text-red-400 shrink-0" />}
                                                         {formatBytes(file.size)}
                                                     </span>
                                                 </td>
-                                                <td className="px-4 py-3 text-center">
+                                                <td className="px-4 py-2.5 text-center">
                                                     <div className="flex items-center justify-center gap-1.5 flex-wrap">
                                                         <TypeBadge type={file.type} />
                                                         <ArchiveBadge file={file} />
@@ -321,14 +296,13 @@ export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
                                 </table>
                             </div>
                             {showAll && (
-                                <div className="px-4 py-2 border-t border-gray-800 text-xs text-gray-600">
+                                <div className="px-4 py-2 border-t lv-border text-xs text-gray-600">
                                     {t('analytics.filesDisplayed', { count: filtered.length })}
                                 </div>
                             )}
                         </div>
                     )}
                 </div>
-            )}
-        </section>
+        </CollapsibleCard>
     );
 };
