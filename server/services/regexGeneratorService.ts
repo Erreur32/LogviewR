@@ -4,6 +4,11 @@
  * Service for automatically generating regex patterns from log lines
  */
 
+/** Longest sample line accepted (a real log line is far shorter); keeps the work per request small. */
+export const MAX_GENERATE_REGEX_CHARS = 8192;
+/** Most fields turned into named groups. */
+export const MAX_GENERATE_REGEX_TOKENS = 256;
+
 /**
  * Generate a regex pattern from a log line by detecting common patterns
  * 
@@ -17,6 +22,9 @@ export function generateRegexFromLogLine(logLine: string): {
 } {
     if (!logLine || logLine.trim().length === 0) {
         throw new Error('Log line cannot be empty');
+    }
+    if (logLine.length > MAX_GENERATE_REGEX_CHARS) {
+        throw new RangeError(`Log line too long (max ${MAX_GENERATE_REGEX_CHARS} characters)`);
     }
 
     // Patterns to detect
@@ -113,6 +121,10 @@ export function generateRegexFromLogLine(logLine: string): {
         tokens.push({ value: currentToken.trim(), type: inQuotes ? 'quoted' : inBrackets ? 'bracketed' : 'text' });
     }
 
+    if (tokens.length > MAX_GENERATE_REGEX_TOKENS) {
+        throw new RangeError(`Log line has too many fields (max ${MAX_GENERATE_REGEX_TOKENS})`);
+    }
+
     // Analyze tokens and assign group names
     const regexParts: string[] = [];
     const groupNames: string[] = [];
@@ -205,9 +217,8 @@ export function generateRegexFromLogLine(logLine: string): {
             // Get unique group name
             const groupName = getUniqueGroupName(baseGroupName);
             regexParts.push(`(?<${groupName}>${pattern})`);
-            if (!groupNames.includes(groupName)) {
-                groupNames.push(groupName);
-            }
+            // getUniqueGroupName never returns a name twice
+            groupNames.push(groupName);
             // Store group name in token for reference
             token.groupName = groupName;
         } else {

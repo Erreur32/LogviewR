@@ -152,7 +152,7 @@ C'est une autre fonction : elle ne bloque rien. Pendant l'analyse des erreurs (p
 À propos des **IP à exclure** :
 
 - La détection compare des adresses exactes : écrivez `192.168.1.10`, pas une plage comme `192.168.1.0/24`.
-- La même liste sert de « liste d'IP de confiance » à l'outil MCP `f2b_ban_ip`, qui refuse de bannir une adresse qui s'y trouve (ce contrôle-là accepte les plages CIDR). Cet outil appartient au plugin Fail2ban obsolète : il ne voit plus que l'historique importé une fois passé à l'intégration BanviewR en lecture seule ([BANVIEWR.fr.md](BANVIEWR.fr.md)), et la v0.18.0 le supprime.
+- Cette liste protégeait aussi l'outil MCP `f2b_ban_ip`. Cet outil a été supprimé dans la v0.18.16 (le serveur MCP de LogviewR est en lecture seule, les bannissements sont gérés par BanviewR, voir [BANVIEWR.fr.md](BANVIEWR.fr.md)).
 
 ## HTTPS et reverse proxy
 

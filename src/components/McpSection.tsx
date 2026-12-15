@@ -2,8 +2,8 @@
  * MCP Section
  *
  * Admin panel for LogviewR's MCP (Model Context Protocol) server: enable
- * toggle, write-action policy, human approval queue, derived status/heartbeat,
- * audit trail viewer, API tokens.
+ * toggle, remote HTTP access, derived status/heartbeat, audit trail viewer,
+ * API tokens. Every MCP tool is read-only (write tools removed in v0.18.16).
  * Layout (model: /settings/analysis): one outer Section, sub tabs, then one card per
  * topic; each setting = label + help on the left, control in the fixed right column.
  *
@@ -15,14 +15,13 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bot, Loader2, RefreshCw, CheckCircle, XCircle, AlertTriangle, Info, ShieldAlert, BookOpen, Key, Copy, Eye, EyeOff, Trash2, Globe, PenLine, Activity, BarChart3, ListChecks, Filter } from 'lucide-react';
+import { Bot, Loader2, RefreshCw, CheckCircle, XCircle, AlertTriangle, Info, ShieldAlert, BookOpen, Key, Copy, Eye, EyeOff, Trash2, Globe, Activity, BarChart3, ListChecks, Filter } from 'lucide-react';
 import { Section } from './SettingsSection';
 import { Switch, NumberField, SettingRow, SettingBlock, SettingsCard, MasterBar, FIELD_CLASS, SubTabBar, type SubTabItem } from './settings/SettingsUi';
 import { api } from '../api/client';
 import { useNotificationStore } from '../stores/notificationStore';
-import { McpApprovalsTab } from './McpApprovalsTab';
 
-type McpSubTab = 'overview' | 'approvals' | 'audit' | 'tokens';
+type McpSubTab = 'overview' | 'audit' | 'tokens';
 
 interface McpStatus {
     enabled: boolean;
@@ -31,20 +30,6 @@ interface McpStatus {
     success: number;
     error: number;
     rejectedUnconfirmed: number;
-    pendingCount: number;
-}
-
-type McpApprovalMode = 'weakening' | 'all' | 'none';
-
-const APPROVAL_MODE_KEYS: Record<McpApprovalMode, string> = {
-    weakening: 'mcp.overview.approvalModeWeakening',
-    all: 'mcp.overview.approvalModeAll',
-    none: 'mcp.overview.approvalModeNone'
-};
-
-interface McpWriteConfig {
-    writeEnabled: boolean;
-    approvalMode: McpApprovalMode;
 }
 
 interface McpAuditEntry {
@@ -168,8 +153,6 @@ const OverviewTab: React.FC = () => {
     const [httpConfig, setHttpConfig] = useState<McpHttpConfig | null>(null);
     const [httpSaving, setHttpSaving] = useState(false);
     const [allowlistDraft, setAllowlistDraft] = useState('');
-    const [writeConfig, setWriteConfig] = useState<McpWriteConfig | null>(null);
-    const [writeSaving, setWriteSaving] = useState(false);
 
     const loadStatus = useCallback(async () => {
         try {
@@ -194,33 +177,7 @@ const OverviewTab: React.FC = () => {
         }
     }, [addAction, t]);
 
-    const loadWriteConfig = useCallback(async () => {
-        try {
-            const res = await api.get<McpWriteConfig>('/api/mcp/write-config');
-            if (res.success && res.result) setWriteConfig(res.result);
-        } catch {
-            addAction(t('mcp.loadError'), false);
-        }
-    }, [addAction, t]);
-
-    useEffect(() => { loadStatus(); loadHttpConfig(); loadWriteConfig(); }, [loadStatus, loadHttpConfig, loadWriteConfig]);
-
-    const saveWriteConfig = async (patch: Partial<McpWriteConfig>) => {
-        setWriteSaving(true);
-        try {
-            const res = await api.post<McpWriteConfig>('/api/mcp/write-config', patch);
-            if (res.success && res.result) {
-                setWriteConfig(res.result);
-                addAction(t('mcp.saveSuccess'), true);
-            } else {
-                addAction(t('mcp.saveError'), false);
-            }
-        } catch {
-            addAction(t('mcp.saveError'), false);
-        } finally {
-            setWriteSaving(false);
-        }
-    };
+    useEffect(() => { loadStatus(); loadHttpConfig(); }, [loadStatus, loadHttpConfig]);
 
     const toggleEnabled = async () => {
         if (!status) return;
@@ -288,7 +245,6 @@ const OverviewTab: React.FC = () => {
     }
 
     const enabled = !!status?.enabled;
-    const writeOn = !!writeConfig?.writeEnabled;
     const httpOn = !!httpConfig?.httpEnabled;
     const stats: { value: number; label: string; cls: string }[] = [
         { value: status?.total ?? 0, label: t('mcp.overview.statsTotal'), cls: 'text-white' },
@@ -310,39 +266,6 @@ const OverviewTab: React.FC = () => {
             />
 
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
-                {/* Write actions (fail2ban) */}
-                <SettingsCard icon={PenLine} color="bg-amber-500/15 text-amber-400" title={t('mcp.overview.writeTitle')}>
-                    <SettingRow label={t('mcp.overview.writeEnabledLabel')} help={t('mcp.overview.writeEnabledDesc')}>
-                        <StateSwitch
-                            on={writeOn}
-                            onChange={(v) => saveWriteConfig({ writeEnabled: v })}
-                            disabled={writeSaving || !writeConfig}
-                            busy={writeSaving}
-                            label={t('mcp.overview.writeEnabledLabel')}
-                            onLabel={t('mcp.overview.statusEnabled')}
-                            offLabel={t('mcp.overview.statusDisabled')}
-                        />
-                    </SettingRow>
-                    <SettingRow sub label={t('mcp.overview.approvalModeLabel')} help={t('mcp.overview.approvalModeDesc')} htmlFor="mcp-approval-mode">
-                        <select
-                            id="mcp-approval-mode"
-                            title={t(APPROVAL_MODE_KEYS[writeConfig?.approvalMode ?? 'weakening'])}
-                            value={writeConfig?.approvalMode ?? 'weakening'}
-                            disabled={writeSaving || !writeConfig}
-                            onChange={(e) => saveWriteConfig({ approvalMode: e.target.value as McpApprovalMode })}
-                            className={`w-48 ${FIELD_CLASS} disabled:opacity-50`}
-                        >
-                            {(Object.keys(APPROVAL_MODE_KEYS) as McpApprovalMode[]).map((mode) => (
-                                <option key={mode} value={mode}>{t(APPROVAL_MODE_KEYS[mode])}</option>
-                            ))}
-                        </select>
-                    </SettingRow>
-                    {writeOn && writeConfig?.approvalMode === 'none' && (
-                        <Note tone="danger">{t('mcp.overview.approvalNoneWarning')}</Note>
-                    )}
-                    <Note tone="warn">{t('mcp.overview.promptInjectionNote')}</Note>
-                </SettingsCard>
-
                 {/* Remote HTTP transport */}
                 <SettingsCard icon={Globe} color="bg-cyan-500/15 text-cyan-400" title={t('mcp.overview.httpTitle')}>
                     <SettingRow label={t('mcp.overview.httpEnabledLabel')} help={t('mcp.overview.httpEnabledDesc')}>
@@ -550,7 +473,6 @@ const TokensTab: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [creating, setCreating] = useState(false);
     const [name, setName] = useState('');
-    const [scope, setScope] = useState<McpTokenScope>('read');
     const [expiresInDays, setExpiresInDays] = useState(90);
     const [neverExpires, setNeverExpires] = useState(false);
     const [createError, setCreateError] = useState<string | null>(null);
@@ -583,7 +505,6 @@ const TokensTab: React.FC = () => {
         try {
             const res = await api.post<{ ok: boolean; error?: string; token?: McpApiTokenRecord & { token: string } }>('/api/mcp/tokens', {
                 name: name.trim(),
-                scope,
                 expiresInDays,
                 neverExpires,
             });
@@ -678,17 +599,6 @@ const TokensTab: React.FC = () => {
                                 className={`w-48 placeholder-gray-500 ${FIELD_CLASS}`}
                             />
                         </SettingRow>
-                        <SettingRow label={t('mcp.tokens.scopeLabel')} htmlFor="mcp-token-scope">
-                            <select
-                                id="mcp-token-scope"
-                                value={scope}
-                                onChange={(e) => setScope(e.target.value as McpTokenScope)}
-                                className={`w-48 ${FIELD_CLASS}`}
-                            >
-                                <option value="read">{t('mcp.tokens.scopeRead')}</option>
-                                <option value="read_write">{t('mcp.tokens.scopeReadWrite')}</option>
-                            </select>
-                        </SettingRow>
                         <SettingRow label={t('mcp.tokens.expiryTitle')} help={t('mcp.tokens.expiryDesc')} disabled={neverExpires}>
                             <NumberField
                                 label={t('mcp.tokens.expiryTitle')}
@@ -780,20 +690,9 @@ const TokensTab: React.FC = () => {
 export const McpSection: React.FC = () => {
     const { t } = useTranslation();
     const [subTab, setSubTab] = useState<McpSubTab>('overview');
-    const [pendingCount, setPendingCount] = useState(0);
-
-    // Badge stays accurate on every sub-tab, not only while the Approvals tab is mounted.
-    const loadPendingCount = useCallback(async () => {
-        try {
-            const res = await api.get<McpStatus>('/api/mcp/status');
-            if (res.success && res.result) setPendingCount(res.result.pendingCount);
-        } catch { /* badge is best-effort */ }
-    }, []);
-    useEffect(() => { loadPendingCount(); }, [loadPendingCount, subTab]);
 
     const tabs: SubTabItem<McpSubTab>[] = [
         { id: 'overview', label: t('mcp.subTabs.overview') },
-        { id: 'approvals', label: t('mcp.subTabs.approvals'), count: pendingCount },
         { id: 'tokens', label: t('mcp.subTabs.tokens') },
         { id: 'audit', label: t('mcp.subTabs.audit') },
     ];
@@ -809,7 +708,6 @@ export const McpSection: React.FC = () => {
                 />
 
                 {subTab === 'overview' && <OverviewTab />}
-                {subTab === 'approvals' && <McpApprovalsTab onCountChange={setPendingCount} />}
                 {subTab === 'tokens' && <TokensTab />}
                 {subTab === 'audit' && <AuditTab />}
             </div>

@@ -322,11 +322,6 @@ Auth: admin on the whole router. Rate limit: 30/min. See [MCP_SERVER.md](MCP_SER
 | GET | `/config` | MCP server settings |
 | POST | `/config` | Save MCP settings |
 | GET | `/status` | MCP status |
-| GET | `/write-config` | Write tools settings |
-| POST | `/write-config` | Save write tools settings |
-| GET | `/pending` | Write actions waiting for approval |
-| POST | `/pending/:id/approve` | Approve a pending action |
-| POST | `/pending/:id/reject` | Reject a pending action |
 | GET | `/audit` | MCP audit log |
 | GET | `/http-config` | Remote HTTP transport settings |
 | POST | `/http-config` | Save remote HTTP settings |

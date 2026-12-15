@@ -35,8 +35,15 @@ export const MAX_ENTRIES_PER_DAY_FILE = 200_000;
 /** Longest url, user agent or referer kept in the cache (client-written fields). */
 export const MAX_FIELD_CHARS = 512;
 
+/** Entries kept across every (day, file) of the cache; beyond it each file keeps its newest share. */
+export const MAX_CACHED_ENTRIES_TOTAL = 1_000_000;
+
+/**
+ * Own copy of a field, at most MAX_FIELD_CHARS long. Parser captures and slice() can be views
+ * of the whole log line in V8, so keeping them would keep every full line in memory.
+ */
 const clip = (v: string | undefined): string | undefined =>
-    v !== undefined && v.length > MAX_FIELD_CHARS ? v.slice(0, MAX_FIELD_CHARS) : v;
+    v === undefined ? undefined : Buffer.from(v.length > MAX_FIELD_CHARS ? v.slice(0, MAX_FIELD_CHARS) : v, 'utf8').toString('utf8');
 
 /** Keep only the newest MAX_ENTRIES_PER_DAY_FILE entries. */
 function capEntries(entries: ParsedAccessEntry[]): ParsedAccessEntry[] {
@@ -55,7 +62,7 @@ interface CachedFile {
 /** Only the fields the daily aggregate uses: keeps the per-day cache small. */
 function compact(entries: ParsedAccessEntry[]): ParsedAccessEntry[] {
     return entries.map((e) => ({
-        ip: e.ip, status: e.status, size: e.size, url: clip(e.url),
+        ip: clip(e.ip), status: e.status, size: e.size, url: clip(e.url),
         userAgent: clip(e.userAgent), referer: clip(e.referer), timestamp: e.timestamp
     }));
 }
@@ -79,6 +86,22 @@ export class IncrementalDayReader {
         for (const key of this.cache.keys()) {
             if (!this.touched.has(key)) this.cache.delete(key);
         }
+        const total = this.entryCount;
+        if (total <= MAX_CACHED_ENTRIES_TOTAL) return;
+        const ratio = MAX_CACHED_ENTRIES_TOTAL / total;
+        for (const cached of this.cache.values()) {
+            const keep = Math.floor(cached.entries.length * ratio);
+            // slice(-0) would keep everything
+            cached.entries = keep > 0 ? cached.entries.slice(-keep) : [];
+        }
+        logger.warn('LogAnalyticsRollup', `Rollup cache over ${MAX_CACHED_ENTRIES_TOTAL} entries (${total}): oldest entries of each file dropped`);
+    }
+
+    /** Entries kept across all cached (day, file) pairs (tests and diagnostics). */
+    get entryCount(): number {
+        let total = 0;
+        for (const cached of this.cache.values()) total += cached.entries.length;
+        return total;
     }
 
     /** Number of cached (day, file) pairs (tests and diagnostics). */

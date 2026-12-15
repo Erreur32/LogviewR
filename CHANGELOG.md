@@ -5,6 +5,29 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.16] - 2026-12-15
+
+### For users
+
+- **MCP is now read-only:** the MCP write tools (`f2b_ban_ip`, `f2b_unban_ip`, `f2b_jail_start`, `f2b_jail_stop`, `mcp_pending_status`) are removed. Bans are handled by BanviewR; an AI agent connected to LogviewR can still read logs, jails, ban history and threats, but can no longer ban, unban or stop a jail. Settings > MCP loses the "Actions d'écriture" card and the "Approbations" tab; new MCP tokens are always read-only. The MCP audit history is kept.
+- **Log analysis of a very large file:** "Analyze" on a file excluded from the batch now reads its last 200,000 lines (the details window says so) instead of the whole file, and runs one file at a time.
+
+### Security
+
+Fixes from the run-5 security audit (static review of v0.18.15):
+
+- **Open files left behind, medium:** a capped read of a log with short lines (for example the 10,000-line backlog of the live tail, or format detection) stopped early without closing the file, leaking one descriptor per request until the server ran out of them. Every early stop now closes the file (and the gzip stream).
+- **Regex generator, medium:** `POST /api/log-viewer/generate-regex` had no size limit and its work grew with the square of the number of fields, so one large request could block the server. Lines are now limited to 8192 characters and 256 fields.
+- **Single-file analysis, low:** `analyze-file` read the whole file into memory, and several requests on large files could run at once. It now keeps the last 200,000 lines (read backwards), runs one analysis at a time and shares a running analysis of the same file.
+- **Daily statistics (hardening):** the rollup cache copies the trimmed fields (a slice could keep the whole log line in memory) and holds at most 1,000,000 entries across all days and files.
+- **MCP write tools removed:** the run-5 findings on them (rate limit race, jail name read as a fail2ban option) no longer apply.
+
+### Technical
+
+- `logReaderService.readLogFile` destroys its streams in a `finally`; `readLastLinesStreaming` trims its window in batches. `regexGeneratorService`: `MAX_GENERATE_REGEX_CHARS`, `MAX_GENERATE_REGEX_TOKENS` (RangeError, 400 from the route). `errorSummaryService.analyzeSingleFile`: `ANALYZE_FILE_MAX_LINES`, queue + in-flight map, `analyzedLastLines`. `incrementalDayReader`: `MAX_CACHED_ENTRIES_TOTAL`, `entryCount`.
+- Removed `server/mcp/auditGate.ts`, `pendingApproval.ts`, `writeActions.ts`, `tools/fail2banWriteTools.ts`, `database/models/McpPendingAction.ts`, `src/components/McpApprovalsTab.tsx`, routes `/api/mcp/write-config` and `/api/mcp/pending*`; `mcp_pending_actions` is no longer created (an existing table is kept). `LOGVIEWR_MCP_SCOPE` and `LOGVIEWR_MCP_WRITE_RATE_LIMIT` have no effect.
+- Tests: `server/services/__tests__/v01816Caps.test.ts` (fd release on early stop, regex generator bounds).
+
 ## [0.18.15] - 2026-12-15
 
 ### For users

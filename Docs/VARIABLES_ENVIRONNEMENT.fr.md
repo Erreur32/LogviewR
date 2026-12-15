@@ -49,9 +49,9 @@ Détails, configuration des clients et modèle de sécurité : [MCP_SERVER.md](.
 
 | Variable | Défaut | Effet |
 |---|---|---|
-| `LOGVIEWR_MCP_ACTOR` | `unknown-mcp-agent` | Transport stdio : nom d'acteur inscrit dans la piste d'audit des actions d'écriture. Les appels HTTP utilisent `http:<nom du jeton>` à la place. |
-| `LOGVIEWR_MCP_SCOPE` | `read` | Transport stdio : seule la valeur `read_write` active les outils d'écriture (ban/unban, démarrage/arrêt de jail) ; toute autre valeur vaut lecture seule. Les actions d'écriture doivent aussi être activées dans Réglages > MCP. |
-| `LOGVIEWR_MCP_WRITE_RATE_LIMIT` | `5` | Nombre maximal d'actions d'écriture confirmées par fenêtre de 60 s. |
+| `LOGVIEWR_MCP_ACTOR` | `unknown-mcp-agent` | Transport stdio : nom d'acteur qui identifie l'appelant stdio (piste d'audit, `logviewr://mcp/audit/recent`). Les appels HTTP utilisent `http:<nom du jeton>` à la place. |
+| `LOGVIEWR_MCP_SCOPE` | aucune | Ignorée depuis la v0.18.16 : tous les outils MCP sont en lecture seule. |
+| `LOGVIEWR_MCP_WRITE_RATE_LIMIT` | aucune | Ignorée depuis la v0.18.16 (plus aucun outil MCP d'écriture). |
 | `LOGVIEWR_MCP_TOKEN` | aucune | Pas lue par LogviewR : variable côté client, utilisée dans les exemples de configuration MCP pour porter le jeton bearer HTTP. |
 | `MCP_HTTP_ALLOWED_IPS` | aucune (plages LAN privées et boucle locale quand aucune liste n'existe) | IP ou CIDR, séparés par des virgules, autorisés sur `/mcp`, fusionnés avec la liste saisie dans Réglages > MCP (impossible à assouplir depuis l'interface). Sans effet tant que le transport HTTP est désactivé (par défaut). |
 | `MCP_HTTP_ALLOWED_ORIGINS` | aucune | Valeurs `Origin` acceptées sur `/mcp`, séparées par des virgules, seulement pour les clients dans un navigateur (protection contre le DNS rebinding). Les clients natifs n'envoient pas d'`Origin`. |

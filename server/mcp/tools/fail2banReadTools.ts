@@ -1,10 +1,11 @@
 /**
  * Read-only fail2ban MCP tools
  *
- * All tools here are pure reads — no confirm gate, no audit entry (audit is
- * reserved for write actions per the MCP server plan).
+ * All tools here are pure reads. LogviewR's MCP server has no write tool: bans are
+ * handled by BanviewR (the f2b_* write tools were removed in v0.18.16).
  */
 
+import { isIP } from 'node:net';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Fail2banClientExec } from '../../plugins/fail2ban/Fail2banClientExec.js';
@@ -13,7 +14,9 @@ import { getF2banMetrics } from '../../services/metricsService.js';
 import { attackCorrelationService } from '../../services/attackCorrelationService.js';
 import { lookupIp } from '../../services/ipLookupService.js';
 import { jsonResult, untrustedJsonResult, errorResult, withMcpGuard } from '../mcpConfig.js';
-import { ipLiteralSchema } from '../writeActions.js';
+
+/** A single IP literal, so the MCP SDK rejects malformed values before the handler runs. */
+const ipLiteralSchema = z.string().trim().refine((v) => isIP(v) !== 0, 'Must be a single IPv4 or IPv6 address');
 
 const WHOIS_TTL_SECONDS = 7 * 86400;
 

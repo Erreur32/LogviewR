@@ -152,7 +152,7 @@ This is a different feature: it does not block anything. During the error analys
 Notes on **Excluded IPs**:
 
 - The detection compares exact addresses: write `192.168.1.10`, not a range like `192.168.1.0/24`.
-- The same list is the "trusted IP allowlist" used by the `f2b_ban_ip` MCP tool, which refuses to ban an address in it (this check does accept CIDR ranges). That tool belongs to the deprecated Fail2ban plugin: it only sees imported history once you move to the read-only BanviewR integration ([BANVIEWR.md](BANVIEWR.md)), and v0.18.0 removes it.
+- This list used to also guard the `f2b_ban_ip` MCP tool. That tool was removed in v0.18.16 (LogviewR's MCP server is read-only, bans are handled by BanviewR, see [BANVIEWR.md](BANVIEWR.md)).
 
 ## HTTPS and reverse proxy
 

@@ -56,7 +56,7 @@ function isOriginAllowed(req: Request): boolean {
     return !origin || getMcpHttpAllowedOrigins().includes(origin);
 }
 
-/** Dedicated rate limit for /mcp, independent of the confirmed-write limit inside auditGate.ts. */
+/** Dedicated rate limit for /mcp. */
 export const mcpHttpRateLimit = expressRateLimit({
     windowMs: 60_000,
     max: 60,

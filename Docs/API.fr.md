@@ -322,11 +322,6 @@ Accès : admin sur tout le routeur. Limite de débit : 30/min. Voir [MCP_SERVER.
 | GET | `/config` | Réglages du serveur MCP |
 | POST | `/config` | Enregistrer les réglages MCP |
 | GET | `/status` | État du MCP |
-| GET | `/write-config` | Réglages des outils d'écriture |
-| POST | `/write-config` | Enregistrer les réglages des outils d'écriture |
-| GET | `/pending` | Actions d'écriture en attente d'approbation |
-| POST | `/pending/:id/approve` | Approuver une action en attente |
-| POST | `/pending/:id/reject` | Refuser une action en attente |
 | GET | `/audit` | Journal d'audit MCP |
 | GET | `/http-config` | Réglages du transport HTTP distant |
 | POST | `/http-config` | Enregistrer les réglages HTTP distants |

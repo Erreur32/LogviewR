@@ -134,6 +134,8 @@ export interface ErrorFileSummary {
     topErrors: UniqueErrorSample[];
     /** 403/401, injection-pattern, and bruteforce findings (access log plugins only, when securityCheckEnabled). */
     suspiciousFindings?: SuspiciousFinding[];
+    /** Set when a single-file analysis kept only the newest lines (their number). */
+    analyzedLastLines?: number;
 }
 
 type SeverityBucket = 'error' | 'warn' | 'info' | 'debug';
@@ -551,15 +553,36 @@ async function computeErrorSummary(onProgress?: ErrorSummaryProgressCallback): P
     return { files, analysisErrors, skippedLargeFiles };
 }
 
+/** Lines analyzed at most by analyzeSingleFile: the newest ones, so memory stays bounded. */
+export const ANALYZE_FILE_MAX_LINES = 200_000;
+
+type SingleFileResult = { summary: ErrorFileSummary | null; error: string | null };
+/** Same file asked again while it runs: share the running analysis. */
+const singleFileInFlight = new Map<string, Promise<SingleFileResult>>();
+/** One analysis at a time across all files (each holds up to ANALYZE_FILE_MAX_LINES lines). */
+let singleFileQueue: Promise<unknown> = Promise.resolve();
+
 /**
- * Analyze a single file completely (full file read, for large files excluded from batch).
- * Uses streaming to avoid loading the whole file into memory.
+ * Analyze one large file excluded from the batch: its last ANALYZE_FILE_MAX_LINES lines, read
+ * backwards in chunks. Requests run one at a time; a request for a file already being analyzed
+ * gets the same result.
  */
-export async function analyzeSingleFile(
+export function analyzeSingleFile(pluginId: string, filePath: string, readCompressed: boolean): Promise<SingleFileResult> {
+    const key = `${pluginId}\0${filePath}`;
+    const running = singleFileInFlight.get(key);
+    if (running) return running;
+    const task = singleFileQueue.then(() => analyzeSingleFileNow(pluginId, filePath, readCompressed));
+    singleFileQueue = task.catch(() => undefined);
+    const shared = task.finally(() => singleFileInFlight.delete(key));
+    singleFileInFlight.set(key, shared);
+    return shared;
+}
+
+async function analyzeSingleFileNow(
     pluginId: string,
     filePath: string,
     readCompressed: boolean
-): Promise<{ summary: ErrorFileSummary | null; error: string | null }> {
+): Promise<SingleFileResult> {
     const fileName = filePath.split('/').pop() ?? filePath;
     const logType = 'error';
 
@@ -570,8 +593,7 @@ export async function analyzeSingleFile(
         }
         const fileSize = fileInfo.size;
 
-        const lines = await logReaderService.readLogFile(filePath, {
-            maxLines: 0,
+        const lines = await logReaderService.readLastLines(filePath, ANALYZE_FILE_MAX_LINES, {
             encoding: 'utf8',
             readCompressed
         });
@@ -605,7 +627,8 @@ export async function analyzeSingleFile(
             countWarnTag: countWarnTag || undefined,
             uniqueErrorsBySeverity: uniqueDetail.uniqueErrorsBySeverity,
             topErrors: uniqueDetail.topErrors,
-            suspiciousFindings: suspiciousFindings.length > 0 ? suspiciousFindings : undefined
+            suspiciousFindings: suspiciousFindings.length > 0 ? suspiciousFindings : undefined,
+            analyzedLastLines: lines.length >= ANALYZE_FILE_MAX_LINES ? lines.length : undefined
         };
         return { summary, error: null };
     } catch (e) {

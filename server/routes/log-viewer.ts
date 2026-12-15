@@ -2402,6 +2402,9 @@ router.post('/generate-regex', async (req, res) => {
             result
         });
     } catch (error) {
+        if (error instanceof RangeError) {
+            return res.status(400).json({ success: false, error: { code: 'LOG_LINE_TOO_LARGE', message: error.message } });
+        }
         logger.error('LogViewer', 'Failed to generate regex:', error);
         res.status(500).json({ 
             error: error instanceof Error ? error.message : 'Failed to generate regex' 
