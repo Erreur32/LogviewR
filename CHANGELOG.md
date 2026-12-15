@@ -5,6 +5,12 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.18] - 2026-12-15
+
+### Technical
+
+- Removed dead code left after v0.18.17: the `server/plugins/notification/` plugin (never registered since the Notifications settings tab replaced it, webhooks removed in v0.18.17) and the front `historyStore`, which polled `/api/notifications`, `/api/calls` and `/api/connection/logs` (routes that do not exist in LogviewR) and was never read. The matching `API_ROUTES` constants are gone too. No visible change.
+
 ## [0.18.17] - 2026-12-15
 
 ### For users

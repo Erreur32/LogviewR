@@ -67,8 +67,7 @@ import { fetchEnvironmentInfo } from './constants/version';
 import { startTabTimer, dispatchTabLoaded } from './utils/tabTimer';
 import {
   useUserAuthStore,
-  useConnectionStore,
-  useHistoryStore
+  useConnectionStore
 } from './stores';
 import { api } from './api/client';
 import { usePluginStore } from './stores/pluginStore';

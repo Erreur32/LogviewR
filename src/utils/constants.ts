@@ -107,9 +107,6 @@ export const API_ROUTES = {
   // VM
   VM: '/api/vm',
 
-  // Calls
-  CALLS: '/api/calls',
-
   // Contacts
   CONTACTS: '/api/contacts',
 
@@ -142,13 +139,7 @@ export const API_ROUTES = {
   SETTINGS_SWITCH: '/api/settings/switch',
   SETTINGS_LCD: '/api/settings/lcd',
   SETTINGS_LAN: '/api/settings/lan',
-  SETTINGS_CONNECTION: '/api/settings/connection',
-
-  // Connection Logs
-  CONNECTION_LOGS: '/api/connection/logs',
-
-  // Notifications
-  NOTIFICATIONS: '/api/notifications'
+  SETTINGS_CONNECTION: '/api/settings/connection'
 } as const;
 
 // Device type icons mapping

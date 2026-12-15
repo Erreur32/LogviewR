@@ -14,8 +14,6 @@ import { ApacheLogPlugin } from '../plugins/apache/ApacheLogPlugin.js';
 import { NpmLogPlugin } from '../plugins/npm/NpmLogPlugin.js';
 import { BanviewrPlugin } from '../plugins/banviewr/BanviewrPlugin.js';
 import { getBanviewrConfig } from './banviewrClient.js';
-// Analysis and Notification are now options in Settings, not plugins
-// import { NotificationPlugin } from '../plugins/notification/NotificationPlugin.js';
 
 export class PluginManager {
     private plugins: Map<string, IPlugin> = new Map();
