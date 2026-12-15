@@ -814,6 +814,31 @@ class UrlOriginTracker {
     }
 }
 
+/**
+ * Count one request of a URL (cut to 80 chars): hits, unique visitor IPs and where it was
+ * requested. Returns the URL key used.
+ */
+function countUrlHit(
+    e: ParsedAccessEntry,
+    countMap: Map<string, number>,
+    visitorsMap: Map<string, Set<string>>,
+    origins: UrlOriginTracker
+): string {
+    const key = (e.url || '-').trim() || '-';
+    const urlKey = key.length > 80 ? key.slice(0, 77) + '...' : key;
+    countMap.set(urlKey, (countMap.get(urlKey) ?? 0) + 1);
+    origins.add(urlKey, e);
+    if (e.ip) {
+        let set = visitorsMap.get(urlKey);
+        if (!set) {
+            set = new Set<string>();
+            visitorsMap.set(urlKey, set);
+        }
+        set.add(e.ip);
+    }
+    return urlKey;
+}
+
 export function computeTopUrlsWithExtras(
     entries: ParsedAccessEntry[],
     limit: number
@@ -827,18 +852,7 @@ export function computeTopUrlsWithExtras(
     const total = entries.length;
 
     for (const e of entries) {
-        const key = (e.url || '-').trim() || '-';
-        const urlKey = key.length > 80 ? key.slice(0, 77) + '...' : key;
-        countMap.set(urlKey, (countMap.get(urlKey) ?? 0) + 1);
-        origins.add(urlKey, e);
-        if (e.ip) {
-            let set = visitorsMap.get(urlKey);
-            if (!set) {
-                set = new Set<string>();
-                visitorsMap.set(urlKey, set);
-            }
-            set.add(e.ip);
-        }
+        const urlKey = countUrlHit(e, countMap, visitorsMap, origins);
         txMap.set(urlKey, (txMap.get(urlKey) ?? 0) + (typeof e.size === 'number' ? e.size : 0));
         const method = (e.method || 'UNKNOWN').trim() || 'UNKNOWN';
         let m = methodMap.get(urlKey);
@@ -948,18 +962,7 @@ export function computeTop404Urls(
     const total = notFoundEntries.length;
 
     for (const e of notFoundEntries) {
-        const key = (e.url || '-').trim() || '-';
-        const urlKey = key.length > 80 ? key.slice(0, 77) + '...' : key;
-        countMap.set(urlKey, (countMap.get(urlKey) ?? 0) + 1);
-        origins.add(urlKey, e);
-        if (e.ip) {
-            let set = visitorsMap.get(urlKey);
-            if (!set) {
-                set = new Set<string>();
-                visitorsMap.set(urlKey, set);
-            }
-            set.add(e.ip);
-        }
+        const urlKey = countUrlHit(e, countMap, visitorsMap, origins);
     }
 
     return Array.from(countMap.entries())

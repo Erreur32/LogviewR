@@ -379,6 +379,28 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         }
     };
 
+    /** One configured log file: enable box, path, access warning, type, delete button */
+    const renderConfiguredFileRow = (file: { path: string; type: string; enabled: boolean }, idx: number) => (
+        <div key={idx} className="flex items-center gap-2 p-1.5 bg-[#1a1a1a] rounded border border-gray-700">
+            <input
+                type="checkbox"
+                checked={file.enabled}
+                onChange={(e) => toggleLogFile(file.path, e.currentTarget.closest('div'))}
+                className="w-3.5 h-3.5 rounded border-gray-600 bg-[#1a1a1a] text-cyan-500 focus:ring-cyan-500"
+            />
+            <span className={`flex-1 text-xs ${file.enabled ? 'text-white' : 'text-gray-500'} truncate`}>{file.path}</span>
+            <PathAccessBadge status={pathAccess.files[file.path]} />
+            <span className="text-xs text-gray-500 px-1.5 py-0.5 bg-gray-800 rounded">{file.type}</span>
+            <button
+                type="button"
+                onClick={(e) => removeLogFile(file.path, e.currentTarget.closest('div'))}
+                className="text-xs px-1.5 py-1 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded transition-colors"
+            >
+                <Trash2 size={12} />
+            </button>
+        </div>
+    );
+
     // host-system: configured files that are not in the OS default list (added by hand)
     const manualLogFiles = useMemo(() => {
         const defaults = new Set(defaultLogFiles.map(f => f.path));
@@ -403,7 +425,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
             setIsSystemFilesExpanded(true);
             setIsRotationDetectedFilesExpanded(true);
             setIsSupplementaryFilesExpanded(true);
-            loadDetectedFiles();
+            void loadDetectedFiles();
         }
         setIsDetectedFilesExpanded(!isDetectedFilesExpanded);
     };
@@ -1579,26 +1601,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                                         {manualLogFiles.length === 0 ? (
                                                             <div className="text-center py-2 text-gray-500 text-xs">{t('pluginOptions.noManualFiles')}</div>
                                                         ) : (
-                                                            manualLogFiles.map((file, idx) => (
-                                                                <div key={idx} className="flex items-center gap-2 p-1.5 bg-[#1a1a1a] rounded border border-gray-700">
-                                                                    <input
-                                                                        type="checkbox"
-                                                                        checked={file.enabled}
-                                                                            onChange={(e) => toggleLogFile(file.path, e.currentTarget.closest('div'))}
-                                                                        className="w-3.5 h-3.5 rounded border-gray-600 bg-[#1a1a1a] text-cyan-500 focus:ring-cyan-500"
-                                                                    />
-                                                                    <span className={`flex-1 text-xs ${file.enabled ? 'text-white' : 'text-gray-500'} truncate`}>{file.path}</span>
-                                                                    <PathAccessBadge status={pathAccess.files[file.path]} />
-                                                                    <span className="text-xs text-gray-500 px-1.5 py-0.5 bg-gray-800 rounded">{file.type}</span>
-                                                                    <button
-                                                                        type="button"
-                                                                            onClick={(e) => removeLogFile(file.path, e.currentTarget.closest('div'))}
-                                                                        className="text-xs px-1.5 py-1 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded transition-colors"
-                                                                    >
-                                                                        <Trash2 size={12} />
-                                                                    </button>
-                                                                </div>
-                                                            ))
+                                                            manualLogFiles.map(renderConfiguredFileRow)
                                                         )}
                                                     </div>
                                                     )}
@@ -1614,26 +1617,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                                     {logFiles.length === 0 ? (
                                                         <div className="text-center py-2 text-gray-500 text-xs">{t('pluginOptions.noFilesConfigured')}</div>
                                                     ) : (
-                                                        logFiles.map((file, idx) => (
-                                                            <div key={idx} className="flex items-center gap-2 p-1.5 bg-[#1a1a1a] rounded border border-gray-700">
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={file.enabled}
-                                                                    onChange={(e) => toggleLogFile(file.path, e.currentTarget.closest('div'))}
-                                                                    className="w-3.5 h-3.5 rounded border-gray-600 bg-[#1a1a1a] text-cyan-500 focus:ring-cyan-500"
-                                                                />
-                                                                <span className={`flex-1 text-xs ${file.enabled ? 'text-white' : 'text-gray-500'} truncate`}>{file.path}</span>
-                                                                <PathAccessBadge status={pathAccess.files[file.path]} />
-                                                                <span className="text-xs text-gray-500 px-1.5 py-0.5 bg-gray-800 rounded">{file.type}</span>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => removeLogFile(file.path)}
-                                                                    className="text-xs px-1.5 py-1 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded transition-colors"
-                                                                >
-                                                                    <Trash2 size={12} />
-                                                                </button>
-                                                            </div>
-                                                        ))
+                                                        logFiles.map(renderConfiguredFileRow)
                                                     )}
                                                 </div>
                                             </div>
