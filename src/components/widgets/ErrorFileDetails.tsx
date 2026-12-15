@@ -189,7 +189,7 @@ export const ErrorFileDetailsModal: React.FC<ErrorFileDetailsModalProps> = ({ fi
                                 border="border-red-500/60"
                                 prefix={
                                     <span
-                                        className="shrink-0 px-1.5 rounded bg-red-500/15 uppercase text-[10px] font-semibold text-red-400 text-center"
+                                        className="shrink-0 px-1.5 rounded bg-red-500/15 uppercase text-[10px] font-semibold text-red-400 text-left"
                                         style={{ width: suspiciousBadgeWidth }}
                                     >
                                         {t(suspiciousCategoryKey(finding.category))}
