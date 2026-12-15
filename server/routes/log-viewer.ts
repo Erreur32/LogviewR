@@ -9,6 +9,7 @@ import { Router } from 'express';
 import expressRateLimit from 'express-rate-limit';
 import * as fs from 'node:fs/promises';
 import * as fsSync from 'node:fs';
+import { getCachedPluginStats, setCachedPluginStats } from '../services/pluginStatsCache.js';
 import * as path from 'node:path';
 import { pluginManager } from '../services/pluginManager.js';
 import { logParserService } from '../services/logParserService.js';
@@ -1223,6 +1224,11 @@ router.get('/plugins/:pluginId/stats', async (req, res) => {
     try {
         const { pluginId } = req.params;
         const { quick } = req.query;
+        const cacheKey = `${pluginId}|${quick === 'true'}`;
+        const cachedStats = req.query.force === 'true' ? undefined : getCachedPluginStats(cacheKey);
+        if (cachedStats) {
+            return res.json({ success: true, result: cachedStats });
+        }
 
         // Get plugin
         const plugin = pluginManager.getPlugin(pluginId);
@@ -1293,27 +1299,11 @@ router.get('/plugins/:pluginId/stats', async (req, res) => {
             stats.totalSize += file.size;
 
             try {
-                // Try to read first few lines to test readability
-                // For compressed files, use readCompressed option
-                const lines = await logReaderService.readLogFile(file.path, { 
-                    maxLines: 1,
-                    readCompressed: readCompressed && isCompressedFile(file.path)
-                });
-                
-                if (lines.length > 0 || file.size === 0) {
-                    // File is readable (or empty)
-                    stats.readableFiles++;
-                    stats.filesByType[logType].readable++;
-                } else {
-                    // File exists but couldn't read (may be corrupted gzip or empty)
-                    stats.unreadableFiles++;
-                    stats.filesByType[logType].unreadable++;
-                    // Don't add to errors - corrupted gzip files are common and expected
-                    // Only add if it's not a compressed file (compressed files that fail are likely corrupted)
-                    if (!isCompressedFile(file.path)) {
-                        stats.errors.push(`Cannot read ${file.path}: File appears empty or inaccessible`);
-                    }
-                }
+                // Read permission is enough to know the file can be opened: reading one line of each
+                // file took about 2 s for 1500 NPM files, fs.access takes about 30 ms
+                await fs.access(file.path, fsSync.constants.R_OK);
+                stats.readableFiles++;
+                stats.filesByType[logType].readable++;
             } catch (error: any) {
                 // File is not readable
                 stats.unreadableFiles++;
@@ -1349,20 +1339,19 @@ router.get('/plugins/:pluginId/stats', async (req, res) => {
             stats.status = 'error';
         }
 
-        res.json({
-            success: true,
-            result: {
-                pluginId,
-                status: stats.status,
-                totalFiles: stats.totalFiles,
-                readableFiles: stats.readableFiles,
-                unreadableFiles: stats.unreadableFiles,
-                totalSize: stats.totalSize,
-                gzCount: stats.gzCount,
-                filesByType: stats.filesByType,
-                errors: stats.errors.slice(0, 10) // Limit errors to first 10
-            }
-        });
+        const statsResult = {
+            pluginId,
+            status: stats.status,
+            totalFiles: stats.totalFiles,
+            readableFiles: stats.readableFiles,
+            unreadableFiles: stats.unreadableFiles,
+            totalSize: stats.totalSize,
+            gzCount: stats.gzCount,
+            filesByType: stats.filesByType,
+            errors: stats.errors.slice(0, 10) // Limit errors to first 10
+        };
+        setCachedPluginStats(cacheKey, statsResult);
+        res.json({ success: true, result: statsResult });
     } catch (error) {
         logger.error('LogViewer', 'Error getting plugin stats:', error);
         res.status(500).json({ 

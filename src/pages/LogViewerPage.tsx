@@ -21,6 +21,7 @@ import { Play, Square, RefreshCw, FileText, X } from 'lucide-react';
 import { AUTO_REFRESH_DEFAULT_MS, AUTO_REFRESH_STORAGE_KEY } from '../utils/constants.js';
 import type { LogFileInfo, LogViewerResponse, LogEntry, LogFilters as LogFiltersType } from '../types/logViewer.js';
 import { IpModal } from './fail2ban/IpModal.js';
+import { fetchOsType } from '../utils/osType';
 
 export type LiveMode = 'off' | 'live' | 'auto';
 
@@ -253,7 +254,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
     // Load OS type for host-system plugin
     useEffect(() => {
         if (selectedPluginId === 'host-system') {
-            api.get<{ type: string; version?: string }>('/api/log-viewer/os-type')
+            fetchOsType()
                 .then(response => {
                     if (response.success && response.result) {
                         setOsType(response.result.type);

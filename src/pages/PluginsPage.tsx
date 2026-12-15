@@ -13,6 +13,7 @@ import { Toggle } from '../components/ui/Toggle';
 import { getPluginIcon } from '../utils/pluginIcons';
 import { api } from '../api/client';
 import { Badge } from '../components/ui/Badge';
+import { fetchOsType } from '../utils/osType';
 
 interface PluginsPageProps {
     onBack: () => void;
@@ -28,7 +29,7 @@ export const PluginsPage: React.FC<PluginsPageProps> = ({ onBack, onNavigateToSe
 
     // Load OS type for host-system plugin
     useEffect(() => {
-        api.get<{ type: string }>('/api/log-viewer/os-type')
+        fetchOsType()
             .then(response => {
                 if (response.success && response.result) {
                     setOsType(response.result.type);

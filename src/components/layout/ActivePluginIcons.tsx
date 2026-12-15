@@ -10,6 +10,7 @@ import { usePluginStore } from '../../stores/pluginStore';
 import { getPluginIcon } from '../../utils/pluginIcons';
 import { api } from '../../api/client';
 import { BanviewrSummaryBody, useBanviewrSummary } from './BanviewrSummary';
+import { fetchOsType } from '../../utils/osType';
 
 /** Order of the icons (BanviewR replaces Fail2ban, same spot) */
 const PLUGIN_ICON_ORDER = ['host-system', 'apache', 'npm', 'nginx', 'fail2ban', 'banviewr'];
@@ -36,7 +37,7 @@ export const ActivePluginIcons: React.FC<{ onPluginClick?: (pluginId: string) =>
   const [osTypeState, setOsTypeState] = useState<string | undefined>(undefined);
   useEffect(() => {
     if (osTypeProp || !activePlugins.some(p => p.id === 'host-system')) return;
-    api.get<{ type: string }>('/api/log-viewer/os-type')
+    fetchOsType()
       .then(res => { if (res.success && res.result) setOsTypeState(res.result.type); })
       .catch(() => { /* default icon */ });
   }, [osTypeProp, activePlugins]);

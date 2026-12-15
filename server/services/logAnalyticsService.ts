@@ -20,6 +20,7 @@ export const LOG_SOURCE_PLUGINS = ['npm', 'apache'] as const;
 // per site) can have hundreds of matching files; round-robin selection (selectFilesRoundRobin)
 // distributes this cap across vhosts fairly, so it's raised to give real per-vhost depth.
 const MAX_FILES_TOTAL = 100;
+const MTIME_MARGIN_MS = 60 * 60_000;
 
 /**
  * Tail-cap per file scaled to the requested period. Keeps memory bounded on short windows
@@ -236,7 +237,9 @@ type PlannedFile = { pluginId: string; file: LogFileInfo; readCompressed: boolea
 async function planFilesToScan(
     pluginIds: string[],
     fileScope: FileScopeOption,
-    includeCompressed: boolean
+    includeCompressed: boolean,
+    /** Skip files last modified before this time (ms), before the per-plugin cap is applied. */
+    modifiedFloor: number | null = null
 ): Promise<PlannedFile[]> {
     const planned: PlannedFile[] = [];
 
@@ -255,6 +258,7 @@ async function planFilesToScan(
 
             const matchedFiles = scannedFiles.filter(
                 (f) => (f.type || 'access') === 'access' && (canReadCompressed || !isCompressedFile(f.path))
+                    && (modifiedFloor === null || !(f.modified instanceof Date) || f.modified.getTime() >= modifiedFloor)
             );
             const perPluginLimit = Math.ceil(MAX_FILES_TOTAL / pluginIds.length);
             let accessFiles: LogFileInfo[];
@@ -349,7 +353,12 @@ export async function collectParsedEntries(
     const includeCompressed = options?.includeCompressed ?? false;
     const onProgress = options?.onProgress;
 
-    const planned = await planFilesToScan(pluginIds, fileScope, includeCompressed);
+    // A line is written before its file's last modification: a file last modified before the
+    // period starts cannot hold lines of it. Skipping those first also keeps MAX_FILES_TOTAL for
+    // the files that matter (NPM keeps 1500 files; the cap used to keep only the smallest ones).
+    // One hour of margin for clock or timezone drift.
+    const modifiedFloor = dateFrom ? dateFrom.getTime() - MTIME_MARGIN_MS : null;
+    const planned = await planFilesToScan(pluginIds, fileScope, includeCompressed, modifiedFloor);
 
     // Process smallest files first across all plugins: cheap files finish fast so the
     // progress UI fills up quickly instead of stalling on the very first large file.

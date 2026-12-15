@@ -20,6 +20,7 @@ import { api } from '../../api/client';
 import { Tooltip } from '../ui/Tooltip';
 import { useTranslation } from 'react-i18next';
 import type { LogPluginStats } from '../../types/logViewer';
+import { fetchOsType } from '../../utils/osType';
 
 export type PageType = 'dashboard' | 'log-analytics' | 'analysis' | 'settings' | 'plugins' | 'users' | 'logs' | 'log-viewer' | 'log-viewer-test' | 'fail2ban' | 'banviewr' | 'profile';
 
@@ -84,7 +85,7 @@ export const Footer: React.FC<FooterProps> = ({
 
   // Load OS type for host-system plugin
   useEffect(() => {
-    api.get<{ type: string }>('/api/log-viewer/os-type')
+    fetchOsType()
       .then(response => {
         if (response.success && response.result) {
           setOsType(response.result.type);

@@ -12,6 +12,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import Database from 'better-sqlite3';
 import { pluginManager } from '../services/pluginManager.js';
+import { clearPluginStatsCache } from '../services/pluginStatsCache.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { loggingService } from '../services/loggingService.js';
 import { asyncHandler, createError } from '../middleware/errorHandler.js';
@@ -299,6 +300,7 @@ router.get('/stats/all', requireAuth, asyncHandler(async (req: AuthenticatedRequ
 
 // POST /api/plugins/:id/config - Configure plugin (admin only)
 router.post('/:id/config', requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
+  clearPluginStatsCache(); // base path or .gz reading may change the file list
     const pluginId = req.params.id;
     const plugin = pluginManager.getPlugin(pluginId);
     

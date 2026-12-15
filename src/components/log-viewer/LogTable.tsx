@@ -118,6 +118,9 @@ const LAST_COL_STYLE: React.CSSProperties = { width: '100%', maxWidth: 0, minWid
 const TABLE_SCROLL_STYLE: React.CSSProperties = { maxHeight: 'calc(100vh - 340px)', minHeight: '240px' };
 
 /** Full text of a cell, for the native tooltip of the ellipsis column. */
+/** Columns whose cell already shows the app tooltip: no native title on top of it (double overlay). */
+const HAS_OWN_TOOLTIP = new Set(['url', 'urlpath', 'referer', 'useragent', 'user-agent', 'hostname', 'host', 'vhost', 'user', 'upstream']);
+
 const cellTitle = (value: unknown): string | undefined => {
     if (value === null || value === undefined) return undefined;
     let s: string;
@@ -967,8 +970,8 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                     const str = String(value);
                     const columnLabel = column.toLowerCase() === 'referer' ? 'Referer' : 'User-Agent';
                     return (
-                        <Tooltip content={`${columnLabel} : ${str}`}>
-                            <span className="text-gray-300 cursor-help" title={str}>
+                        <Tooltip content={`${columnLabel} : ${str}`} wrap>
+                            <span className="text-gray-300 cursor-help">
                                 {str}
                             </span>
                         </Tooltip>
@@ -978,8 +981,8 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                 if (column === 'url' || column === 'urlPath') {
                     const str = String(value);
                     return (
-                        <Tooltip content={`URL complète : ${str}`}>
-                            <span className="text-gray-300 cursor-help" title={str}>
+                        <Tooltip content={`URL complète : ${str}`} wrap>
+                            <span className="text-gray-300 cursor-help">
                                 {str}
                             </span>
                         </Tooltip>
@@ -1231,7 +1234,7 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                                         <div
                                             className={isLast ? 'log-cell-ellipsis' : 'log-cell-scroll'}
                                             style={isLast ? undefined : getCellWrapperStyle(col)}
-                                            title={isLast ? cellTitle(log[col]) : undefined}
+                                            title={isLast && !HAS_OWN_TOOLTIP.has(col.toLowerCase()) ? cellTitle(log[col]) : undefined}
                                         >
                                             {col === 'message' && isUnparsed ? (
                                                 <span className="inline-flex items-center gap-2">

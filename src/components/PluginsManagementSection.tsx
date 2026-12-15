@@ -13,12 +13,12 @@ import { usePluginStore } from '../stores/pluginStore';
 import { Section } from './SettingsSection';
 import { PluginOptionsPanel } from './PluginOptionsPanel';
 import { getPluginIcon } from '../utils/pluginIcons';
-import { api } from '../api/client';
 import { Tooltip } from './ui/Tooltip';
 import { useNotificationStore } from '../stores/notificationStore';
 import { useBanviewrMigrationStore } from '../stores/banviewrStore';
 import { BanviewrSection } from './BanviewrSection';
 import { Switch, SettingsModal } from './settings/SettingsUi';
+import { fetchOsType } from '../utils/osType';
 
 interface F2bWarnState {
     errors: { label: string; fix: string | null }[];
@@ -44,7 +44,7 @@ export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | n
 
     // Load OS type for host-system plugin
     useEffect(() => {
-        api.get<{ type: string }>('/api/log-viewer/os-type')
+        fetchOsType()
             .then(response => {
                 if (response.success && response.result) {
                     setOsType(response.result.type);
