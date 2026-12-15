@@ -12,6 +12,7 @@ import { createInterface } from 'readline';
 import * as zlib from 'node:zlib';
 import * as path from 'node:path';
 import { pipeline } from 'stream/promises';
+import type { Readable } from 'node:stream';
 
 export interface FileInfo {
     path: string;
@@ -207,9 +208,8 @@ export class LogReaderService {
                 }
             } else {
                 // Regular uncompressed file
-                const fileStream = createReadStream(filePath, { encoding });
-                opened.push(fileStream);
-                stream = fileStream;
+                stream = createReadStream(filePath, { encoding });
+                opened.push(stream as Readable);
             }
 
             // Create readline interface
