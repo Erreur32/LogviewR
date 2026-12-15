@@ -222,15 +222,6 @@ class LogViewerWebSocketService {
                 });
                 return;
             }
-            if ((ws.subscriptions?.size ?? 0) >= MAX_SUBSCRIPTIONS_PER_SOCKET) {
-                this.sendMessage(ws, {
-                    type: 'error',
-                    fileId,
-                    message: 'Too many active subscriptions'
-                });
-                return;
-            }
-
             // Same rule as the HTTP read routes: only files under the plugin's configured log directories
             const plugin = pluginManager.getPlugin(pluginId);
             // '..' segments are refused outright, like validatePathSafe on the HTTP side
@@ -252,6 +243,17 @@ class LogViewerWebSocketService {
                     type: 'error',
                     fileId,
                     message: `File not found or not readable: ${filePath}`
+                });
+                return;
+            }
+
+            // Checked after the last await: concurrent subscribes would all pass an earlier check
+            if (ws.readyState !== WebSocket.OPEN || ws.subscriptions?.has(fileId)
+                || (ws.subscriptions?.size ?? 0) >= MAX_SUBSCRIPTIONS_PER_SOCKET) {
+                this.sendMessage(ws, {
+                    type: 'error',
+                    fileId,
+                    message: ws.subscriptions?.has(fileId) ? 'Already subscribed to this file' : 'Too many active subscriptions'
                 });
                 return;
             }
