@@ -1,6 +1,7 @@
 /**
- * Regression tests for the security audit run-2 fixes on user input: login body types,
- * client glob patterns and search regex cost.
+ * Regression tests for the security audit fixes on user input (run-2: login body types,
+ * client glob patterns, search regex cost; run-3: regex worker budget, brute-force key
+ * namespaces, reverse-DNS cache keys).
  *
  * Uses Node.js built-in test runner (node:test + node:assert).
  */
@@ -10,6 +11,9 @@ import assert from 'node:assert/strict';
 import { parseLoginCredentials } from '../loginInput.js';
 import { globToLogRegex, globToRegexStr, sanitizeClientPatterns } from '../globToRegex.js';
 import { compileSafeRegex, countUnboundedQuantifiers } from '../safeRegex.js';
+import { RegexMatcher, RegexTimeoutError, MAX_CONCURRENT_REGEX_WORKERS } from '../regexWorker.js';
+import { bruteForceProtection, userLockKey, ipLockKey } from '../../services/bruteForceProtection.js';
+import { reverseDns, dnsCacheSize } from '../../services/ipLookupService.js';
 
 describe('parseLoginCredentials', () => {
     it('accepts bounded strings', () => {
@@ -73,5 +77,91 @@ describe('search regex limits', () => {
     });
     it('keeps the old behavior without options (admin parsing regexes)', () => {
         assert.ok(compileSafeRegex('^(\\S+) (\\S+) (\\S+) \\[([^\\]]+)\\] "(\\S+) (\\S+)'));
+    });
+});
+
+describe('regex worker (run-3: search regex bypasses of the static cap)', () => {
+    const line = '[ban] 203.0.113.7 | jail: sshd | failures: 5 | 2026-12-15 12:00 extra padding text';
+
+    it('matches lines in order with the given flags', async () => {
+        const m = new RegexMatcher('JAIL: (sshd|nginx)', 'i');
+        try {
+            assert.deepEqual(await m.match([line, 'nothing here', 'jail: nginx']), [true, false, true]);
+        } finally {
+            m.close();
+        }
+    });
+
+    it('stops super-linear patterns the static checks accept, without blocking the event loop', async () => {
+        // Each of these passes compileSafeRegex with the search limits (see audit run-3)
+        for (const pattern of ['(.|.)*Z', '.{0,9999}.{0,9999}.{0,9999}.{0,9999}Z', '.*.*.*Z']) {
+            const m = new RegexMatcher(pattern, '', { batchTimeoutMs: 300, totalBudgetMs: 1000 });
+            const lines = Array.from({ length: 2000 }, () => line.repeat(3));
+            const started = Date.now();
+            let ticks = 0;
+            const ticker = setInterval(() => { ticks++; }, 20);
+            try {
+                await assert.rejects(m.match(lines), RegexTimeoutError, pattern);
+            } finally {
+                clearInterval(ticker);
+                m.close();
+            }
+            assert.ok(Date.now() - started < 3000, `${pattern} stopped in time`);
+            assert.ok(ticks > 0, `${pattern}: event loop kept running`);
+        }
+    });
+
+    it('rejects every call once the total budget is spent', async () => {
+        const m = new RegexMatcher('(.|.)*Z', '', { batchTimeoutMs: 200, totalBudgetMs: 200 });
+        try {
+            await assert.rejects(m.match([line.repeat(3)]), RegexTimeoutError);
+            await assert.rejects(m.match(['short']), RegexTimeoutError);
+        } finally {
+            m.close();
+        }
+    });
+    it('caps concurrent regex workers and frees the slot on close', () => {
+        const started: RegexMatcher[] = [];
+        try {
+            while (RegexMatcher.canStart()) started.push(new RegexMatcher('a', ''));
+            assert.equal(started.length, MAX_CONCURRENT_REGEX_WORKERS);
+            started.pop()!.close();
+            assert.equal(RegexMatcher.canStart(), true);
+        } finally {
+            for (const m of started) m.close();
+        }
+    });
+});
+
+describe('brute-force key namespaces (run-3)', () => {
+    it('failed logins with an IP string as username never lock that address', () => {
+        const ip = '192.0.2.10';
+        const { maxAttempts } = bruteForceProtection.getConfig();
+        try {
+            for (let i = 0; i < maxAttempts; i++) bruteForceProtection.recordFailedAttempt(userLockKey(ip), '198.51.100.7');
+            assert.equal(bruteForceProtection.isBlocked(userLockKey(ip)), true);
+            assert.equal(bruteForceProtection.isBlocked(ipLockKey(ip)), false);
+        } finally {
+            bruteForceProtection.unblock(userLockKey(ip));
+        }
+    });
+    it('lists the prefixed key, which unblock accepts', () => {
+        const ip = '192.0.2.11';
+        const { maxAttempts } = bruteForceProtection.getConfig();
+        for (let i = 0; i < maxAttempts; i++) bruteForceProtection.recordFailedAttempt(ipLockKey(ip), ip);
+        const listed = bruteForceProtection.getBlockedIdentifiers().map((b) => b.identifier);
+        assert.ok(listed.includes(`ip:${ip}`));
+        assert.equal(bruteForceProtection.unblock(`ip:${ip}`), true);
+        assert.equal(bruteForceProtection.isBlocked(ipLockKey(ip)), false);
+    });
+});
+
+describe('reverse-DNS cache keys (run-3)', () => {
+    it('never looks up nor caches strings that are not IP literals', async () => {
+        const before = dnsCacheSize();
+        for (const junk of ['a'.repeat(300), 'not-an-ip', '1.2.3', '../etc', '']) {
+            assert.equal(await reverseDns(junk), null);
+        }
+        assert.equal(dnsCacheSize(), before);
     });
 });

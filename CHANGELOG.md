@@ -5,6 +5,28 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.11] - 2026-12-15
+
+### For users
+
+- **Security fixes** from the third security audit. Nothing changes in normal use; see Security below. Visible effects: a regex search that is too slow now stops after a few seconds with the message "Regular expression too slow" instead of freezing LogviewR for everyone; when 4 regex searches already run, a fifth one asks to retry. Logging out now ends the session on the server too. In Administration > Security, blocked entries now read `user:<name>` or `ip:<address>`.
+
+### Security
+
+- **Search regexes (web search and MCP `log_search`):** the v0.18.10 limit was not enough: some patterns it allowed (`(.|.)*Z`, large bounded repeats such as `.{0,9999}`, or three `.*`) still froze the whole server from one request by any signed-in user. Matching now runs in a worker thread with a 2 s limit per batch and 10 s per search, at most 4 at once, so the server keeps answering; a pattern over the limit stops the search.
+- **Login lockout:** usernames and client addresses shared one counter table, so 5 failed logins with the username `192.0.2.10` blocked logins from that address. Counters are now kept apart (`user:` and `ip:` keys).
+- **Reverse DNS (`GET /api/plugins/fail2ban/dns/batch`):** any string was looked up and kept in a cache that never shrank, so a signed-in user could grow the server memory. Only IP addresses are looked up now, and the cache holds at most 5000 entries.
+- **Logout:** the logout button only cleared the browser storage; a copied token stayed valid up to 7 days. It now revokes the token on the server.
+- **MCP unban of IPv6 addresses** (regression from v0.18.10): the canonical form was written uncompressed, which fail2ban does not recognise for an unban. It now uses the compressed form fail2ban stores (RFC 5952).
+
+### Technical
+
+- `server/utils/regexWorker.ts`: `RegexMatcher` (eval worker, per-batch timeout, total budget, `MAX_CONCURRENT_REGEX_WORKERS`), `RegexTimeoutError`. `logSearchService.ts` tests lines in batches (`MatchFn`); results carry `regexTimedOut` or `regexBusy`.
+- `bruteForceProtection.ts`: `userLockKey` / `ipLockKey`; its cleanup interval is `unref()`'d.
+- `ipLookupService.ts`: `isIP` check, bounded `dnsCache` (`DNS_CACHE_MAX`), timeout timer cleared.
+- `userAuthStore.logout()` calls `POST /api/users/logout`; `canonicalizeIp` compresses IPv6.
+- Tests: new run-3 cases in `server/utils/__tests__/securityInputs.test.ts` and `ipAllowlist.test.ts`.
+
 ## [0.18.10] - 2026-12-15
 
 ### For users

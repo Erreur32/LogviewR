@@ -3319,8 +3319,9 @@ export class Fail2banPlugin extends BasePlugin {
 
         // GET /dns/batch?ips=1.2.3.4,5.6.7.8 — reverse DNS pour une liste d'IPs (max 50)
         router.get('/dns/batch', requireAuth, asyncHandler(async (req, res) => {
-            const raw = (req.query.ips as string) ?? '';
-            const ips = raw.split(',').map(s => s.trim()).filter(Boolean).slice(0, 50);
+            const raw = typeof req.query.ips === 'string' ? req.query.ips : '';
+            // IP literals only: reverseDns caches every lookup, keys must not be arbitrary input
+            const ips = raw.split(',').map(s => s.trim()).filter(s => isIP(s) !== 0).slice(0, 50);
             if (!ips.length) return res.json({ success: true, result: {} });
             const resolved = await Promise.all(ips.map(ip => reverseDns(ip).then(h => [ip, h ?? ''] as [string, string])));
             const result: Record<string, string> = {};

@@ -12,7 +12,7 @@ import { loggingService } from '../services/loggingService.js';
 import { asyncHandler, createError } from '../middleware/errorHandler.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { autoLog } from '../middleware/loggingMiddleware.js';
-import { bruteForceProtection } from '../services/bruteForceProtection.js';
+import { bruteForceProtection, userLockKey, ipLockKey } from '../services/bruteForceProtection.js';
 import { securityNotificationService } from '../services/securityNotificationService.js';
 import { getClientIp } from '../utils/getClientIp.js';
 import { resolveClientIp } from '../utils/clientIp.js';
@@ -133,13 +133,15 @@ router.post('/login', rateLimit('login', 10, 60_000), asyncHandler(async (req, r
     // Read before login() updates it: last address this account signed in from
     const knownUser = UserRepository.findByUsername(username);
     const lastIp = knownUser?.lastLoginIp;
+    const userKey = userLockKey(username);
+    const ipKey = clientIp ? ipLockKey(clientIp) : undefined;
 
     // Check brute force protection for username. The address the account last signed in from
     // is not held back by a username lock (only by its own IP lock): otherwise anyone could keep
     // the admin locked out just by failing logins with that username.
-    if (bruteForceProtection.isBlocked(username) && !(clientIp && lastIp && clientIp === lastIp)) {
+    if (bruteForceProtection.isBlocked(userKey) && !(clientIp && lastIp && clientIp === lastIp)) {
         metricsCollector.recordAuthLogin('blocked');
-        const remainingTime = bruteForceProtection.getRemainingLockoutTime(username);
+        const remainingTime = bruteForceProtection.getRemainingLockoutTime(userKey);
         await securityNotificationService.notifyBlockedLogin(
             username,
             clientIp,
@@ -153,9 +155,9 @@ router.post('/login', rateLimit('login', 10, 60_000), asyncHandler(async (req, r
     }
 
     // Check brute force protection for IP address
-    if (clientIp && bruteForceProtection.isBlocked(clientIp)) {
+    if (clientIp && ipKey && bruteForceProtection.isBlocked(ipKey)) {
         metricsCollector.recordIpBlocked();
-        const remainingTime = bruteForceProtection.getRemainingLockoutTime(clientIp);
+        const remainingTime = bruteForceProtection.getRemainingLockoutTime(ipKey);
         await securityNotificationService.notifyIpBlocked(
             clientIp,
             'Too many failed login attempts',
@@ -173,9 +175,9 @@ router.post('/login', rateLimit('login', 10, 60_000), asyncHandler(async (req, r
         const result = await authService.login(username, password, clientIp);
 
         // Success - reset brute force counters
-        bruteForceProtection.recordSuccessfulAttempt(username);
-        if (clientIp) {
-            bruteForceProtection.recordSuccessfulAttempt(clientIp);
+        bruteForceProtection.recordSuccessfulAttempt(userKey);
+        if (ipKey) {
+            bruteForceProtection.recordSuccessfulAttempt(ipKey);
         }
 
         // New address for this user (compared with the one before this login)
@@ -213,8 +215,8 @@ router.post('/login', rateLimit('login', 10, 60_000), asyncHandler(async (req, r
         });
     } catch (error) {
         // Login failed - record failed attempt
-        const wasBlocked = bruteForceProtection.recordFailedAttempt(username, clientIp);
-        const stats = bruteForceProtection.getStats(username);
+        const wasBlocked = bruteForceProtection.recordFailedAttempt(userKey, clientIp);
+        const stats = bruteForceProtection.getStats(userKey);
         
         await securityNotificationService.notifyFailedLogin(
             username,
@@ -223,8 +225,8 @@ router.post('/login', rateLimit('login', 10, 60_000), asyncHandler(async (req, r
         );
 
         // Also record IP-based attempt
-        if (clientIp) {
-            bruteForceProtection.recordFailedAttempt(clientIp, clientIp);
+        if (ipKey) {
+            bruteForceProtection.recordFailedAttempt(ipKey, clientIp);
         }
 
         // If account is now blocked, notify

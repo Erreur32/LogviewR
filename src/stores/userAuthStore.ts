@@ -150,6 +150,12 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
     },
 
     logout: () => {
+        // Revoke the token server-side (best effort): clearing localStorage alone leaves a
+        // copied token valid until it expires. The request reads the token synchronously,
+        // before it is cleared below.
+        if (getStoredToken()) {
+            api.post('/api/users/logout').catch(() => { /* offline or already invalid */ });
+        }
         setStoredToken(null);
         // Favorites belong to the account: never show them to the next one
         useFavoritesStore.getState().reset();

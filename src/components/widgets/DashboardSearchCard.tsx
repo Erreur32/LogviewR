@@ -43,6 +43,8 @@ export interface LogSearchResult {
     matchCountPerFile: LogSearchMatchCount[];
     matchesByPlugin: Record<string, LogSearchMatch[]>;
     pluginsSearched: string[];
+    regexTimedOut?: boolean;
+    regexBusy?: boolean;
 }
 
 /** Same shape as server/services/domainSearchService.ts DomainHit */
@@ -122,7 +124,11 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                 includeCompressed,
                 maxResults: 100
             });
-            if (res.success && res.result) {
+            if (res.success && res.result?.regexTimedOut) {
+                setError(t('dashboard.searchRegexTimeout'));
+            } else if (res.success && res.result?.regexBusy) {
+                setError(t('dashboard.searchRegexBusy'));
+            } else if (res.success && res.result) {
                 setResult(res.result);
             } else {
                 const errMsg = (res as { error?: string | { message?: string } }).error;
@@ -133,7 +139,7 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
         } finally {
             setIsSearching(false);
         }
-    }, [query, selectedPlugins, caseSensitive, useRegex, includeCompressed]);
+    }, [query, selectedPlugins, caseSensitive, useRegex, includeCompressed, t]);
 
     const togglePlugin = (pluginId: string) => {
         setSelectedPlugins((prev) =>

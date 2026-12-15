@@ -11,6 +11,7 @@ import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { getDatabase } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { compileSafeRegex } from '../utils/safeRegex.js';
+import { RegexMatcher, RegexTimeoutError } from '../utils/regexWorker.js';
 import type { LogSourcePlugin } from '../plugins/base/LogSourcePluginInterface.js';
 import * as path from 'node:path';
 import * as fsSync from 'node:fs';
@@ -125,6 +126,10 @@ export interface LogSearchResult {
     matchCountPerFile: LogSearchMatchCount[];
     matchesByPlugin: Record<string, LogSearchMatch[]>;
     pluginsSearched: string[];
+    /** True when the regex was too slow: the search was stopped and returns no match. */
+    regexTimedOut?: boolean;
+    /** True when too many regex searches already run: nothing was searched, retry later. */
+    regexBusy?: boolean;
 }
 
 function emptyResult(): LogSearchResult {
@@ -139,7 +144,13 @@ function emptyResult(): LogSearchResult {
     };
 }
 
-type TestFn = (line: string) => boolean;
+/** Tests a batch of lines; resolves with one boolean per line. */
+type MatchFn = (lines: string[]) => Promise<boolean[]>;
+
+interface LineMatcher {
+    matchLines: MatchFn;
+    close: () => void;
+}
 
 interface PluginSearchResult {
     matches: LogSearchMatch[];
@@ -150,22 +161,29 @@ interface PluginSearchResult {
 const MAX_FILES_PER_PLUGIN = 50;
 export const SEARCH_REGEX_LIMITS = { maxLength: 200, maxUnboundedQuantifiers: 3 } as const;
 const FAIL2BAN_MAX_ROWS = 50000;
+const FAIL2BAN_BATCH = 5000;
 
-function buildTestFn(query: string, caseSensitive: boolean, useRegex: boolean): TestFn {
+/** Returns null when a regex search cannot start now (too many regex workers running). */
+function buildLineMatcher(query: string, caseSensitive: boolean, useRegex: boolean): LineMatcher | null {
     if (useRegex) {
+        const flags = caseSensitive ? '' : 'i';
         try {
-            // Search regexes come from any user and run on every line of up to 50 files per
-            // plugin: short, with at most 3 unbounded quantifiers (see SafeRegexOptions)
-            const regex = compileSafeRegex(query, caseSensitive ? '' : 'i', SEARCH_REGEX_LIMITS);
-            return (line) => regex.test(line);
+            // Static checks reject obvious bad patterns early (short, few unbounded quantifiers);
+            // they cannot catch every super-linear one, so matching runs in a worker under a
+            // time budget (see regexWorker.ts) and never blocks the event loop.
+            compileSafeRegex(query, flags, SEARCH_REGEX_LIMITS);
+            if (!RegexMatcher.canStart()) return null;
+            const matcher = new RegexMatcher(query, flags);
+            return { matchLines: (lines) => matcher.match(lines), close: () => matcher.close() };
         } catch (err) {
             logger.warn('LogSearch', 'Invalid regex pattern, falling back to literal search:', err);
         }
     }
     const needle = caseSensitive ? query : query.toLowerCase();
-    return caseSensitive
-        ? (line) => line.includes(needle)
-        : (line) => line.toLowerCase().includes(needle);
+    const test = caseSensitive
+        ? (line: string) => line.includes(needle)
+        : (line: string) => line.toLowerCase().includes(needle);
+    return { matchLines: async (lines) => lines.map(test), close: () => { /* nothing to release */ } };
 }
 
 const PLUGINS_WITH_DOMAIN = new Set(['apache', 'npm', 'nginx']);
@@ -191,7 +209,7 @@ function formatFail2banLine(row: { ip: string; jail: string; timeofban: number; 
  * Search fail2ban bans. For literal queries, narrows rows via indexed LIKE on ip/jail
  * before JS verification — avoids scanning 50k rows when the user types an IP or jail name.
  */
-function searchFail2ban(query: string, useRegex: boolean, testFn: TestFn, maxResults: number): PluginSearchResult {
+async function searchFail2ban(query: string, useRegex: boolean, matchLines: MatchFn, maxResults: number): Promise<PluginSearchResult> {
     const matches: LogSearchMatch[] = [];
     const matchCountByFile = new Map<string, number>();
 
@@ -208,25 +226,42 @@ function searchFail2ban(query: string, useRegex: boolean, testFn: TestFn, maxRes
             ).all(`%${query}%`, `%${query}%`, FAIL2BAN_MAX_ROWS);
 
         const typed = rows as { id: number; ip: string; jail: string; timeofban: number; failures: number | null }[];
-        for (const row of typed) {
-            if (matches.length >= maxResults) break;
-            const line = formatFail2banLine(row);
-            if (!testFn(line)) continue;
-            const fileKey = `fail2ban:${row.ip}`;
-            matchCountByFile.set(fileKey, (matchCountByFile.get(fileKey) ?? 0) + 1);
-            matches.push({
-                pluginId: 'fail2ban',
-                filePath: row.ip,
-                fileName: row.jail,
-                logType: 'ban',
-                lineNumber: row.id,
-                content: line
-            });
+        for (let start = 0; start < typed.length && matches.length < maxResults; start += FAIL2BAN_BATCH) {
+            const batch = typed.slice(start, start + FAIL2BAN_BATCH);
+            const lines = batch.map(formatFail2banLine);
+            const hits = await matchLines(lines);
+            collectFail2banMatches(batch, lines, hits, maxResults, matches, matchCountByFile);
         }
         return { matches, filesSearched: 1, matchCountByFile };
     } catch (err) {
+        if (err instanceof RegexTimeoutError) throw err;
         logger.warn('LogSearch', 'fail2ban f2b_events search failed:', err);
         return { matches, filesSearched: 0, matchCountByFile };
+    }
+}
+
+function collectFail2banMatches(
+    rows: { id: number; ip: string; jail: string }[],
+    lines: string[],
+    hits: boolean[],
+    maxResults: number,
+    matches: LogSearchMatch[],
+    matchCountByFile: Map<string, number>
+): void {
+    for (let i = 0; i < rows.length; i++) {
+        if (matches.length >= maxResults) break;
+        if (!hits[i]) continue;
+        const row = rows[i];
+        const fileKey = `fail2ban:${row.ip}`;
+        matchCountByFile.set(fileKey, (matchCountByFile.get(fileKey) ?? 0) + 1);
+        matches.push({
+            pluginId: 'fail2ban',
+            filePath: row.ip,
+            fileName: row.jail,
+            logType: 'ban',
+            lineNumber: row.id,
+            content: lines[i]
+        });
     }
 }
 
@@ -268,7 +303,7 @@ async function resolveFilesForPlugin(
 }
 
 interface SearchContext {
-    testFn: TestFn;
+    matchLines: MatchFn;
     maxResults: number;
     maxLinesPerFile: number;
     includeCompressed: boolean;
@@ -291,9 +326,11 @@ async function searchOneFile(
         const lines = await logReaderService.readLastLines(file.path, ctx.maxLinesPerFile, {
             readCompressed: readCompressed && isCompressedFile(file.path)
         });
-        for (const logLine of lines) {
+        const hits = await ctx.matchLines(lines.map((l) => l.line));
+        for (let i = 0; i < lines.length; i++) {
             if (acc.matches.length >= ctx.maxResults) break;
-            if (!ctx.testFn(logLine.line)) continue;
+            if (!hits[i]) continue;
+            const logLine = lines[i];
             const fileKey = `${pluginId}:${file.path}`;
             acc.matchCountByFile.set(fileKey, (acc.matchCountByFile.get(fileKey) ?? 0) + 1);
             acc.matches.push({
@@ -308,6 +345,7 @@ async function searchOneFile(
         }
         return true;
     } catch (err) {
+        if (err instanceof RegexTimeoutError) throw err;
         logger.debug('LogSearch', `Skip file ${file.path}:`, err);
         return false;
     }
@@ -390,8 +428,10 @@ export async function searchAllLogs(options: LogSearchOptions): Promise<LogSearc
     const trimmedQuery = query.trim();
     const explicitPluginFilter = Boolean(pluginIds && pluginIds.length > 0);
     const targetPlugins = resolveTargetPlugins(pluginIds);
+    const matcher = buildLineMatcher(trimmedQuery, caseSensitive, useRegex);
+    if (!matcher) return { ...emptyResult(), regexBusy: true };
     const ctx: SearchContext = {
-        testFn: buildTestFn(trimmedQuery, caseSensitive, useRegex),
+        matchLines: matcher.matchLines,
         maxResults,
         maxLinesPerFile,
         includeCompressed
@@ -405,14 +445,23 @@ export async function searchAllLogs(options: LogSearchOptions): Promise<LogSearc
         explicitPluginFilter || (configByPlugin.get(id)?.enabled ?? false)
     );
 
-    const perPluginResults = await Promise.all(
-        active.map((pluginId) => {
-            if (pluginId === 'fail2ban') {
-                return Promise.resolve(searchFail2ban(trimmedQuery, useRegex, ctx.testFn, maxResults));
-            }
-            return searchLogSourcePlugin(pluginId, configByPlugin.get(pluginId) ?? null, ctx);
-        })
-    );
+    let perPluginResults: PluginSearchResult[];
+    try {
+        perPluginResults = await Promise.all(
+            active.map((pluginId) => {
+                if (pluginId === 'fail2ban') {
+                    return searchFail2ban(trimmedQuery, useRegex, ctx.matchLines, maxResults);
+                }
+                return searchLogSourcePlugin(pluginId, configByPlugin.get(pluginId) ?? null, ctx);
+            })
+        );
+    } catch (err) {
+        if (!(err instanceof RegexTimeoutError)) throw err;
+        logger.warn('LogSearch', 'Regex search stopped: time budget exceeded');
+        return { ...emptyResult(), regexTimedOut: true };
+    } finally {
+        matcher.close();
+    }
 
     const mergedMatches: LogSearchMatch[] = [];
     const mergedCounts = new Map<string, number>();
