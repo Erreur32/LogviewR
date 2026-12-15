@@ -66,6 +66,99 @@ interface PluginState {
     testPluginConnection: (pluginId: string, testSettings?: Record<string, any>) => Promise<{ connected: boolean; message: string } | null>;
 }
 
+type SetPluginState = (partial: Partial<PluginState>) => void;
+
+let pluginsInFlight: Promise<void> | null = null;
+
+/** GET /api/plugins, validate, store; logs each plugin once at startup. */
+async function loadPlugins(set: SetPluginState): Promise<void> {
+    set({ isLoading: true, error: null });
+
+    try {
+        const response = await api.get<Plugin[]>('/api/plugins');
+        if (response.success && response.result) {
+            // Validate response structure
+            if (!Array.isArray(response.result)) {
+                throw new Error('Invalid plugins data format: expected array');
+            }
+
+            // Validate each plugin structure
+            const validatedPlugins = response.result.filter((plugin) => {
+                const isValid = plugin && 
+                    typeof plugin.id === 'string' && 
+                    typeof plugin.name === 'string' && 
+                    typeof plugin.enabled === 'boolean' &&
+                    typeof plugin.version === 'string';
+                
+                if (!isValid) {
+                    console.warn('Invalid plugin data structure:', plugin);
+                }
+                return isValid;
+            });
+
+            set({
+                plugins: validatedPlugins,
+                isLoading: false,
+                lastFetchTime: Date.now()
+            });
+            
+            // Log each loaded plugin with colored background (only once at startup)
+            if (!pluginsLogged) {
+                pluginsLogged = true;
+                validatedPlugins.forEach((plugin) => {
+                    const statusColor = plugin.enabled && plugin.connectionStatus 
+                        ? '#10b981' // green
+                        : plugin.enabled 
+                        ? '#f97316' // orange (enabled but not connected)
+                        : '#6b7280'; // gray (disabled)
+                    
+                    const statusText = plugin.enabled && plugin.connectionStatus 
+                        ? '✓ Actif'
+                        : plugin.enabled 
+                        ? '⚠ Non connecté'
+                        : '✗ Désactivé';
+                    
+                    const pluginStyles = [
+                        `background: ${statusColor}`,
+                        'color: white',
+                        'padding: 6px 12px',
+                        'border-radius: 4px',
+                        'font-size: 12px',
+                        'font-weight: bold',
+                        'font-family: monospace',
+                        'margin-right: 8px'
+                    ].join(';');
+                    
+                    const infoStyles = [
+                        'background: #1a1a1a',
+                        'color: #e5e7eb',
+                        'padding: 4px 8px',
+                        'border-radius: 4px',
+                        'font-size: 11px',
+                        'font-family: monospace'
+                    ].join(';');
+                    
+                    console.log(
+                        `%c${plugin.name}%c v${plugin.version} - ${statusText}`,
+                        pluginStyles,
+                        infoStyles
+                    );
+                });
+            }
+        } else {
+            set({
+                isLoading: false,
+                error: response.error?.message || 'Failed to fetch plugins'
+            });
+        }
+    } catch (error) {
+        set({
+            isLoading: false,
+            error: error instanceof Error ? error.message : 'Failed to fetch plugins'
+        });
+    }
+}
+
 export const usePluginStore = create<PluginState>((set, get) => ({
     plugins: [],
     pluginStats: {},
@@ -73,100 +166,21 @@ export const usePluginStore = create<PluginState>((set, get) => ({
     error: null,
     lastFetchTime: null,
 
-    fetchPlugins: async (force = false) => {
+    fetchPlugins: (force = false) => {
         const state = get();
         const CACHE_DURATION = 30000; // 30 seconds
         
         // Check cache if not forcing refresh
         if (!force && state.lastFetchTime && Date.now() - state.lastFetchTime < CACHE_DURATION) {
-            return; // Use cached data
+            return Promise.resolve(); // Use cached data
         }
-
-        set({ isLoading: true, error: null });
-
-        try {
-            const response = await api.get<Plugin[]>('/api/plugins');
-            if (response.success && response.result) {
-                // Validate response structure
-                if (!Array.isArray(response.result)) {
-                    throw new Error('Invalid plugins data format: expected array');
-                }
-
-                // Validate each plugin structure
-                const validatedPlugins = response.result.filter((plugin) => {
-                    const isValid = plugin && 
-                        typeof plugin.id === 'string' && 
-                        typeof plugin.name === 'string' && 
-                        typeof plugin.enabled === 'boolean' &&
-                        typeof plugin.version === 'string';
-                    
-                    if (!isValid) {
-                        console.warn('Invalid plugin data structure:', plugin);
-                    }
-                    return isValid;
-                });
-
-                set({
-                    plugins: validatedPlugins,
-                    isLoading: false,
-                    lastFetchTime: Date.now()
-                });
-                
-                // Log each loaded plugin with colored background (only once at startup)
-                if (!pluginsLogged) {
-                    pluginsLogged = true;
-                    validatedPlugins.forEach((plugin) => {
-                        const statusColor = plugin.enabled && plugin.connectionStatus 
-                            ? '#10b981' // green
-                            : plugin.enabled 
-                            ? '#f97316' // orange (enabled but not connected)
-                            : '#6b7280'; // gray (disabled)
-                        
-                        const statusText = plugin.enabled && plugin.connectionStatus 
-                            ? '✓ Actif'
-                            : plugin.enabled 
-                            ? '⚠ Non connecté'
-                            : '✗ Désactivé';
-                        
-                        const pluginStyles = [
-                            `background: ${statusColor}`,
-                            'color: white',
-                            'padding: 6px 12px',
-                            'border-radius: 4px',
-                            'font-size: 12px',
-                            'font-weight: bold',
-                            'font-family: monospace',
-                            'margin-right: 8px'
-                        ].join(';');
-                        
-                        const infoStyles = [
-                            'background: #1a1a1a',
-                            'color: #e5e7eb',
-                            'padding: 4px 8px',
-                            'border-radius: 4px',
-                            'font-size: 11px',
-                            'font-family: monospace'
-                        ].join(';');
-                        
-                        console.log(
-                            `%c${plugin.name}%c v${plugin.version} - ${statusText}`,
-                            pluginStyles,
-                            infoStyles
-                        );
-                    });
-                }
-            } else {
-                set({
-                    isLoading: false,
-                    error: response.error?.message || 'Failed to fetch plugins'
-                });
-            }
-        } catch (error) {
-            set({
-                isLoading: false,
-                error: error instanceof Error ? error.message : 'Failed to fetch plugins'
-            });
-        }
+        // Concurrent callers (App + dashboard cards on mount) share the request in flight
+        if (pluginsInFlight !== null && !force) return pluginsInFlight;
+        const request = loadPlugins(set).finally(() => {
+            if (pluginsInFlight === request) pluginsInFlight = null;
+        });
+        pluginsInFlight = request;
+        return request;
     },
 
     fetchPluginStats: async (pluginId: string) => {

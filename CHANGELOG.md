@@ -5,6 +5,18 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.13] - 2026-12-15
+
+### For users
+
+- **Faster pages over the network:** the server now compresses its answers (JSON and the web app files). The log analysis result goes from about 85 KB to 8 KB, and every page downloads less, most visibly on a remote or mobile connection.
+- **Fewer requests at start-up and when changing page:** the theme colors were loaded twice after each sign-in, the plugin list was asked for twice when the dashboard opened, and the footer asked for the statistics of every log plugin again (2 requests per plugin) on each page change. Each is now loaded once; the footer totals are reused for 60 seconds, like the server cache behind them.
+
+### Technical
+
+- `server/middleware/responseCompression.ts` (`compression` package, 1 KB threshold); the MCP transport (`/mcp`) and `text/event-stream` answers are never compressed, so SSE frames are not held back. Test: `server/middleware/__tests__/responseCompression.test.ts`.
+- `pluginStore.fetchPlugins` shares the request in flight; `themeManager.initTheme` reads the server colors once per session token (retried after a failure); `Footer` keeps its totals in a 60 s module cache.
+
 ## [0.18.12] - 2026-12-15
 
 ### For users

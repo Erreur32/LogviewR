@@ -88,6 +88,38 @@ export const getCurrentTheme = (): Theme => {
   return DEFAULT_THEME;
 };
 
+let colorsLoadedForToken: string | null = null;
+
+/** Custom colors and card opacity saved on the server; defaults stay on any failure. */
+const loadServerColors = async (token: string): Promise<void> => {
+  try {
+    const response = await fetch('/api/settings/theme', {
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      }
+    });
+    if (!response.ok) {
+      // 401/403/404: keep the default colors, retry on the next call
+      colorsLoadedForToken = null;
+      return;
+    }
+    const data = await response.json();
+    if (!data.success || !data.result) return;
+    if (data.result.customColors) {
+      applyCustomColors(data.result.customColors);
+    }
+    if (typeof data.result.cardOpacity === 'number') {
+      const opacity = Math.max(0.1, Math.min(1, data.result.cardOpacity));
+      document.documentElement.style.setProperty('--card-opacity', String(opacity));
+    }
+  } catch (error) {
+    // Server not ready yet: keep the default colors, retry on the next call
+    colorsLoadedForToken = null;
+    if (import.meta.env.DEV) console.debug('[Theme] Custom colors not loaded:', error);
+  }
+};
+
 /**
  * Initialise le thème au chargement de la page
  * Charge également les couleurs personnalisées depuis le serveur
@@ -114,38 +146,11 @@ export const initTheme = async (): Promise<void> => {
   if (!token) {
     return;
   }
-  
-  // Try to load custom colors from server
-  try {
-    const response = await fetch('/api/settings/theme', {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      }
-    });
-    
-    if (response.ok) {
-      const data = await response.json();
-      if (data.success && data.result) {
-        if (data.result.customColors) {
-          applyCustomColors(data.result.customColors);
-        }
-        if (typeof data.result.cardOpacity === 'number') {
-          const opacity = Math.max(0.1, Math.min(1, data.result.cardOpacity));
-          document.documentElement.style.setProperty('--card-opacity', String(opacity));
-        }
-      }
-    } else if (response.status === 404) {
-      // Route not found - silently ignore (theme will use defaults)
-      // This can happen during development or if route is not yet available
-      return;
-    }
-    // Silently ignore 401/403 errors - user might have logged out or token expired
-    // The theme will still work with default colors
-  } catch (error) {
-    // Silently fail - use default theme colors
-    // Network errors are expected if server is not ready yet
-  }
+  // main.tsx and App (after login) both call initTheme: one server read per session token
+  if (token === colorsLoadedForToken) return;
+  colorsLoadedForToken = token;
+
+  await loadServerColors(token);
 };
 
 /**
