@@ -114,7 +114,14 @@ const getColumnDisplayName = (columnName: string): string => {
         'upstreamstatus': 'UPSTREAM STATUS',
         'responsetime': 'RESPONSE TIME',
         'cache': 'CACHE',
-        'gzip': 'GZIP'
+        'gzip': 'GZIP',
+        // Host-system service logs (nextcloud, packages, php-fpm, lynis, redis)
+        'app': 'App',
+        'package': 'Package',
+        'version': 'Version',
+        'pool': 'Pool',
+        'test': 'Test',
+        'role': 'Role'
     };
     
     return displayNames[col] || columnName;

@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New `server/plugins/host-system/NextcloudLogParser.ts` (`parseNextcloudJsonLine`, `parseScriptLogLine`, `parseNextcloudLine`), log type `nextcloud` (files named `nextcloud*`), columns `timestamp, level, app, user, ipAddress, method, url, message`.
 - `HostSystemLogPlugin`: journald JSON auto-detection skipped for `nextcloud`; `custom` and unknown types try the script format before syslog; `KNOWN_APP_LOG_DIRS` (`nextcloud`) scanned one level deep, exclude filters still applied. Symbolic links are still not listed and the log path guard is unchanged: a `nextcloud.log` linked outside `/var/log` must be added to the plugin settings.
 - New `server/plugins/host-system/ServiceLogParsers.ts` (`parsePackageLine`, `parsePhpFpmLine`, `parseLynisLine`, `parseRedisLine`), log types `packages`, `php-fpm`, `lynis`, `redis`, chosen by file name or parent folder before the generic syslog-like names. `KNOWN_APP_LOG_DIRS` also holds `apt`, `unattended-upgrades`, `redis`. `messages*` added to the Debian/Ubuntu and Mint patterns.
+- `LogTable.tsx`: header labels for the new columns (App, Package, Version, Pool, Test, Role).
 - Tests: `NextcloudLogParser.test.ts` (13), `ServiceLogParsers.test.ts` (15). Checked on the last 400 lines of each real file: dpkg, alternatives, php-fpm, lynis, unattended-upgrades and redis 100% dated. Checked on a real Nextcloud 35 log: 628 of 628 JSON lines parsed. Docs: README (EN/FR), `PARSERS_HELP` (EN/FR).
 
 ## [0.18.1] - 2026-12-14
