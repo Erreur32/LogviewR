@@ -14,14 +14,17 @@
  * today because it's still accumulating, yesterday to absorb log lines written right around
  * midnight that a run a few minutes earlier could have missed. Older days are left untouched
  * once written.
+ *
+ * Files are read incrementally between cycles (see incrementalDayReader.ts): only the bytes
+ * appended since the previous cycle are parsed.
  */
 
 import { getDatabase } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { utcHourCounts, type CalendarRollupRow } from './calendarSources.js';
+import { IncrementalDayReader } from './incrementalDayReader.js';
 import {
     LOG_SOURCE_PLUGINS,
-    collectParsedEntries,
     computeTop,
     isStaticFileUrl,
     type ParsedAccessEntry,
@@ -121,6 +124,7 @@ function parseHourCounts(json: string | null): number[] | null {
 export class LogAnalyticsRollupService {
     private timer: ReturnType<typeof setInterval> | null = null;
     private running = false;
+    private readonly reader = new IncrementalDayReader();
 
     start(): void {
         if (this.timer) return;
@@ -135,6 +139,8 @@ export class LogAnalyticsRollupService {
     async sync(): Promise<void> {
         if (this.running) return;
         this.running = true;
+        const startedAt = Date.now();
+        this.reader.beginCycle();
         try {
             for (const pluginId of LOG_SOURCE_PLUGINS) {
                 await this.rollupDay(pluginId, 0); // today
@@ -145,7 +151,9 @@ export class LogAnalyticsRollupService {
         } catch (e) {
             logger.error('LogAnalyticsRollup', `Sync failed: ${e instanceof Error ? e.message : String(e)}`);
         } finally {
+            this.reader.endCycle();
             this.running = false;
+            logger.debug('LogAnalyticsRollup', `Cycle done in ${Date.now() - startedAt} ms (${this.reader.size} cached files)`);
         }
     }
 
@@ -160,10 +168,7 @@ export class LogAnalyticsRollupService {
     private async rollupDay(pluginId: string, daysAgo: number): Promise<void> {
         const { start, end, label } = dayBounds(daysAgo);
         try {
-            const { entries } = await collectParsedEntries([pluginId], start, end, {
-                fileScope: 'all',
-                includeCompressed: true
-            });
+            const entries = await this.reader.collect(pluginId, start, end, label);
             const agg = aggregateEntries(entries);
             this.upsert(label, pluginId, agg);
         } catch (e) {

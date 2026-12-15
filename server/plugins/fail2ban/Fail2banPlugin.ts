@@ -13,6 +13,7 @@
 
 import { Router } from 'express';
 import { isIP } from 'node:net';
+import { intQuery, daysQuery } from '../../utils/queryParams.js';
 import Database from 'better-sqlite3';
 import { readProxyHostConfDir } from '../npm/npmProxyHostConf.js';
 import { BasePlugin } from '../base/BasePlugin.js';
@@ -972,8 +973,7 @@ export class Fail2banPlugin extends BasePlugin {
         router.get('/status', requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Fail2ban plugin not enabled', 503, 'PLUGIN_DISABLED');
 
-            const rawDays = Number.parseInt(String(req.query.days ?? '1'), 10);
-            const days = Number.isNaN(rawDays) ? 1 : rawDays;
+            const days = daysQuery(req.query.days, 1);
 
             // TTL cache: 15s — prevents socket saturation from concurrent polls
             const _sCacheKey = `status:${days}`;
@@ -1079,8 +1079,7 @@ export class Fail2banPlugin extends BasePlugin {
         // GET /api/plugins/fail2ban/history?days=30
         router.get('/history', requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Fail2ban plugin not enabled', 503, 'PLUGIN_DISABLED');
-            const raw  = Number.parseInt(String(req.query.days ?? '30'), 10);
-            const days = Number.isNaN(raw) ? 30 : raw;
+            const days = daysQuery(req.query.days, 30);
 
             // TTL cache: adaptive (see _adaptiveTtl) — ban history is slow to query and doesn't change second-by-second
             const _hCacheKey = `history:${days}`;
@@ -2072,7 +2071,7 @@ export class Fail2banPlugin extends BasePlugin {
         // Source is the project DB, not fail2ban SQLite — survives fail2ban dbpurge
         router.get('/tracker', requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
-            const limit = Math.min(Number.parseInt(String(req.query.limit ?? '2000'), 10), 5000);
+            const limit = intQuery(req.query.limit, 2000, 1, 5000);
 
             // All unique IPs with aggregated stats from internal DB
             const appDb = getDatabase();
@@ -2219,7 +2218,7 @@ export class Fail2banPlugin extends BasePlugin {
         router.get('/map/events', requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const since = Number.parseInt(String(req.query.since ?? '0'), 10);
-            const limit = Math.min(Number.parseInt(String(req.query.limit ?? '50'), 10), 100);
+            const limit = intQuery(req.query.limit, 50, 1, 100);
             const appDb = getDatabase();
             const now   = Math.floor(Date.now() / 1000);
             const TTL   = 30 * 86400;
@@ -2314,8 +2313,8 @@ export class Fail2banPlugin extends BasePlugin {
         // GET /tops  — Top IPs, Jails, Récidivistes + heatmap
         router.get('/tops', requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
-            const days  = Number.parseInt(String(req.query.days  ?? '30'), 10);
-            const limit = Math.min(Number.parseInt(String(req.query.limit ?? '10'), 10), 100);
+            const days  = daysQuery(req.query.days, 30);
+            const limit = intQuery(req.query.limit, 10, 1, 100);
             const compareFlag = req.query.compare === '1' ? 1 : 0;
             const phase = req.query.phase === 'fast' ? 'fast' : 'full';
 
@@ -2555,8 +2554,8 @@ export class Fail2banPlugin extends BasePlugin {
         // GET /tops/domains  — NPM log scan for top domains (extracted from /tops for perf; call only when tab visible)
         router.get('/tops/domains', requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
-            const days  = Number.parseInt(String(req.query.days  ?? '30'), 10);
-            const limit = Math.min(Number.parseInt(String(req.query.limit ?? '10'), 10), 100);
+            const days  = daysQuery(req.query.days, 30);
+            const limit = intQuery(req.query.limit, 10, 1, 100);
 
             const STORE_LIMIT = 100;
             const _tdKey = `tops:domains:${days}`;
@@ -2716,7 +2715,7 @@ export class Fail2banPlugin extends BasePlugin {
 
         router.get('/audit', auditRateLimit, requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
-            const limit      = Math.min(Number.parseInt(String(req.query.limit ?? '200'), 10), 1000);
+            const limit      = intQuery(req.query.limit, 200, 1, 1000);
             const daysParam  = Number.parseInt(String(req.query.days  ?? '0'),  10);
             const jailFilter = req.query.jail ? String(req.query.jail) : null;
 
@@ -2999,7 +2998,7 @@ export class Fail2banPlugin extends BasePlugin {
         router.get('/audit/attempts', auditRateLimit, requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const days  = Math.max(1, Math.min(Number.parseInt(String(req.query.days  ?? '1'),  10), 30));
-            const limit = Math.min(Number.parseInt(String(req.query.limit ?? '200'), 10), 500);
+            const limit = intQuery(req.query.limit, 200, 1, 500);
 
             // TTL cache 30s — aligned with /audit polling
             const cacheKey = `audit:attempts:${days}:${limit}`;
@@ -3037,7 +3036,7 @@ export class Fail2banPlugin extends BasePlugin {
         router.get('/audit/internal', requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const days  = Number.parseInt(String(req.query.days  ?? '-1'), 10);
-            const limit = Math.min(Number.parseInt(String(req.query.limit ?? '500'), 10), 5000);
+            const limit = intQuery(req.query.limit, 500, 1, 5000);
             const ipFilter = req.query.ip ? String(req.query.ip) : null;
             // Basic IPv4/IPv6 validation
             if (ipFilter && !/^[\d:.a-fA-F]{2,45}$/.test(ipFilter)) throw createError('Invalid IP', 400, 'BAD_PARAM');

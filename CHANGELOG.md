@@ -5,6 +5,24 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.12] - 2026-12-15
+
+### For users
+
+- **Correct line counts in large log files:** when a log file over 64 KB was read from its end (log table, search, statistics), its first part could be read twice and lines crossing a 64 KB boundary were cut in two. Statistics counted those duplicates (up to twice the real number of requests on some files), and the log table could show broken lines. Fixed: every line is now read once, whole.
+- **Lighter background statistics:** the daily summary refreshed every 15 minutes reread all active log files each time (about 2 s for NPM and Apache). It now reads only the lines added since the previous pass: about 0.1 s after the first pass. The first pass after a start reads up to the last 32 MB of each file, so very busy days are counted in full.
+
+### Security
+
+- **Fail2ban statistics routes:** a negative `limit` (`/tracker`, `/map/events`, `/audit`, `/audit/attempts`, `/audit/internal`) removed the row cap, because SQLite reads `LIMIT -1` as no limit; limits are now bounded on both sides. The `days` value of `/status`, `/history`, `/tops` and `/tops/domains` is normalized (0 = all time, also for negative values or more than 10 years), so random values can no longer fill the route cache.
+
+### Technical
+
+- `logReaderService.readLastLinesFromEnd` rewritten on bytes (each chunk read once, lines and UTF-8 characters joined across chunks); new `readCompleteLines(path, from, to, skipFirst)`.
+- `server/services/incrementalDayReader.ts`: per-day, per-file cache (inode, size, offset, compact entries) used by `logAnalyticsRollupService`; `parsePlannedFile` split into `fileHostFor` + `accessEntriesFromLines`.
+- `server/utils/queryParams.ts`: `intQuery`, `daysQuery`, `MAX_PERIOD_DAYS`.
+- Tests: `server/services/__tests__/logReaderService.test.ts`, query bound cases in `securityInputs.test.ts`.
+
 ## [0.18.11] - 2026-12-15
 
 ### For users
