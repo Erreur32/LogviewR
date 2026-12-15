@@ -166,6 +166,12 @@ Jan 1 12:00:00 hostname app[1234]: message
   - `nextcloud.log` (JSON, une entrée par ligne) : niveaux 0 à 4 affichés debug, info, warn, error, crit ; colonnes timestamp, level, app, user, ipAddress, method, url, message ; les `--` sont ignorés ; une `exception` ajoute sa classe et son message au message
   - Lignes de script `AAAA-MM-JJ HH:MM:SS [NIVEAU] message` (scripts de maintenance occ) ; les lignes de suite indentées restent brutes
   - Le format script est aussi essayé en premier pour les fichiers de type inconnu
+- **ServiceLogParsers** (`ServiceLogParsers.ts`), choisi d'après le nom du fichier ou son dossier :
+  - `packages` : `dpkg.log` (`date heure action paquet ancienne nouvelle`, colonnes action, package, version), `alternatives.log` (`update-alternatives date: ...`), `apt/history.log` (`Start-Date`/`End-Date` datées, clés `Upgrade:`/`Install:`/`Remove:` sans date), `apt/term.log` (`Log started`/`Log ended`), `unattended-upgrades/*.log` (`date heure,ms NIVEAU message`)
+  - `php-fpm` : `[24-May-2026 07:02:14] NOTICE: [pool www] message`, colonne pool
+  - `lynis` : `date heure message`, `Suggestion:` → notice, `Warning:` → warn, `[test:ID]` → colonne test
+  - `redis` : `pid:M 15 Dec 2026 10:13:50.106 * message` (et Redis 2 `[pid] ...`), `.`/`-` debug, `*` info, `#` warn, colonnes pid et role
+- Sous-dossiers de `/var/log` scannés sur un niveau : `nextcloud`, `apt`, `unattended-upgrades`, `redis` (les autres sont ignorés)
 
 ### Fonctions
 

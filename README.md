@@ -61,6 +61,7 @@
 
 - Syslog, auth, kernel, daemon, mail, custom logs
 - Nextcloud: `nextcloud.log` (JSON: level, app, user, IP, URL, exception) and occ maintenance scripts (`date [LEVEL] message`), `/var/log/nextcloud/` scanned
+- Packages (dpkg, alternatives, apt, unattended-upgrades), php-fpm, Lynis and Redis logs with their own columns
 - Automatic Docker environment detection
 - RFC 3164 / RFC 5424 support
 - Configurable base path (`/var/log` or `/host/logs` in Docker)

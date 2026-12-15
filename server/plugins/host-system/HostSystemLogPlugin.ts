@@ -14,6 +14,7 @@ import { Fail2banHostLogParser } from './Fail2banHostLogParser.js';
 import { CustomLogParser, type CustomParserConfig } from './CustomLogParser.js';
 import { parseJournaldJson, isJournaldJson } from './JournaldJsonParser.js';
 import { parseNextcloudLine, parseScriptLogLine } from './NextcloudLogParser.js';
+import { parsePackageLine, parsePhpFpmLine, parseLynisLine, parseRedisLine } from './ServiceLogParsers.js';
 import { detectOS, getDefaultLogFiles, getDefaultFilePatterns } from './OSDetector.js';
 import { detectLogFormatFromLines, validateDetectedFormat } from './LogFormatDetector.js';
 import { logReaderService } from '../../services/logReaderService.js';
@@ -29,14 +30,14 @@ import { globToLogRegex } from '../../utils/globToRegex.js';
 const SYSTEM_BASE_FILE_TYPES = ['syslog', 'journald', 'auth', 'kern', 'daemon', 'mail', 'fail2ban'] as const;
 export type SystemBaseFileType = typeof SYSTEM_BASE_FILE_TYPES[number];
 
-const AUTO_DETECTED_FILE_TYPES = ['syslog', 'auth', 'kern', 'daemon', 'mail', 'fail2ban', 'nextcloud', 'custom'] as const;
+const AUTO_DETECTED_FILE_TYPES = ['syslog', 'auth', 'kern', 'daemon', 'mail', 'fail2ban', 'nextcloud', 'packages', 'php-fpm', 'lynis', 'redis', 'custom'] as const;
 export type AutoDetectedFileType = typeof AUTO_DETECTED_FILE_TYPES[number];
 
 /**
  * Application folders of /var/log scanned one level deep even though host-system skips
  * subdirectories: their files have a dedicated parser.
  */
-const KNOWN_APP_LOG_DIRS = new Set(['nextcloud']);
+const KNOWN_APP_LOG_DIRS = new Set(['nextcloud', 'apt', 'unattended-upgrades', 'redis']);
 
 export interface HostSystemPluginConfig {
     // Catégorie 1 : Fichiers Système de Base
@@ -359,6 +360,14 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                 return Fail2banHostLogParser.parseFail2banLine(line);
             case 'nextcloud':
                 return parseNextcloudLine(line);
+            case 'packages':
+                return parsePackageLine(line);
+            case 'php-fpm':
+                return parsePhpFpmLine(line);
+            case 'lynis':
+                return parseLynisLine(line);
+            case 'redis':
+                return parseRedisLine(line);
             case 'custom':
                 if (customParserConfig) {
                     return CustomLogParser.parseCustomLine(line, customParserConfig);
@@ -394,6 +403,14 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                 return ['timestamp', 'level', 'jail', 'action', 'ipAddress', 'message'];
             case 'nextcloud':
                 return ['timestamp', 'level', 'app', 'user', 'ipAddress', 'method', 'url', 'message'];
+            case 'packages':
+                return ['timestamp', 'level', 'action', 'package', 'version', 'message'];
+            case 'php-fpm':
+                return ['timestamp', 'level', 'pool', 'message'];
+            case 'lynis':
+                return ['timestamp', 'level', 'test', 'message'];
+            case 'redis':
+                return ['timestamp', 'level', 'pid', 'role', 'message'];
             case 'custom':
             default:
                 return ['timestamp', 'level', 'message'];
@@ -807,6 +824,23 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
         // Nextcloud: nextcloud.log (JSON), its archives and the occ maintenance script logs
         if (baseFilename.startsWith('nextcloud')) {
             return 'nextcloud';
+        }
+
+        // Debian service logs with a dedicated parser (checked before the generic syslog-like names)
+        const parentDir = path.basename(path.dirname(filePath)).toLowerCase();
+        if (parentDir === 'apt' || parentDir === 'unattended-upgrades' ||
+            baseFilename.startsWith('dpkg') || baseFilename.startsWith('alternatives') ||
+            baseFilename.startsWith('unattended-upgrades')) {
+            return 'packages';
+        }
+        if (/^php[\d.]*-fpm/.test(baseFilename)) {
+            return 'php-fpm';
+        }
+        if (baseFilename.startsWith('lynis') && baseFilename.endsWith('.log')) {
+            return 'lynis';
+        }
+        if (parentDir === 'redis' || baseFilename.startsWith('redis')) {
+            return 'redis';
         }
 
         // auth patterns (check first to avoid false matches)

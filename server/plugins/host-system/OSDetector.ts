@@ -252,6 +252,7 @@ export function getDefaultFilePatterns(osType: OSType): string[] {
             // Linux Mint specific patterns including mintupdate.log
             return [
                 'syslog*',
+                'messages*',
                 'auth.log*',
                 'kern.log*',
                 'daemon.log*',
@@ -265,6 +266,7 @@ export function getDefaultFilePatterns(osType: OSType): string[] {
         case 'ubuntu':
             return [
                 'syslog*',
+                'messages*',
                 'auth.log*',
                 'kern.log*',
                 'daemon.log*',

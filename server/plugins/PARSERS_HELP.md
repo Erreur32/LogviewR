@@ -166,6 +166,12 @@ Jan 1 12:00:00 hostname app[1234]: message
   - `nextcloud.log` (JSON, one entry per line): levels 0 to 4 shown as debug, info, warn, error, crit; columns timestamp, level, app, user, ipAddress, method, url, message; `--` placeholders dropped; an `exception` adds its class and message to the message
   - Script lines `YYYY-MM-DD HH:MM:SS [LEVEL] message` (occ maintenance scripts); indented continuation lines stay raw
   - The script format is also tried first for files of an unknown type
+- **ServiceLogParsers** (`ServiceLogParsers.ts`), chosen by file name or parent folder:
+  - `packages`: `dpkg.log` (`date time action pkg old new`, columns action, package, version), `alternatives.log` (`update-alternatives date: ...`), `apt/history.log` (`Start-Date`/`End-Date` dated, `Upgrade:`/`Install:`/`Remove:` keys without date), `apt/term.log` (`Log started`/`Log ended`), `unattended-upgrades/*.log` (`date time,ms LEVEL message`)
+  - `php-fpm`: `[24-May-2026 07:02:14] NOTICE: [pool www] message`, column pool
+  - `lynis`: `date time message`, `Suggestion:` → notice, `Warning:` → warn, `[test:ID]` → column test
+  - `redis`: `pid:M 15 Dec 2026 10:13:50.106 * message` (and Redis 2 `[pid] ...`), `.`/`-` debug, `*` info, `#` warn, columns pid and role
+- Subfolders of `/var/log` scanned one level deep: `nextcloud`, `apt`, `unattended-upgrades`, `redis` (others are skipped)
 
 ### Functions
 

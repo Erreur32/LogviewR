@@ -9,16 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### For users
 
+- **More system logs read field by field:** packages (`dpkg.log`, `alternatives.log`, `apt/history.log`, `apt/term.log`, `unattended-upgrades/`), php-fpm (`php*-fpm.log`), Lynis (`lynis.log`) and Redis (`redis/redis-server.log`). Each gets its date and level, plus its own columns: action, package and version for packages, pool for php-fpm, test id for Lynis (suggestions shown as notice, warnings as warn), pid and role for Redis. Lines that are free command output (dpkg messages inside `apt/term.log`) stay raw.
+- **`messages` is listed** on Debian, Ubuntu and Mint: it was readable but missing from the file list.
 - **Nextcloud logs in System logs:** `nextcloud.log` is now read field by field: level (debug, info, warn, error, crit), app, user, IP, method, URL and message, with the exception class and message added when Nextcloud logged one. Before, these JSON lines were shown raw or read as journald entries.
 - **Nextcloud maintenance scripts:** lines such as `2026-07-09 13:30:47 [INFO] message`, written by scripts around `occ`, get their date and level. Indented lines (the state block printed by `occ status`) stay as they are.
-- **`/var/log/nextcloud/` is listed:** the System plugin still skips the subfolders of `/var/log`, except this one.
+- **`/var/log/nextcloud/`, `apt/`, `unattended-upgrades/` and `redis/` are listed:** the System plugin still skips the other subfolders of `/var/log`.
 - **Other script logs:** any file of an unknown type that uses the same `date [LEVEL] message` format now shows its date and level too.
 
 ### Technical
 
 - New `server/plugins/host-system/NextcloudLogParser.ts` (`parseNextcloudJsonLine`, `parseScriptLogLine`, `parseNextcloudLine`), log type `nextcloud` (files named `nextcloud*`), columns `timestamp, level, app, user, ipAddress, method, url, message`.
 - `HostSystemLogPlugin`: journald JSON auto-detection skipped for `nextcloud`; `custom` and unknown types try the script format before syslog; `KNOWN_APP_LOG_DIRS` (`nextcloud`) scanned one level deep, exclude filters still applied. Symbolic links are still not listed and the log path guard is unchanged: a `nextcloud.log` linked outside `/var/log` must be added to the plugin settings.
-- Tests: `NextcloudLogParser.test.ts` (13). Checked on a real Nextcloud 35 log: 628 of 628 JSON lines parsed. Docs: README (EN/FR), `PARSERS_HELP` (EN/FR).
+- New `server/plugins/host-system/ServiceLogParsers.ts` (`parsePackageLine`, `parsePhpFpmLine`, `parseLynisLine`, `parseRedisLine`), log types `packages`, `php-fpm`, `lynis`, `redis`, chosen by file name or parent folder before the generic syslog-like names. `KNOWN_APP_LOG_DIRS` also holds `apt`, `unattended-upgrades`, `redis`. `messages*` added to the Debian/Ubuntu and Mint patterns.
+- Tests: `NextcloudLogParser.test.ts` (13), `ServiceLogParsers.test.ts` (15). Checked on the last 400 lines of each real file: dpkg, alternatives, php-fpm, lynis, unattended-upgrades and redis 100% dated. Checked on a real Nextcloud 35 log: 628 of 628 JSON lines parsed. Docs: README (EN/FR), `PARSERS_HELP` (EN/FR).
 
 ## [0.18.1] - 2026-12-14
 
