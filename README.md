@@ -319,7 +319,7 @@ Common cases:
 | `/var/log/rkhunter.log` | `root:root 600` | `chgrp adm` + `chmod 640`, `create 640 root adm` in `/etc/logrotate.d/rkhunter` |
 | `/var/log/letsencrypt/` | folder `root 700`, files `600` | certbot recreates them in 600 on every run: no durable fix without working around certbot, and these logs talk about your ACME account. Leave them closed. |
 
-A log stored outside `/var/log` (for example Nextcloud's `data/nextcloud.log`): either make the application write it under `/var/log` (Nextcloud: `'logfile' => '/var/log/nextcloud/nextcloud.log'` in `config.php`), or add its real path in *Settings → Plugins → Host System*. A symbolic link in `/var/log` is not enough, it is refused on purpose.
+A log stored outside `/var/log` (for example Nextcloud's `data/nextcloud.log`): either make the application write it under `/var/log` (Nextcloud: `'logfile' => '/var/log/nextcloud/nextcloud.log'` in `config.php`), or add its real path in *Settings → Plugins → Host System*: it then shows in the "Log files" menu, and a known log (such as `nextcloud.log`) is read with its own parser. A symbolic link in `/var/log` is not enough, it is refused on purpose.
 
 ### Check from the container
 

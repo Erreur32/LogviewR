@@ -37,6 +37,9 @@ export type AutoDetectedFileType = typeof AUTO_DETECTED_FILE_TYPES[number];
  * Application folders of /var/log scanned one level deep even though host-system skips
  * subdirectories: their files have a dedicated parser.
  */
+/** Types with a dedicated parser: chosen from the file name even when the file was added by hand */
+const NAME_DETECTED_TYPES = new Set(['nextcloud', 'packages', 'php-fpm', 'lynis', 'redis', 'mariadb', 'clamav']);
+
 const KNOWN_APP_LOG_DIRS = new Set(['nextcloud', 'apt', 'unattended-upgrades', 'redis', 'mysql', 'mariadb', 'clamav']);
 
 export interface HostSystemPluginConfig {
@@ -310,11 +313,49 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
             };
 
             await scanDirectory(actualBasePath);
+            results.push(...await this.listConfiguredFilesOutside(actualBasePath, results));
         } catch (error) {
             logger.error('HostSystem', `Error scanning files: ${error instanceof Error ? error.message : String(error)}`);
         }
         
         return results;
+    }
+
+    /**
+     * Files added by hand in the plugin settings that sit outside the scanned folder
+     * (e.g. Nextcloud's data/nextcloud.log). Without this they could be saved but never opened.
+     * A file with a dedicated parser gets its type from its name, unless a custom regex is set.
+     */
+    private async listConfiguredFilesOutside(scannedBase: string, already: LogFileInfo[]): Promise<LogFileInfo[]> {
+        const config = this.config?.settings as unknown as HostSystemPluginConfig | undefined;
+        const entries: Array<{ path?: string; type?: string; enabled?: boolean; customParserConfig?: CustomParserConfig }> = [
+            ...(config?.logFiles ?? []),
+            ...(config?.customFiles ?? []),
+            ...(config?.autoDetectedFiles ?? []),
+            ...(config?.systemBaseFiles ?? []),
+        ];
+        const base = path.resolve(scannedBase);
+        const seen = new Set(already.map(f => path.resolve(f.path)));
+        const found: LogFileInfo[] = [];
+
+        for (const entry of entries) {
+            if (typeof entry?.path !== 'string' || !path.isAbsolute(entry.path) || entry.enabled === false) continue;
+            const filePath = path.resolve(this.resolveDockerPathSync(entry.path));
+            if (filePath === base || filePath.startsWith(base + path.sep) || seen.has(filePath)) continue;
+            try {
+                const stats = await fs.stat(filePath);
+                if (!stats.isFile()) continue;
+                const detected = this.determineLogType(entry.path);
+                let type = entry.type || detected;
+                if (entry.customParserConfig?.regex) type = 'custom';
+                else if (NAME_DETECTED_TYPES.has(detected)) type = detected;
+                found.push({ path: filePath, type, size: stats.size, modified: stats.mtime });
+                seen.add(filePath);
+            } catch {
+                // Missing or unreadable: not listed, like the scanned files
+            }
+        }
+        return found;
     }
 
     parseLogLine(line: string, logType: string): ParsedLogEntry | null {

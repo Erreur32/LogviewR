@@ -136,6 +136,51 @@ describe('HostSystemLogPlugin and Nextcloud files', () => {
         assert.deepEqual(plugin.getColumns('nextcloud'), ['timestamp', 'level', 'app', 'user', 'ipAddress', 'method', 'url', 'message']);
     });
 
+    it('lists nextcloud.log placed directly in the scanned folder', async () => {
+        const flat = fs.mkdtempSync(path.join(os.tmpdir(), 'logviewr-nc-flat-'));
+        try {
+            fs.writeFileSync(path.join(flat, 'nextcloud.log'), `${JSON_WARNING}\n`);
+            const files = await plugin.scanLogFiles(flat, ['*.log']);
+            assert.deepEqual(files.map(f => [path.basename(f.path), f.type]), [['nextcloud.log', 'nextcloud']]);
+        } finally {
+            fs.rmSync(flat, { recursive: true, force: true });
+        }
+    });
+
+    it('lists a nextcloud.log added in the settings outside the scanned folder', async () => {
+        const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'logviewr-nc-data-'));
+        const ncLog = path.join(dataDir, 'nextcloud.log');
+        const withRegex = path.join(dataDir, 'nextcloud-audit.log');
+        const missing = path.join(dataDir, 'absent.log');
+        fs.writeFileSync(ncLog, `${JSON_WARNING}\n`);
+        fs.writeFileSync(withRegex, 'x\n');
+        const configured = new HostSystemLogPlugin();
+        await configured.initialize({
+            id: 'host-system',
+            enabled: true,
+            settings: {
+                customFiles: [
+                    { path: ncLog, type: 'custom', enabled: true, detected: false, customParserConfig: { regex: '' } },
+                    { path: withRegex, type: 'custom', enabled: true, detected: false, customParserConfig: { regex: '^(.*)$' } },
+                    { path: missing, type: 'custom', enabled: true, detected: false, customParserConfig: { regex: '' } },
+                ],
+                logFiles: [{ path: path.join(dir, 'syslog'), type: 'syslog', enabled: true }],
+            },
+        });
+        try {
+            const files = await configured.scanLogFiles(dir, ['syslog*', '*.log']);
+            const types = new Map(files.map(f => [f.path, f.type]));
+            assert.equal(types.get(ncLog), 'nextcloud', 'type taken from the name');
+            assert.equal(types.get(withRegex), 'custom', 'a custom regex wins');
+            assert.equal(types.has(missing), false);
+            assert.equal(files.filter(f => path.basename(f.path) === 'syslog').length, 1, 'no duplicate for a file of the scanned folder');
+            const entry = configured.parseLogLine(fs.readFileSync(ncLog, 'utf8').trim(), types.get(ncLog) as string);
+            assert.equal(entry?.app, 'no app in context');
+        } finally {
+            fs.rmSync(dataDir, { recursive: true, force: true });
+        }
+    });
+
     it('reads script lines in unknown files instead of showing them raw', () => {
         const e = plugin.parseLogLine('2026-12-14 02:10:01 [ERROR] rsync failed', 'custom');
         assert.equal(e?.level, 'error');
