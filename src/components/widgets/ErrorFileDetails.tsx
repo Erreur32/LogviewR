@@ -36,15 +36,23 @@ function suspiciousCategoryKey(category: string): string {
     return `dashboard.suspiciousCategory.${sub}`;
 }
 
+const LevelTag: React.FC<{ level: string }> = ({ level }) => (
+    <span className={`uppercase text-[10px] font-semibold ${LEVEL_COLOR[level] ?? 'text-gray-400'}`}>{level}</span>
+);
+
 const Badge: React.FC<{ className: string; label: string; value: number | undefined }> = ({ className, label, value }) =>
     (value ?? 0) > 0 ? <span className={`text-xs px-1.5 py-0.5 rounded ${className}`}>{label}: {value}</span> : null;
 
-/** One log line on a single row: count, optional tag, message (cut with … only past the modal width, full text in its title). */
+/**
+ * One log line on a single row. Count and tag sit in fixed-width columns (the tag column is
+ * kept even when empty) so every message of every list starts at the same x.
+ * The message is cut with … only past the modal width; full text in its title.
+ */
 const SampleLine: React.FC<{ count: number; tag?: React.ReactNode; message: string; border: string; extra?: React.ReactNode }> = ({ count, tag, message, border, extra }) => (
     <li className={`text-xs text-gray-300 font-mono pl-2 border-l-2 ${border}`}>
-        <span className="flex items-center gap-2">
-            <span className="text-gray-500 shrink-0">×{count}</span>
-            {tag}
+        <span className="flex items-center gap-3">
+            <span className="w-14 shrink-0 text-right text-gray-500 tabular-nums">×{count}</span>
+            <span className="w-36 shrink-0 truncate">{tag}</span>
             <span className="flex-1 min-w-0 truncate" title={message}>{message}</span>
             {extra}
         </span>
@@ -157,7 +165,7 @@ export const ErrorFileDetailsModal: React.FC<ErrorFileDetailsModalProps> = ({ fi
                                 key={`top-${i}-${sample.message.slice(0, 40)}`}
                                 count={sample.count}
                                 border="border-cyan-600/60"
-                                tag={<span className={`shrink-0 uppercase text-[10px] font-semibold ${LEVEL_COLOR[sample.level] ?? 'text-gray-400'}`}>{sample.level}</span>}
+                                tag={<LevelTag level={sample.level} />}
                                 message={sample.message}
                             />
                         ))}
@@ -174,7 +182,7 @@ export const ErrorFileDetailsModal: React.FC<ErrorFileDetailsModalProps> = ({ fi
                                 key={`suspicious-${i}-${finding.category}`}
                                 count={finding.count}
                                 border="border-red-500/60"
-                                tag={<span className="shrink-0 uppercase text-[10px] font-semibold text-red-400">{t(suspiciousCategoryKey(finding.category))}</span>}
+                                tag={<span className="uppercase text-[10px] font-semibold text-red-400" title={t(suspiciousCategoryKey(finding.category))}>{t(suspiciousCategoryKey(finding.category))}</span>}
                                 message={finding.sample}
                             />
                         ))}
@@ -194,6 +202,7 @@ export const ErrorFileDetailsModal: React.FC<ErrorFileDetailsModalProps> = ({ fi
                                     key={`${sev}-${i}-${sample.message.slice(0, 40)}`}
                                     count={sample.count}
                                     border="border-gray-600"
+                                    tag={<LevelTag level={sample.level || sev} />}
                                     message={sample.message}
                                     extra={explanationIcon(sample)}
                                 />
