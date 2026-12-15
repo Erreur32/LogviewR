@@ -10,7 +10,7 @@ LogviewR can hand its own metrics to your monitoring stack in three ways:
 
 All three are set in **Settings > Metrics** (admin only). The tab has three sub-tabs: **MQTT / HA** (opened first), **Prometheus** and **InfluxDB**.
 
-> **Fail2ban items are deprecated.** The Fail2ban plugin is replaced by the read-only BanviewR integration ([BANVIEWR.md](BANVIEWR.md)). Everything marked **[fail2ban]** below is fed by the plugin's ban history. Once you migrate (plugin off), it stops receiving new bans, and **v0.18.0 removes it**. The other metrics are LogviewR's own and stay.
+> **Fail2ban items removed in v0.18.17.** With the built-in Fail2ban plugin gone, every `logviewr_fail2ban_*` Prometheus metric, the `fail2ban` / `fail2ban_jail` InfluxDB lines, the MQTT sensors `bans_today`, `unique_ips`, `active_bans` and the per-jail payload are no longer published. Remove them from your dashboards and alerts; for bans use BanviewR ([BANVIEWR.md](BANVIEWR.md)) and its own notifications. Every metric below is LogviewR's own.
 
 ## Contents
 
@@ -111,19 +111,6 @@ All names start with `logviewr_`. Gauges unless noted.
 | `logviewr_scan_db_entries_scans`, `_history`, `_size_bytes`, `_oldest_entry` | Size of the network scan tables (normally 0). |
 | `logviewr_scan_scheduler_enabled`, `_runs_total`, `_last_run`, `_next_run` | Scan scheduler state (normally 0). |
 
-**[fail2ban]** (removed in v0.18.0)
-
-| Metric | Labels | Meaning |
-|---|---|---|
-| `logviewr_fail2ban_available` | | 1 if the ban history table exists, else 0 |
-| `logviewr_fail2ban_bans_today_total` | | Bans since midnight (server time) |
-| `logviewr_fail2ban_unique_ips_today` | | Distinct IPs banned today |
-| `logviewr_fail2ban_active_bans_total` | | Bans still active (permanent or not expired) |
-| `logviewr_fail2ban_total_bans_ever` | | All bans in the history (counter) |
-| `logviewr_fail2ban_jail_bans_today` | `jail` | Bans today per jail |
-
-After migration to BanviewR these values are no longer fed: "today" counts drop to 0 at midnight and the active count only reflects old bans. Remove them from your dashboards and alerts; use BanviewR's own notifications for bans.
-
 ## InfluxDB
 
 ### How it works
@@ -170,8 +157,6 @@ logviewr,type=auth login_success_total=12i,login_failed_total=1i,login_blocked_t
 | `security` | `settings_changed_total`, `blocked_ips_count` | |
 | `plugin_network`, `plugin_system`, `plugin_devices` (tag `plugin`) | | Legacy, normally absent |
 | `scan_metrics`, `scan_latency`, `scan_database`, `scan_scheduler` | | Legacy, normally absent or 0 |
-| `fail2ban` | `available`, `bans_today`, `unique_ips_today`, `active_bans`, `total_bans` | **[fail2ban]**, removed in v0.18.0 |
-| `fail2ban_jail` (tag `jail`) | `bans_today` | **[fail2ban]**, removed in v0.18.0 |
 
 ### Example: fetch with curl
 
@@ -217,33 +202,16 @@ With the default prefix `logviewr`:
 |---|---|
 | `logviewr/status` | `online` / `offline` (availability, retained) |
 | `logviewr/sensor/<id>/state` | Sensor value (number as text) |
-| `logviewr/jails` | JSON `{"<jail>": <count>}` |
 | `homeassistant/sensor/logviewr_<id>/config` | Discovery config (device `LogviewR`, `unique_id` `logviewr_<id>`) |
 
 ### Sensors
 
 | Option in **Data to publish** | Default | Sensor id | HA name | Unit |
 |---|---|---|---|---|
-| **Bans today** **[fail2ban]** | on | `bans_today` | Bans aujourd'hui | |
-| **Unique banned IPs** **[fail2ban]** | on | `unique_ips` | IPs uniques bannies | |
-| **Active bans** **[fail2ban]** | on | `active_bans` | Bans actifs | |
-| **Per-jail breakdown** **[fail2ban]** | off | none (JSON on `<prefix>/jails`, no discovery) | | |
 | **Database size** | on | `db_size_mb` | Base de données (MB) | MB |
 | **Server CPU / memory** | off | `cpu_usage`, `memory_used_mb` | CPU LogviewR (%), Mémoire LogviewR | %, MB |
 
-Home Assistant entity names are in French whatever the UI language. The four **[fail2ban]** options are removed in v0.18.0; once you migrate to BanviewR they no longer get new bans. Turn them off and use BanviewR's own MQTT events (**Administration > Notifications** in BanviewR).
-
-### Example: Home Assistant template for the jail breakdown
-
-```yaml
-mqtt:
-  sensor:
-    - name: "LogviewR sshd bans today"
-      state_topic: "logviewr/jails"
-      value_template: "{{ value_json.sshd | default(0) }}"
-```
-
-(**[fail2ban]**, stops working in v0.18.0.)
+Home Assistant entity names are in French whatever the UI language. The fail2ban sensors (`bans_today`, `unique_ips`, `active_bans`) were removed in v0.18.17: when it publishes discovery, LogviewR sends an empty retained config for each of them so Home Assistant deletes the entities. For bans, use BanviewR's own MQTT events (**Administration > Notifications** in BanviewR). The old retained `logviewr/jails` message, if any, can be cleared by publishing an empty retained message to it.
 
 ### Example: watch the topics
 
@@ -263,7 +231,7 @@ mosquitto_sub -h <broker-host> -u <mqtt-user> -P "$MQTT_PASSWORD" -t 'logviewr/#
 | **Test** says `HTTP 401` or `HTTP 404` | Configuration not saved yet, so no token or export still off | Click **Save configuration**, then **Test**. |
 | `logviewr_cpu_usage`, memory or disk metrics missing | Collecting the system stats failed | Check the server logs for `[MetricsService] Failed to fetch system stats`. |
 | Counters reset to 0 | Auth, API and security counters are kept in memory | Normal after a restart; use `rate()` / `increase()`. |
-| fail2ban metrics or sensors stuck, "today" at 0 | Migrated to BanviewR, plugin off | Expected; remove them, they go away in v0.18.0. |
+| fail2ban metrics or sensors missing after upgrade | Removed in v0.18.17 with the Fail2ban plugin | Expected; remove them from dashboards and use BanviewR for bans. |
 | InfluxDB **Test export** fails | Not logged in as admin, or server error | Log in as admin; check the server logs. |
 | Nothing arrives in InfluxDB | LogviewR does not push | Pull `/api/metrics/influxdb` with Telegraf or a script. |
 | **Test connection** says `Timeout (10s)` | Broker unreachable (host, port, firewall, Docker network) | Check the URL from inside the container; use the LAN IP, not `localhost`, if the broker runs elsewhere. |

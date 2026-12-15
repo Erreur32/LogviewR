@@ -3,7 +3,7 @@
  *
  * Renders a grid: columns = weeks, rows = days of the week (Mon-Sun).
  * RGBA alpha-based coloring, follow-mouse tooltip with rich content, legend.
- * Modelled after fail2ban TabStats HeatmapSection.
+ * Modelled after the old Fail2ban stats heatmap.
  */
 
 import React, { useMemo, useState } from 'react';

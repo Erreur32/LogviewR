@@ -1,6 +1,6 @@
 /**
  * Header icon of the BanviewR plugin: a small summary (last 24 h, active bans, top jails),
- * read through the BanviewR proxy. Inline styles, like the Fail2ban summary next to it.
+ * read through the BanviewR proxy. Inline styles.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';

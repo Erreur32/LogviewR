@@ -10,12 +10,12 @@ import { useTranslation } from 'react-i18next';
 import { Search, Filter, ExternalLink, Loader2, Globe, X } from 'lucide-react';
 import { api } from '../../api/client';
 import { getPluginIcon } from '../../utils/pluginIcons';
-import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
+import { DomainInitial } from '../ui/DomainInitial';
 import { SettingsCard, Switch } from '../settings/SettingsUi';
 import { fetchOsType } from '../../utils/osType';
 
 // KEEP IN SYNC with server/services/logSearchService.ts (LOG_SOURCE_PLUGINS)
-const LOG_SOURCE_PLUGIN_IDS = ['host-system', 'apache', 'npm', 'nginx', 'fail2ban'] as const;
+const LOG_SOURCE_PLUGIN_IDS = ['host-system', 'apache', 'npm', 'nginx'] as const;
 
 export interface LogSearchMatch {
     pluginId: string;
@@ -149,7 +149,6 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
 
     const pluginLabel = (id: string) => {
         if (id === 'host-system') return 'System';
-        if (id === 'fail2ban') return 'Fail2ban';
         return id;
     };
 
@@ -420,15 +419,9 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                                                                 </div>
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => {
-                                                                        if (m.pluginId === 'fail2ban') {
-                                                                            window.dispatchEvent(new CustomEvent('open-ip-modal', { detail: { ip: m.filePath } }));
-                                                                        } else {
-                                                                            onOpenFile(m.pluginId, m.filePath, m.logType);
-                                                                        }
-                                                                    }}
+                                                                    onClick={() => onOpenFile(m.pluginId, m.filePath, m.logType)}
                                                                     className="p-1.5 rounded hover:bg-cyan-500/20 text-gray-400 hover:text-cyan-400 shrink-0"
-                                                                    title={m.pluginId === 'fail2ban' ? 'Voir le détail de l\'IP' : t('dashboard.openInLogViewer')}
+                                                                    title={t('dashboard.openInLogViewer')}
                                                                 >
                                                                     <ExternalLink size={14} />
                                                                 </button>

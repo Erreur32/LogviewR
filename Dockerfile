@@ -33,23 +33,13 @@ WORKDIR /app
 
 # 🎯 Outils RUNTIME uniquement (pas d'outils de build)
 # su-exec    : nécessaire pour l'entrypoint script (switch root → node)
-# fail2ban   : fournit fail2ban-client pour communiquer avec le daemon via socket
-# iptables   : lecture des règles pare-feu (onglet IPTables — nécessite cap_add: NET_ADMIN)
-# ipset      : lecture des sets d'IPs (onglet IPSet — nécessite cap_add: NET_ADMIN)
-# nftables   : lecture des règles nftables (onglet NFTables — nécessite cap_add: NET_ADMIN)
 # tzdata     : nécessaire pour que TZ=Europe/Paris (etc.) soit honoré ; sans ça Alpine ne connaît qu'UTC
 #              et les timestamps des logs (écrits en heure locale par Apache/Nginx) sont décalés
+# Plus de fail2ban, iptables, ipset, nftables ni sudo depuis v0.18.17 (plugin Fail2ban retiré,
+# BanviewR gère fail2ban) : l'image n'a plus aucun moyen de passer root.
 # apk upgrade zlib : security fix not yet in the node:22-alpine base layer (1.3.2-r1, SNYK-ALPINE324-ZLIB-20541555)
-RUN apk add --no-cache su-exec iptables ipset nftables sudo fail2ban tzdata \
+RUN apk add --no-cache su-exec tzdata \
     && apk upgrade --no-cache zlib
-# The node user may run network tools as root (the host kernel's nf_tables backend requires
-# UID 0 even with NET_ADMIN), but only through logviewr-net: a root-owned wrapper that lets
-# through the commands LogviewR uses and refuses iptables --modprobe, ipset -file, nft -f
-# (each of them would give a root shell or root file access).
-COPY docker/logviewr-net /usr/local/sbin/logviewr-net
-RUN chown root:root /usr/local/sbin/logviewr-net && chmod 0755 /usr/local/sbin/logviewr-net \
-    && echo "node ALL=(root) NOPASSWD: /usr/local/sbin/logviewr-net" > /etc/sudoers.d/logviewr-nettools \
-    && chmod 0440 /etc/sudoers.d/logviewr-nettools
 
 # Créer le répertoire data avec les bonnes permissions
 # Only data/ (database, backups) and config/ (exported logviewr.conf) are writable by node:

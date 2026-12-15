@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { FileText, RefreshCw, ChevronDown, ChevronRight, ExternalLink, X, Settings, Search, Server } from 'lucide-react';
 import { api } from '../../api/client';
 import { getPluginIcon } from '../../utils/pluginIcons';
-import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
+import { DomainInitial } from '../ui/DomainInitial';
 import { ErrorFileDetailsModal } from './ErrorFileDetails';
 import { formatBytes, displayPath } from '../../utils/constants';
 

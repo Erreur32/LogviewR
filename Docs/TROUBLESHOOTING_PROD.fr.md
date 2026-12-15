@@ -47,7 +47,6 @@ sudo systemctl reload nginx
 | Fichier | Usage | Réseau | Port par défaut |
 |---------|-------|--------|-----------------|
 | `docker-compose.yml` | Recommandé (image du registry) | `network_mode: host` | `7500` (`PORT`) |
-| `docker-compose.fail2ban.yml` | Ancien fichier, mêmes services | `network_mode: host` | `7500` (`PORT`) |
 | `docker-compose.local.yml` | Build local pour les tests | `network_mode: host` | `5175` (`PORT`) |
 
 **⚠️ Attention :** Avec `network_mode: host`, le mapping de ports est ignoré. L'application écoute directement sur le port de l'hôte défini par `PORT` : le reverse proxy doit donc viser `127.0.0.1:7500`.

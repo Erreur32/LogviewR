@@ -358,8 +358,8 @@ export const Footer: React.FC<FooterProps> = ({
           </div>
         )}
 
-        {/* Plugin buttons (droite) - affichés si plugins de logs activés ou fail2ban activé */}
-        {(enabledLogPlugins.length > 0 || banviewrReady || plugins.find(p => p.id === 'fail2ban' && p.enabled)) && (
+        {/* Plugin buttons (droite) - affichés si plugins de logs activés ou BanviewR prêt */}
+        {(enabledLogPlugins.length > 0 || banviewrReady) && (
           <div className="flex items-center gap-2 pl-2 flex-1 min-w-0 justify-end">
             {enabledLogPlugins.map((plugin) => {
               const pluginName = getPluginName(plugin.id);
@@ -387,32 +387,12 @@ export const Footer: React.FC<FooterProps> = ({
               );
             })}
 
-            {/* Fail2ban button — same style as log plugin buttons */}
-            {plugins.find(p => p.id === 'fail2ban' && p.enabled) && (
-              <button
-                onClick={() => onPageChange?.('fail2ban')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition-all duration-150 active:brightness-90 ${
-                  currentPage === 'fail2ban'
-                    ? 'bg-red-500/15 border-red-500/40 text-red-400'
-                    : 'bg-transparent border-transparent text-theme-secondary hover:bg-theme-tertiary hover:text-theme-primary'
-                }`}
-                title={t('footer.fail2banTitle')}
-              >
-                <img
-                  src={getPluginIcon('fail2ban')}
-                  alt="Fail2ban"
-                  className="w-5 h-5 object-contain flex-shrink-0"
-                />
-                <span className="hidden sm:inline text-sm font-medium whitespace-nowrap">Fail2ban</span>
-              </button>
-            )}
-
             {/* BanviewR read-only page — shown once the integration is set up */}
             {banviewrReady && (
               <button
                 onClick={() => onPageChange?.('banviewr')}
                 className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition-all duration-150 active:brightness-90 ${
-                  currentPage === 'banviewr'
+                  currentPage === 'banviewr' || currentPage === 'fail2ban'
                     ? 'bg-red-500/15 border-red-500/40 text-red-400'
                     : 'bg-transparent border-transparent text-theme-secondary hover:bg-theme-tertiary hover:text-theme-primary'
                 }`}

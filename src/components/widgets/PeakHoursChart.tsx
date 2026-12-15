@@ -2,7 +2,7 @@
  * PeakHoursChart - Vertical bar chart showing request distribution by hour of day (0-23h).
  *
  * Aggregates timeseries data by hour. RGBA alpha-based coloring, peak bar highlighted,
- * follow-mouse tooltip with %, summary line. Modelled after fail2ban TabStats HeatmapSection.
+ * follow-mouse tooltip with %, summary line. Modelled after the old Fail2ban stats heatmap.
  */
 
 import React, { useMemo, useState } from 'react';

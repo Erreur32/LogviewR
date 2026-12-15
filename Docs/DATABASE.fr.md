@@ -2,7 +2,7 @@
 
 🇬🇧 [English version](DATABASE.md)
 
-LogviewR garde ses propres données dans un seul fichier SQLite : utilisateurs, réglages des plugins, regex personnalisées, réglages de l'application, journal d'audit, cumuls quotidiens des statistiques de logs et (pour le plugin Fail2ban, déprécié) l'historique des bans. Aucun serveur de base de données externe n'est nécessaire. L'onglet **Paramètres > Base de données** (administrateurs uniquement) affiche les statistiques du moteur, vérifie l'intégrité, compacte le fichier et règle SQLite.
+LogviewR garde ses propres données dans un seul fichier SQLite : utilisateurs, réglages des plugins, regex personnalisées, réglages de l'application, journal d'audit, cumuls quotidiens des statistiques de logs et, pour les versions jusqu'à la v0.18.16, l'historique des bans du plugin Fail2ban, retiré depuis. Aucun serveur de base de données externe n'est nécessaire. L'onglet **Paramètres > Base de données** (administrateurs uniquement) affiche les statistiques du moteur, vérifie l'intégrité, compacte le fichier et règle SQLite.
 
 Les fichiers de logs eux-mêmes ne sont **pas** stockés dans la base : LogviewR les relit sur le disque à chaque fois.
 
@@ -28,7 +28,7 @@ Ouvrez **Paramètres > Base de données**. Sous la ligne **Informations** (versi
 | **Statistiques** | **Taille (estimation)**, **Mode journal**, **Taille de page**, **Nombre de pages**, **Synchronous**, **Cache**. Chargées à l'ouverture de l'onglet. |
 | **Santé & Intégrité** | Boutons **Vérification rapide**, **Intégrité complète** et **VACUUM**. Une vérification rapide se lance toute seule à l'ouverture de l'onglet. |
 | **Performances** | Réglages SQLite (tableau ci-dessous), enregistrés avec **Sauvegarder**. |
-| **Sauvegardes** | **Exporter .conf** / **Importer .conf** des réglages de l'application, un bloc Fail2ban et le rappel de sauvegarde manuelle SQLite. |
+| **Sauvegardes** | **Exporter .conf** / **Importer .conf** des réglages de l'application, et le rappel de sauvegarde manuelle SQLite. |
 
 **Taille (estimation)** vaut `page_size × page_count` : le fichier `-wal` n'est pas compté, le fichier sur le disque peut donc être plus gros.
 
@@ -61,7 +61,7 @@ LogviewR n'a **aucun réglage de rétention** pour ses propres données, ni dans
 | Journal d'audit (table `logs`) | Une ligne par action utilisateur ou admin journalisée | **Paramètres > Sécurité > Journaux**, bouton « Effacer tous les logs » (supprime tout), ou `DELETE /api/logs/cleanup?daysToKeep=90` (garde les N derniers jours, admin) |
 | Sessions révoquées (`revoked_tokens`) | Une ligne par déconnexion | Les lignes expirées sont supprimées automatiquement |
 | Cumuls d'analyse de logs (`log_daily_stats`) | Une ligne par jour et par plugin | Petite, conservée exprès (historique au-delà de la rotation des logs) |
-| Historique des bans Fail2ban (`f2b_events`, `f2b_ip_geo`, `f2b_whois_cache`, ...) | Grandit à chaque ban, jamais purgé | Plugin Fail2ban uniquement (déprécié). Une fois migré vers BanviewR ([BANVIEWR.fr.md](BANVIEWR.fr.md)), ces tables cessent de grossir, et la v0.18.0 supprime le plugin. |
+| Historique des bans Fail2ban (`f2b_events`, `f2b_ip_geo`, `f2b_whois_cache`, ...) | Ne grandit plus | Écrit par le plugin Fail2ban, retiré en v0.18.17 (fail2ban vient désormais de BanviewR, [BANVIEWR.fr.md](BANVIEWR.fr.md)). Les tables `f2b_*` ne sont plus créées sur une nouvelle installation, et les tables existantes ne sont jamais supprimées : leurs données restent dans le fichier. |
 
 `server/services/databasePurgeService.ts` (jours de rétention, purge automatique selon une planification cron, VACUUM automatique après plus de 100 lignes supprimées, au plus une fois par jour) ne vise que les tables `network_scans` et `network_scan_history`. Rien dans LogviewR n'écrit dans ces tables, le service n'a ni route ni interface, et sa purge automatique est désactivée par défaut (clé `network_scan_retention` dans `app_config`). Vous pouvez l'ignorer.
 
@@ -87,7 +87,7 @@ Ne copiez pas `dashboard.db` seul pendant que LogviewR tourne : les dernières �
 
 Pour restaurer : arrêtez LogviewR, remplacez `dashboard.db` (et supprimez les anciens fichiers `-wal`/`-shm`), relancez.
 
-Le bloc **Fail2ban** de **Sauvegardes** compte les snapshots faits par le plugin Fail2ban, déprécié. Après la migration vers BanviewR, la sauvegarde de fail2ban est l'affaire de BanviewR, et ce bloc disparaît en v0.18.0.
+Depuis la v0.18.17, le bloc **Fail2ban** de **Sauvegardes** n'existe plus : la sauvegarde de fail2ban est l'affaire de BanviewR. Les dossiers où l'ancien plugin écrivait ses snapshots (`data/f2b-config-backups`, `data/iptables-backups`, `data/ipset-backups`) sont laissés tels quels ; LogviewR ne les lit plus, vous pouvez les supprimer à la main.
 
 ## Exemples
 

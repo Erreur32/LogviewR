@@ -1,7 +1,7 @@
 /**
  * BanviewR plugin (read-only fail2ban source)
  *
- * Replaces the built-in Fail2ban plugin: fail2ban is read from a BanviewR instance over its API
+ * Replaced the built-in Fail2ban plugin (removed in v0.18.17): fail2ban is read from a BanviewR instance over its API
  * (GET only, `read` token). The address and token live in app_config (`banviewr_config`) and are
  * edited through /api/banviewr/config: plugin settings are sent to the browser by GET /api/plugins,
  * the token must never be. On/off is the plugin row, like every other plugin.

@@ -8,7 +8,6 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, CheckCircle, ExternalLink, RefreshCw } from 'lucide-react';
-import { usePluginStore } from '../../stores/pluginStore';
 import { useBanviewrSummary } from '../layout/BanviewrSummary';
 import { getPluginIcon } from '../../utils/pluginIcons';
 import { Badge } from '../ui/Badge';
@@ -25,8 +24,6 @@ const Tile: React.FC<{ label: string; value: React.ReactNode; box: string; tone:
 export const BanviewrStatsCard: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  // /fail2ban is served by BanviewR once the old plugin is off
-  const fail2banOn = usePluginStore((s) => s.plugins.some((p) => p.id === 'fail2ban' && p.enabled));
   const { summary, failed } = useBanviewrSummary(true);
 
   if (!summary && !failed) {
@@ -111,7 +108,7 @@ export const BanviewrStatsCard: React.FC = () => {
       <div className="mt-auto pt-3 border-t border-gray-700 flex flex-col items-center gap-2">
         <button
           type="button"
-          onClick={() => navigate(fail2banOn ? '/banviewr' : '/fail2ban')}
+          onClick={() => navigate('/fail2ban')}
           className="inline-flex items-center gap-1 text-xs text-cyan-300 hover:text-cyan-200 transition-colors"
         >
           {t('banviewr.statsCard.open')} <ExternalLink size={12} />

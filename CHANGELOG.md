@@ -5,6 +5,30 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.17] - 2026-12-15
+
+### For users
+
+- **The built-in Fail2ban plugin is removed.** BanviewR manages fail2ban: LogviewR reads it through the read-only BanviewR integration, and `/fail2ban` now always shows the BanviewR page (`/banviewr` redirects to it). Without BanviewR set up, that page explains how to connect it. Every `/api/plugins/fail2ban/*` route, the legacy fail2ban page with its tabs (jails, firewall, IPSet, NFTables, blocklists, config editing, backups) and the Fail2ban plugin card are gone. Viewing `fail2ban.log` in System logs is unchanged.
+- **Log viewer, IP click:** opens the BanviewR IP panel (active bans, history and blocklists from BanviewR, plus whois, location and a search of the IP in your web logs). There is no ban button any more: bans are done in BanviewR. Banned-IP badges come from BanviewR only.
+- **Notifications tab removed:** the webhooks (Discord, Telegram, generic) and in-app ban alerts only ever received fail2ban events. Stored settings stay in the database.
+- **MQTT / Prometheus / InfluxDB (breaking):** the Home Assistant sensors `bans_today`, `unique_ips`, `active_bans` and the jails payload are removed (LogviewR sends an empty discovery message so Home Assistant deletes them); every `logviewr_fail2ban_*` metric is removed. Database size and system load stay.
+- **MCP:** the `f2b_*` read tools and the threats resource are replaced by read-only BanviewR tools (`banviewr_list_jails`, `banviewr_get_stats`, `banviewr_get_active_bans`, `banviewr_get_ban_history`, `banviewr_get_threats`, `banviewr_ip_summary`) and `ip_lookup` (geo, whois, reverse DNS; works without BanviewR).
+- **Settings:** the default Fail2ban tab setting, the Fail2ban row of Database backups and the BanviewR migration wizard are gone (BanviewR settings keep an "Enable" button).
+- **Docker (breaking for custom compose files):** the image no longer has fail2ban-client, iptables, ipset, nftables or sudo. `docker-compose.yml` drops `cap_add: NET_ADMIN` and the fail2ban socket mount, and adds `no-new-privileges`. `docker-compose.fail2ban.yml` and `scripts/setup-fail2ban-access.sh` are removed. An old compose file still starts; its fail2ban lines are just unused.
+- **Data:** the `f2b_*` tables are no longer created but never dropped; `data/f2b-config-backups`, `data/iptables-backups` and `data/ipset-backups` are left as they are and can be deleted by hand.
+
+### Security
+
+- The container can no longer gain root: no sudo rule, no root wrapper (`logviewr-net`), no `NET_ADMIN`, and `no-new-privileges` in the compose files. The rw `/etc/fail2ban` and `/var/lib/fail2ban` mounts and the fail2ban socket (root-level control of the host firewall) are no longer used.
+- About 30,000 lines of code that wrote to the host (fail2ban, firewall, config files) are gone, with the attack surface the run-2 to run-5 audits kept finding there.
+
+### Technical
+
+- Removed `server/plugins/fail2ban/`, `server/services/{fail2banSyncService,WebhookDispatchService,attackCorrelationService}.ts`, `server/routes/notifications.ts`, `server/mcp/tools/fail2banReadTools.ts`, `src/pages/Fail2banPage.tsx`, `src/pages/fail2ban/`, `src/components/{BanviewrMigration,NotificationsSection}.tsx`, `src/components/log-viewer/BanIpModal.tsx`, `docker/logviewr-net`; dependencies `leaflet`, `leaflet.markercluster`, `mysql2` and their types; about 1,900 locale keys per language.
+- Moved: `DomainInitial` to `src/components/ui/`, `F2bTooltip`/`TT` to `src/components/ui/InfoTooltip.tsx` (`InfoTooltip`), `known-ip-ranges.json` to `server/data/`, `fail2ban.timeAgo` to `common.timeAgo`.
+- New: `server/mcp/tools/banviewrReadTools.ts`; `IpPanel` takes `baseUrl: null` when BanviewR is not set up and shows `/api/ip/:ip/lookup`.
+
 ## [0.18.16] - 2026-12-15
 
 ### For users

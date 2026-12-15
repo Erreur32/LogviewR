@@ -46,7 +46,7 @@ export const BanviewrPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
   const fromPath = location.pathname.split('/')[2] as Tab | undefined;
   const tab: Tab = fromPath && (TABS as readonly string[]).includes(fromPath) ? fromPath : 'overview';
-  // Served at /fail2ban once the old plugin is off, at /banviewr while both run
+  // Served at /fail2ban (/banviewr is an alias App.tsx redirects)
   const base = location.pathname.startsWith('/fail2ban') ? '/fail2ban' : '/banviewr';
   const setTab = (next: Tab) => navigate(next === 'overview' ? base : `${base}/${next}`);
 

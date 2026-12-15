@@ -2,7 +2,7 @@
  * DayOfWeekChart - Vertical bar chart showing traffic distribution by day of week (Mon-Sun).
  *
  * Aggregates timeseries data by weekday. RGBA alpha-based coloring, peak bar highlighted,
- * follow-mouse tooltip with %, summary line. Modelled after fail2ban TabStats HeatmapSection.
+ * follow-mouse tooltip with %, summary line. Modelled after the old Fail2ban stats heatmap.
  */
 
 import React, { useMemo, useState } from 'react';

@@ -557,10 +557,6 @@ const PortField: React.FC<{ value: number; unit: string; label: string; onChange
 // ── MQTT Section ──────────────────────────────────────────────────────────────────
 
 interface MqttStatSelection {
-    bansToday:   boolean;
-    uniqueIps:   boolean;
-    activeBans:  boolean;
-    jailDetails: boolean;
     dbSizeMb:    boolean;
     systemLoad:  boolean;
 }
@@ -577,10 +573,6 @@ interface MqttConfig {
 }
 
 const STAT_LABEL_KEYS: { key: keyof MqttStatSelection; labelKey: string; descKey: string }[] = [
-    { key: 'bansToday',   labelKey: 'exporter.mqtt.statBansToday',   descKey: 'exporter.mqtt.statBansTodayDesc' },
-    { key: 'uniqueIps',   labelKey: 'exporter.mqtt.statUniqueIps',   descKey: 'exporter.mqtt.statUniqueIpsDesc' },
-    { key: 'activeBans',  labelKey: 'exporter.mqtt.statActiveBans',  descKey: 'exporter.mqtt.statActiveBansDesc' },
-    { key: 'jailDetails', labelKey: 'exporter.mqtt.statJailDetails', descKey: 'exporter.mqtt.statJailDetailsDesc' },
     { key: 'dbSizeMb',    labelKey: 'exporter.mqtt.statDbSize',      descKey: 'exporter.mqtt.statDbSizeDesc' },
     { key: 'systemLoad',  labelKey: 'exporter.mqtt.statSystemLoad',  descKey: 'exporter.mqtt.statSystemLoadDesc' },
 ];
@@ -595,7 +587,7 @@ const INTERVAL_OPTIONS = [
 const DEFAULT_MQTT: MqttConfig = {
     enabled: false, broker: 'mqtt://localhost:1883', topicPrefix: 'logviewr',
     intervalMinutes: 5, discovery: true,
-    stats: { bansToday: true, uniqueIps: true, activeBans: true, jailDetails: false, dbSizeMb: true, systemLoad: false },
+    stats: { dbSizeMb: true, systemLoad: false },
 };
 
 const MqttSection: React.FC = () => {

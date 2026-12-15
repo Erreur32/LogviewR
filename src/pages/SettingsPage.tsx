@@ -11,7 +11,6 @@ import {
   Plug,
   Info,
   BarChart3,
-  Bell,
   Bot
 } from 'lucide-react';
 import { api } from '../api/client';
@@ -25,7 +24,6 @@ import { SecuritySection } from '../components/SecuritySection';
 import { ThemeSection } from '../components/ThemeSection';
 import { McpSection } from '../components/McpSection';
 import { AnalysisSettingsSection } from '../components/AnalysisSettingsSection';
-import { NotificationsSection } from '../components/NotificationsSection';
 import { DatabaseSection } from '../components/DatabaseSection';
 import { InfoSettingsSection } from '../components/InfoSettingsSection';
 import { UsersManagementSection } from '../components/UsersManagementSection';
@@ -41,9 +39,8 @@ export interface SettingsPageProps {
   onBack: () => void;
   mode?: 'administration';
   /** Legacy `debug` is mapped to `info` via toAdminTab */
-  initialAdminTab?: 'general' | 'users' | 'plugins' | 'security' | 'exporter' | 'theme' | 'info' | 'analysis' | 'notifications' | 'database' | 'debug';
+  initialAdminTab?: 'general' | 'users' | 'plugins' | 'security' | 'exporter' | 'theme' | 'info' | 'analysis' | 'database' | 'debug';
   initialSecuritySubTab?: 'users' | 'protection' | 'network' | 'logs';
-  onNavigateToPage?: (page: 'plugins' | 'users' | 'fail2ban') => void;
   onUsersClick?: () => void;
   onSettingsClick?: () => void;
   onAdminClick?: () => void;
@@ -53,9 +50,9 @@ export interface SettingsPageProps {
   onPluginClick?: (pluginId: string) => void;
 }
 
-type AdminTab = 'general' | 'plugins' | 'security' | 'exporter' | 'theme' | 'info' | 'database' | 'analysis' | 'notifications' | 'mcp';
+type AdminTab = 'general' | 'plugins' | 'security' | 'exporter' | 'theme' | 'info' | 'database' | 'analysis' | 'mcp';
 
-const ADMIN_TAB_IDS = new Set<string>(['general', 'plugins', 'analysis', 'notifications', 'theme', 'security', 'exporter', 'database', 'info', 'mcp']);
+const ADMIN_TAB_IDS = new Set<string>(['general', 'plugins', 'analysis', 'theme', 'security', 'exporter', 'database', 'info', 'mcp']);
 
 function toAdminTab(value: string | null | undefined): AdminTab {
   if (!value) return 'general';
@@ -71,7 +68,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   mode,
   initialAdminTab = 'general',
   initialSecuritySubTab,
-  onNavigateToPage,
   onUsersClick,
   onSettingsClick,
   onAdminClick,
@@ -141,7 +137,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     { id: 'general', label: t('admin.tabs.general'), icon: Settings, color: 'blue' },
     { id: 'plugins', label: t('admin.tabs.plugins'), icon: Plug, color: 'emerald' },
     { id: 'analysis', label: t('admin.tabs.analysis'), icon: BarChart3, color: 'cyan' },
-    { id: 'notifications', label: t('admin.tabs.notifications'), icon: Bell, color: 'amber' },
     { id: 'theme', label: t('admin.tabs.theme'), icon: Lightbulb, color: 'yellow' },
     { id: 'security', label: t('admin.tabs.security'), icon: Shield, color: 'red' },
     { id: 'exporter', label: t('admin.tabs.exporter'), icon: Share2, color: 'amber' },
@@ -340,7 +335,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             {/* Database Management Section */}
             {activeAdminTab === 'database' && (
-              <DatabaseSection onNavigateToPage={onNavigateToPage} />
+              <DatabaseSection />
             )}
 
             {/* Info Section (includes Debug as a sub-category) */}
@@ -350,9 +345,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             {/* Analysis Section */}
             {activeAdminTab === 'analysis' && <AnalysisSettingsSection />}
-
-            {/* Notifications Section */}
-            {activeAdminTab === 'notifications' && <NotificationsSection />}
 
             {/* MCP Section */}
             {activeAdminTab === 'mcp' && <McpSection />}

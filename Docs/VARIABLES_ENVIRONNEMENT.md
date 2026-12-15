@@ -37,7 +37,7 @@ LogviewR reads its environment variables from the process (`process.env`) at sta
 |---|---|---|
 | `DATABASE_PATH` | `<project root>/data/dashboard.db` (in Docker: `/app/data/dashboard.db`) | SQLite file. `:memory:` is accepted (used by tests). |
 | `CONFIG_FILE_PATH` | `config/logviewr.conf` at the project root (in Docker: `/app/config/logviewr.conf`) | INI file LogviewR imports from and exports to. |
-| `HOST_ROOT_PATH` | `/host` | Where the host filesystem is mounted inside the container. Host logs, `/proc`, `/sys`, os-release and fail2ban files are read under this prefix when running in Docker. See [HOST_ROOT_PATH.md](./HOST_ROOT_PATH.md). |
+| `HOST_ROOT_PATH` | `/host` | Where the host filesystem is mounted inside the container. Host logs (including `fail2ban.log`), `/proc`, `/sys` and os-release are read under this prefix when running in Docker. See [HOST_ROOT_PATH.md](./HOST_ROOT_PATH.md). |
 | `ADM_GID` | `4` | Compose only (`group_add`), not read by the app: GID of the host `adm` group, so the container can read `/var/log`. Change it if your host uses another GID. |
 | `CONTAINER_NAME` | container hostname, else `LogviewR` | Name shown in the startup banner and system info when running in Docker. |
 | `DOCKER`, `DOCKER_CONTAINER` | unset | Setting either to `true` forces Docker mode (host paths under `HOST_ROOT_PATH`). Usually not needed: Docker is also detected from `/proc/self/cgroup` and `/.dockerenv`. |
@@ -83,12 +83,11 @@ No longer read anywhere in the code: `FREEBOX_HOST` (Freebox plugin removed), `V
 
 ## Which compose file sets what
 
-All three files use `network_mode: host`, so `PORT` is the port reachable on the host (no port mapping).
+Both files use `network_mode: host`, so `PORT` is the port reachable on the host (no port mapping).
 
 | File | Image | `environment:` set | Defaults |
 |---|---|---|---|
-| `docker-compose.yml` | `ghcr.io/erreur32/logviewr:latest` | `JWT_SECRET`, `PORT`, `HOST_IP`, `HOST_ROOT_PATH`, `CONFIG_FILE_PATH`, `TZ`; `ADM_GID` via `group_add` | `PORT=7500`, `HOST_ROOT_PATH=/host`, `CONFIG_FILE_PATH=/app/config/logviewr.conf`, `TZ=Europe/Paris`, `ADM_GID=4`; data in `./data` |
-| `docker-compose.fail2ban.yml` | same as above | same as above, plus commented examples for `BANVIEWR_URL`, `BANVIEWR_TOKEN`, `MCP_HTTP_ALLOWED_IPS`, `MCP_HTTP_ALLOWED_ORIGINS`, `MCP_TRUSTED_PROXY_IPS` | same as above |
+| `docker-compose.yml` | `ghcr.io/erreur32/logviewr:latest` | `JWT_SECRET`, `PORT`, `HOST_IP`, `HOST_ROOT_PATH`, `CONFIG_FILE_PATH`, `TZ`; `ADM_GID` via `group_add`; commented examples for `LOGVIEWR_UID`, `BANVIEWR_URL`, `BANVIEWR_TOKEN`, `MCP_HTTP_ALLOWED_IPS`, `MCP_HTTP_ALLOWED_ORIGINS`, `MCP_TRUSTED_PROXY_IPS` | `PORT=7500`, `HOST_ROOT_PATH=/host`, `CONFIG_FILE_PATH=/app/config/logviewr.conf`, `TZ=Europe/Paris`, `ADM_GID=4`; data in `./data` |
 | `docker-compose.local.yml` | built from the local `Dockerfile` | same list as `docker-compose.yml` | `PORT=5175`; data in the `logviewr_data_local` volume |
 
 `NODE_ENV=production` and `PORT=3000` come from the `Dockerfile`; the compose `PORT` overrides the latter. `DATABASE_PATH` is never set by compose, so the database is `/app/data/dashboard.db`.

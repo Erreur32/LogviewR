@@ -7,7 +7,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowUp, ArrowDown, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Archive, ShieldAlert, Search, X } from 'lucide-react';
-import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
+import { DomainInitial } from '../ui/DomainInitial';
 import { api } from '../../api/client';
 import type { LogEntry } from '../../types/logViewer.js';
 import type { LogFilters as LogFiltersType } from '../../types/logViewer.js';

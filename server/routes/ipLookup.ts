@@ -2,7 +2,7 @@
  * IP Lookup routes
  *
  * Generic IP information endpoint (geo, WHOIS, hostname, known provider).
- * Independent of the fail2ban plugin — works for any IP address.
+ * Works for any IP address, no plugin needed.
  */
 
 import { resolveClientIp } from '../utils/clientIp.js';

@@ -196,7 +196,6 @@ import debugRoutes from './routes/debug.js';
 // import latencyMonitoringRoutes from './routes/latency-monitoring.js'; // Removed: Latency monitoring system
 import databaseRoutes from './routes/database.js';
 import infoRoutes from './routes/info.js';
-import notificationsRoutes from './routes/notifications.js';
 import ipLookupRoutes from './routes/ipLookup.js';
 import faviconRoutes from './routes/favicon.js';
 import banviewrRoutes from './routes/banviewr.js';
@@ -247,7 +246,6 @@ app.use('/mcp', mcpHttpTransport);
 if (isMcpHttpEnabled() && getMcpHttpAllowedIps().length === 0) {
     logger.warn('Server', 'MCP HTTP remote access is enabled with no IP allowlist configured: /mcp only accepts loopback and private LAN ranges. Set MCP_HTTP_ALLOWED_IPS or Settings > MCP to restrict further, and always terminate TLS at a reverse proxy before exposing /mcp beyond localhost.');
 }
-app.use('/api/notifications', notificationsRoutes);
 app.use('/api/updates', updatesRoutes);
 app.use('/api/debug', debugRoutes);
 app.use('/api/security', securityRoutes);
@@ -623,7 +621,7 @@ server.listen(port, host, () => {
   };
 
   // Read app version from package.json
-  let appVersion = '0.18.16'; // Default fallback
+  let appVersion = '0.18.17'; // Default fallback
   try {
     const packageJsonPath = path.join(__dirname, '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));

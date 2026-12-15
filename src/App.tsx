@@ -14,7 +14,6 @@ import {
 } from './components/widgets';
 import { ActionButton, UnsupportedFeature } from './components/ui';
 import { UserLoginModal, UserRegistrationModal } from './components/modals';
-import { BanviewrMigration } from './components/BanviewrMigration';
 
 // ── URL-based navigation (React Router) ─────────────────────────────────────
 
@@ -61,7 +60,6 @@ const UsersPage = lazy(() => import('./pages/UsersPage').then(m => ({ default: m
 const LogsPage = lazy(() => import('./pages/LogsPage').then(m => ({ default: m.LogsPage })));
 const LogViewerTestPage = lazy(() => import('./pages/LogViewerTestPage').then(m => ({ default: m.LogViewerTestPage })));
 const LogViewerPage = lazy(() => import('./pages/LogViewerPage').then(m => ({ default: m.LogViewerPage })));
-const Fail2banPage = lazy(() => import('./pages/Fail2banPage').then(m => ({ default: m.Fail2banPage })));
 const BanviewrPage = lazy(() => import('./pages/BanviewrPage').then(m => ({ default: m.BanviewrPage })));
 const AnalysisPage = lazy(() => import('./pages/AnalysisPage').then(m => ({ default: m.AnalysisPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then(m => ({ default: m.ProfilePage })));
@@ -129,17 +127,14 @@ const App: React.FC = () => {
 
   // Derive navigation state from URL
   const currentPage: PageType = useMemo(() => pathToPage(location.pathname), [location.pathname]);
-  // /fail2ban is served by BanviewR once the old Fail2ban plugin is off (BanviewR manages fail2ban);
-  // /banviewr stays as an alias, the only way in while both plugins run
+  // /fail2ban is served by BanviewR (the old Fail2ban plugin was removed in v0.18.17);
+  // /banviewr is kept as an alias and redirected
   const pluginsLoaded = plugins.length > 0;
-  const fail2banPluginOn = plugins.some((p) => p.id === 'fail2ban' && p.enabled);
-  const effectivePage: PageType = currentPage === 'banviewr' || (currentPage === 'fail2ban' && !fail2banPluginOn)
-    ? 'banviewr'
-    : currentPage;
+  const effectivePage: PageType = currentPage === 'fail2ban' ? 'banviewr' : currentPage;
   useEffect(() => {
-    if (!pluginsLoaded || fail2banPluginOn || !location.pathname.startsWith('/banviewr')) return;
+    if (!location.pathname.startsWith('/banviewr')) return;
     navigate(`/fail2ban${location.pathname.slice('/banviewr'.length)}${location.search}`, { replace: true });
-  }, [pluginsLoaded, fail2banPluginOn, location.pathname, location.search, navigate]);
+  }, [location.pathname, location.search, navigate]);
   const selectedPluginId: string | null = useMemo(() => {
       if (!location.pathname.startsWith('/log/')) return null;
       const id = location.pathname.split('/')[2];
@@ -297,18 +292,16 @@ const App: React.FC = () => {
 
       // Default page redirect — only when on root URL (no deep link)
       if (location.pathname === '/') {
-        api.get<{ defaultPage?: string; defaultPluginId?: string; defaultLogFile?: string; defaultFail2banTab?: string }>(
+        api.get<{ defaultPage?: string; defaultPluginId?: string; defaultLogFile?: string }>(
           '/api/system/general'
         ).then(response => {
           if (!response.success || !response.result) return;
-          const { defaultPage, defaultPluginId, defaultLogFile: dlf, defaultFail2banTab: dft } = response.result;
+          const { defaultPage, defaultPluginId, defaultLogFile: dlf } = response.result;
           if (defaultPage === 'log-viewer' && defaultPluginId) {
             const url = dlf
               ? `/log/${defaultPluginId}?file=${encodeURIComponent(dlf)}`
               : `/log/${defaultPluginId}`;
             navigate(url, { replace: true });
-          } else if (defaultPage === 'fail2ban') {
-            navigate(dft ? `/fail2ban/${dft}` : '/fail2ban', { replace: true });
           } else if (defaultPage && defaultPage !== 'dashboard') {
             navigate(pageToPath(defaultPage as PageType), { replace: true });
           }
@@ -358,12 +351,12 @@ const App: React.FC = () => {
     } else {
       sessionStorage.removeItem('selectedPluginId');
     }
-    navigate(page === 'banviewr' && !fail2banPluginOn ? '/fail2ban' : pageToPath(page));
+    navigate(page === 'banviewr' ? '/fail2ban' : pageToPath(page));
   };
 
-  /** Header plugin icons: fail2ban pages for Fail2ban / BanviewR, the log viewer for log sources */
+  /** Header plugin icons: the BanviewR page (/fail2ban) for BanviewR, the log viewer for log sources */
   const openPluginPage = (pluginId: string) => {
-    if (pluginId === 'fail2ban' || pluginId === 'banviewr') handlePageChange(pluginId);
+    if (pluginId === 'banviewr') handlePageChange(pluginId);
     else navigate(`/log/${pluginId}`);
   };
 
@@ -448,7 +441,7 @@ const App: React.FC = () => {
   const mainContentBgClass = isBlackThemeWithActiveAnimation
     ? 'min-h-screen pb-20 bg-black/20 text-theme-primary font-sans selection:bg-accent-primary/30'
     : 'min-h-screen pb-20 bg-theme-primary text-theme-primary font-sans selection:bg-accent-primary/30';
-  // Fullscreen variant: h-screen + overflow-hidden, no pb-20 (for fixed-layout pages like Fail2ban)
+  // Fullscreen variant: h-screen + overflow-hidden, no pb-20 (for fixed-layout pages like BanviewR)
   const mainContentBgClassFull = isBlackThemeWithActiveAnimation
     ? 'h-full bg-black/20 text-theme-primary font-sans selection:bg-accent-primary/30'
     : 'h-full bg-theme-primary text-theme-primary font-sans selection:bg-accent-primary/30';
@@ -467,7 +460,6 @@ const App: React.FC = () => {
         <div className={`relative z-0 ${fullscreen ? mainContentBgClassFull : mainContentBgClass}`}>
           {content}
         </div>
-        <BanviewrMigration />
       </div>
     </AnimationParametersContext.Provider>
   );
@@ -554,7 +546,6 @@ const App: React.FC = () => {
         onBack={() => navigate('/')}
         mode={showAdmin ? 'administration' : undefined}
         initialAdminTab={adminTab ?? 'general'}
-        onNavigateToPage={(page) => navigate(pageToPath(page))}
         onUsersClick={handleUsersClick}
         onSettingsClick={handleSettingsClick}
         onAdminClick={handleAdminClick}
@@ -684,9 +675,7 @@ const App: React.FC = () => {
         <div className="flex-1 overflow-hidden">
           <Suspense fallback={<PageLoader />}>
             {!pluginsLoaded && <PageLoader />}
-            {pluginsLoaded && (effectivePage === 'banviewr'
-              ? <BanviewrPage onBack={() => navigate('/')} />
-              : <Fail2banPage onBack={() => navigate('/')} />)}
+            {pluginsLoaded && <BanviewrPage onBack={() => navigate('/')} />}
           </Suspense>
         </div>
         <Footer
@@ -740,8 +729,6 @@ const App: React.FC = () => {
                   ...plugins
                     .filter((p) => p.enabled && ['host-system', 'apache', 'npm', 'nginx'].includes(p.id))
                     .map((p) => p.id),
-                  // f2b_events is no longer synced once the old plugin is off
-                  ...(fail2banPluginOn ? ['fail2ban'] : []),
                 ]}
               />
 

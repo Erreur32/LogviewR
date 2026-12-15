@@ -24,7 +24,7 @@ The `HOST_ROOT_PATH` environment variable is used to access the host system's fi
 
 ## 📦 Configuration in docker-compose
 
-### Production (`docker-compose.yml`, same in `docker-compose.fail2ban.yml`)
+### Production (`docker-compose.yml`)
 ```yaml
 environment:
   HOST_ROOT_PATH: ${HOST_ROOT_PATH:-/host}

@@ -3,7 +3,7 @@
  *
  * Intensity = request count for each (weekday, hour) combination.
  * RGBA alpha-based coloring, scale(1.4) hover, follow-mouse tooltip, legend.
- * Modelled after fail2ban TabStats HeatmapSection.
+ * Modelled after the old Fail2ban stats heatmap.
  */
 
 import React, { useMemo, useState } from 'react';

@@ -20,7 +20,8 @@ import { parseExcludedIps, isLogExcludedByIp, getLogEntryIp } from '../utils/ipF
 import { Play, Square, RefreshCw, FileText, X } from 'lucide-react';
 import { AUTO_REFRESH_DEFAULT_MS, AUTO_REFRESH_STORAGE_KEY } from '../utils/constants.js';
 import type { LogFileInfo, LogViewerResponse, LogEntry, LogFilters as LogFiltersType } from '../types/logViewer.js';
-import { IpModal } from './fail2ban/IpModal.js';
+import { IpPanel } from './banviewr/IpPanel.js';
+import { useBanviewrStore } from '../stores/banviewrStore.js';
 import { fetchOsType } from '../utils/osType';
 
 export type LiveMode = 'off' | 'live' | 'auto';
@@ -91,37 +92,20 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
     const [detailIp, setDetailIp] = useState<string | null>(null);
     const [bannedIpsMap, setBannedIpsMap] = useState<Map<string, string[]>>(new Map());
 
-    // Fetch banned IPs on mount: BanviewR when the integration is set up, else the built-in fail2ban plugin
-    const fetchLegacyBannedIps = useCallback(() => {
-        api.get<{ ok: boolean; jails?: Array<{ jail: string; bannedIps: string[]; active?: boolean }> }>('/api/plugins/fail2ban/status?days=1')
-            .then(res => {
-                if (res.success && res.result?.ok && res.result.jails) {
-                    const map = new Map<string, string[]>();
-                    for (const j of res.result.jails) {
-                        if (j.active === false) continue;
-                        for (const ip of j.bannedIps ?? []) {
-                            const existing = map.get(ip);
-                            if (existing) existing.push(j.jail);
-                            else map.set(ip, [j.jail]);
-                        }
-                    }
-                    setBannedIpsMap(map);
-                }
-            })
-            .catch(() => { /* fail2ban not available */ });
-    }, []);
+    const banviewrStatus = useBanviewrStore((st) => st.status);
+    const fetchBanviewrStatus = useBanviewrStore((st) => st.fetchStatus);
+    useEffect(() => { void fetchBanviewrStatus(); }, [fetchBanviewrStatus]);
 
+    // Banned-IP badges come from BanviewR (empty when it is not set up)
     const fetchBannedIps = useCallback(() => {
         api.get<{ ok: boolean; bans?: Record<string, string[]> }>('/api/banviewr/banned-ips')
             .then(res => {
                 if (res.success && res.result?.ok && res.result.bans) {
                     setBannedIpsMap(new Map(Object.entries(res.result.bans)));
-                } else {
-                    fetchLegacyBannedIps();
                 }
             })
-            .catch(() => fetchLegacyBannedIps());
-    }, [fetchLegacyBannedIps]);
+            .catch(() => { /* BanviewR not set up or unreachable */ });
+    }, []);
 
     useEffect(() => { fetchBannedIps(); }, [fetchBannedIps]);
 
@@ -1106,9 +1090,9 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
 
             {/* Modal: IP details */}
             {detailIp && (
-                <IpModal
+                <IpPanel
                     ip={detailIp}
-                    mode="logviewer"
+                    baseUrl={banviewrStatus?.configured ? banviewrStatus.url : null}
                     onClose={() => { setDetailIp(null); fetchBannedIps(); }}
                 />
             )}

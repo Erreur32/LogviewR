@@ -12,7 +12,7 @@ import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, Eye, EyeOff, L
 import type { LogFileInfo } from '../../types/logViewer.js';
 import { Tooltip } from '../ui/Tooltip.js';
 import { usePluginStore } from '../../stores/pluginStore.js';
-import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
+import { DomainInitial } from '../ui/DomainInitial';
 import { api } from '../../api/client';
 
 interface GroupedFile {

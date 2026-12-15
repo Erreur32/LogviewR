@@ -4,6 +4,8 @@ This page lists every HTTP route of the LogviewR server, grouped by mount path. 
 
 🇫🇷 [Version française](API.fr.md)
 
+> **Changes in 0.18.17.** The built-in Fail2ban plugin is removed with every `/api/plugins/fail2ban/*` route, and so is `/api/notifications/*` (webhooks, Telegram, in-app ban alerts). fail2ban is read through `/api/banviewr`.
+
 > **Changes in 0.17.9.** Registration only creates the first admin, then answers 403. Every authenticated request re-reads the account (role from the DB; disabled, deleted or password-changed accounts lose their tokens); `PUT /api/users/:id` returns a fresh `token` after an own password change. Fail2ban plugin raw reads (`filters/:name`, `actions/:name`, `config`, `config/parsed`, `db-export`, backups, `backup/full`) are admin only. `GET /api/plugins[/:id]` hides credential settings from non-admins. `/ws/logs` is admin only. `GET /files/:fileId/logs` and `/files/:id/stats` apply the log directory check. `/api/users/check` no longer returns `userCount`.
 
 > **Changes in 0.17.8.** `GET /api/system/server`, `/network` and `/server/docker` now need auth; `GET /api/system/environment` needs auth (30/min). `GET /api/metrics/prometheus` gives 404 while the export is off, otherwise needs the scrape token (`Bearer lvr_metrics_...`) or a session JWT, 60/min: **existing scrapers must add the token** ([EXPORTERS.md](EXPORTERS.md#scrape-token)). Log viewer reads by path only accept files under the plugin's configured log directories (403 otherwise). Admin only now: log viewer writes to sources, file entries and custom regexes, `POST /api/updates/config`, and every non-GET route of the Fail2ban plugin. `POST /api/system/security` checks its bounds (400). The client IP is read from `X-Forwarded-For` right to left, through trusted proxies only ([SECURITY.md](SECURITY.md#client-ip-and-trusted_proxy_ips)).
@@ -58,7 +60,7 @@ Source: `server/routes/api-docs.ts`. This page covers the other routes.
 
 ### Route count
 
-About 262 HTTP routes plus 2 WebSocket paths. 107 of them belong to the deprecated Fail2ban plugin.
+About 147 HTTP routes plus 2 WebSocket paths. The 107 routes of the Fail2ban plugin (`/api/plugins/fail2ban/*`) and the 8 routes of `/api/notifications/*` were removed in v0.18.17.
 
 ## Summary
 
@@ -67,7 +69,6 @@ About 262 HTTP routes plus 2 WebSocket paths. 107 of them belong to the deprecat
 | `/api/health` | 1 | none | none | `server/index.ts` |
 | `/api/users` | 10 | mixed | per route (in-memory) | `server/routes/users.ts` |
 | `/api/plugins` | 9 | auth / admin | 30/min on `npm/*` | `server/routes/plugins.ts` |
-| `/api/plugins/fail2ban` | 107 | auth (GET) / admin (writes) | 300/min (all routes) | `server/plugins/fail2ban/Fail2banPlugin.ts` (deprecated) |
 | `/api/banviewr` | 8 | auth / admin | 240/min | `server/routes/banviewr.ts` |
 | `/api/log-viewer` | 41 | auth / admin | 150/min | `server/routes/log-viewer.ts` |
 | `/api/logs` | 4 | admin | 30/min | `server/routes/logs.ts` |
@@ -80,7 +81,6 @@ About 262 HTTP routes plus 2 WebSocket paths. 107 of them belong to the deprecat
 | `/api/settings` | 6 | auth / admin | none | `server/routes/settings.ts` |
 | `/api/mcp` | 15 | admin | 30/min | `server/routes/mcp.ts` |
 | `/mcp` | 3 | MCP token | 60/min | `server/mcp/httpTransport.ts` |
-| `/api/notifications` | 8 | auth / admin | none | `server/routes/notifications.ts` |
 | `/api/updates` | 3 | auth / admin | none | `server/routes/updates.ts` |
 | `/api/debug` | 4 | admin | none | `server/routes/debug.ts` |
 | `/api/security` | 6 | admin | none | `server/routes/security.ts` |
@@ -130,30 +130,7 @@ Rate limit: 30/min on the three `npm/*` routes only.
 | POST | `/npm/detect-layout` | admin | Detect the NPM log layout |
 | GET | `/npm/domain-map` | auth | NPM proxy host to domain map |
 
-Each plugin can also mount its own router under `/api/plugins/<id>`. Only the Fail2ban plugin does. Note: this router is registered **after** the generic routes above, so a plugin route `GET /stats`, `POST /config` or `POST /test` would be shadowed by `/:id/stats`, `/:id/config` and `/:id/test` (Express: first registered wins). The Fail2ban plugin has none of these three.
-
-## Fail2ban plugin (deprecated): `/api/plugins/fail2ban`
-
-> **Deprecated.** The built-in Fail2ban plugin is replaced by the [BanviewR integration](BANVIEWR.md) and will be **removed in v0.18.0**. Do not build new clients on these routes: use `/api/banviewr` instead.
-
-Auth: `requireAuth` on every route; every non-GET route (ban/unban, jails, filters, actions, config, ipset, iptables, blocklists, backups, restores, `db-import`) also needs **admin** since 0.17.8. `db-import` keeps only the real columns of each table (`PRAGMA table_info`) and quotes them. Rate limit: 300/min per IP across all routes (in-memory), plus 30/min on audit routes and 10/min on some write routes (`express-rate-limit`). 107 routes, by sub-area:
-
-| Sub-area | Routes | What it covers |
-|---|---|---|
-| `check`, `check-npm`, `status`, `sync-state`, `sync-status`, `events/since`, `history` | 7 | Diagnostics, jail status, sync and ban history |
-| `ban`, `unban`, `reload` | 3 | fail2ban-client actions |
-| `jails/*` | 5 | Jail params, start, stop, create |
-| `filters/*`, `actions/*` | 8 | Read, save and test filters and actions |
-| `config/*` | 10 | fail2ban.conf / jail.local read and write, raw edit, vacuum, service, maintenance reset |
-| `whitelist/*` | 2 | Whitelist stats, safe IPs that are banned |
-| `map/*`, `geo/:ip`, `dns/batch`, `ip/:ip`, `tracker`, `failing-ips`, `bans-today`, `tops/*` | 13 | Map, geolocation, reverse DNS, per IP view, top lists |
-| `audit/*`, `app-audit`, `firewall-audit` | 5 | Audit views |
-| `iptables/*` | 16 | Rules, tables, ban/unban, backups, rollback |
-| `ipset/*` | 14 | Sets, entries, import, history, backups |
-| `nftables` | 1 | nftables ruleset |
-| `blocklists/*` | 7 | External blocklists: status, refresh, add, remove, test |
-| `logs`, `logs/tail` | 2 | fail2ban log |
-| `db-export`, `db-import`, `db-snapshot(s)/*`, `backup/*` | 14 | Database export/import, snapshots, full backup and restore |
+A plugin can also mount its own router under `/api/plugins/<id>` (`getRoutes()`). None does since v0.18.17. Note: this router is registered **after** the generic routes above, so a plugin route `GET /stats`, `POST /config` or `POST /test` would be shadowed by `/:id/stats`, `/:id/config` and `/:id/test` (Express: first registered wins).
 
 ## BanviewR integration: `/api/banviewr`
 
@@ -164,7 +141,7 @@ Auth: `requireAuth` on the whole router, `requireAdmin` where noted. Rate limit:
 | GET | `/config` | admin | BanviewR URL, on/off (the token is write-only) |
 | POST | `/config` | admin | Save the settings |
 | POST | `/test` | admin | Test the saved settings |
-| POST | `/migrate` | admin | Switch from the Fail2ban plugin (test, enable BanviewR, disable Fail2ban) |
+| POST | `/migrate` | admin | Test the saved settings, then enable the BanviewR plugin (path kept from the old migration) |
 | GET | `/status` | auth | Is the integration usable, BanviewR UI URL |
 | GET | `/banned-ips` | auth | Active banned addresses (log viewer badges) |
 | GET | `/ip/:ip` | auth | History, active bans and blocklists of one address |
@@ -339,21 +316,6 @@ Streamable HTTP transport, stateless, only when enabled in Settings > MCP. Auth:
 | POST | `/mcp` | JSON-RPC 2.0 MCP requests |
 | GET | `/mcp` | 405 (stateless, no SSE stream) |
 | DELETE | `/mcp` | 405 (no session to delete) |
-
-## Notifications: `/api/notifications`
-
-Rate limit: none.
-
-| Method | Path | Auth | Purpose |
-|---|---|---|---|
-| GET | `/prefs` | auth | Notification preferences |
-| POST | `/prefs` | admin | Save preferences |
-| GET | `/webhooks` | admin | List webhooks |
-| POST | `/webhooks` | admin | Create a webhook |
-| PUT | `/webhooks/:id` | admin | Update a webhook |
-| DELETE | `/webhooks/:id` | admin | Delete a webhook |
-| POST | `/webhooks/:id/test` | admin | Send a test message |
-| POST | `/telegram/verify` | admin | Check a Telegram bot token / chat |
 
 ## Updates: `/api/updates`
 

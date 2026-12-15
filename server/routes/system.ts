@@ -74,7 +74,7 @@ router.get('/environment', environmentRateLimit, requireAuth, asyncHandler(async
   }
   
   // Read app version
-  let appVersion = '0.18.16';
+  let appVersion = '0.18.17';
   try {
     const packageJsonPath = path.join(__dirname, '..', '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));
@@ -282,9 +282,6 @@ router.get('/general', requireAuth, requireAdmin, asyncHandler(async (_req, res)
   const defaultLogFileJson = AppConfigRepository.get('default_log_file');
   const defaultLogFile = defaultLogFileJson ? JSON.parse(defaultLogFileJson) : '';
 
-  const defaultFail2banTabJson = AppConfigRepository.get('default_fail2ban_tab');
-  const defaultFail2banTab = defaultFail2banTabJson ? JSON.parse(defaultFail2banTabJson) : '';
-
   // Get Log Viewer maximum lines setting (controls how many lines are read per request)
   const logViewerMaxLinesJson = AppConfigRepository.get('log_viewer_max_lines');
   const rawLogViewerMaxLines = logViewerMaxLinesJson ? JSON.parse(logViewerMaxLinesJson) : 50000;
@@ -299,7 +296,6 @@ router.get('/general', requireAuth, requireAdmin, asyncHandler(async (_req, res)
       defaultPage,
       defaultPluginId,
       defaultLogFile,
-      defaultFail2banTab,
       logViewerMaxLines
     }
   });
@@ -307,7 +303,7 @@ router.get('/general', requireAuth, requireAdmin, asyncHandler(async (_req, res)
 
 // PUT /api/system/general - Update general application settings
 router.put('/general', requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
-  const { publicUrl, corsConfig, rememberLastFile, defaultPage, defaultPluginId, defaultLogFile, defaultFail2banTab, logViewerMaxLines } = req.body;
+  const { publicUrl, corsConfig, rememberLastFile, defaultPage, defaultPluginId, defaultLogFile, logViewerMaxLines } = req.body;
 
   // Validate publicUrl format if provided
   if (publicUrl !== undefined && publicUrl !== null && publicUrl !== '') {
@@ -366,9 +362,6 @@ router.put('/general', requireAuth, requireAdmin, asyncHandler(async (req: Authe
   }
   if (defaultLogFile !== undefined) {
     AppConfigRepository.set('default_log_file', JSON.stringify(defaultLogFile));
-  }
-  if (defaultFail2banTab !== undefined) {
-    AppConfigRepository.set('default_fail2ban_tab', JSON.stringify(defaultFail2banTab));
   }
 
   // Handle Log Viewer maximum lines setting
@@ -458,9 +451,6 @@ router.put('/general', requireAuth, requireAdmin, asyncHandler(async (req: Authe
   const currentDefaultLogFileJson = AppConfigRepository.get('default_log_file');
   const currentDefaultLogFile = currentDefaultLogFileJson ? JSON.parse(currentDefaultLogFileJson) : '';
 
-  const currentDefaultFail2banTabJson = AppConfigRepository.get('default_fail2ban_tab');
-  const currentDefaultFail2banTab = currentDefaultFail2banTabJson ? JSON.parse(currentDefaultFail2banTabJson) : '';
-
   res.json({
     success: true,
     result: {
@@ -470,7 +460,6 @@ router.put('/general', requireAuth, requireAdmin, asyncHandler(async (req: Authe
       defaultPage: currentDefaultPage,
       defaultPluginId: currentDefaultPluginId,
       defaultLogFile: currentDefaultLogFile,
-      defaultFail2banTab: currentDefaultFail2banTab,
       logViewerMaxLines: currentLogViewerMaxLines,
       message: 'General settings updated. Note: CORS changes require a server restart to take full effect.'
     }

@@ -80,14 +80,14 @@ const RESULT_BADGE: Record<string, { color: string; labelKey: string }> = {
 function formatRelative(t: (key: string, opts?: Record<string, unknown>) => string, ms: number | null): string {
     if (!ms) return t('mcp.overview.lastSeenNever');
     const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-    if (diffSec < 5) return t('fail2ban.timeAgo.now');
-    if (diffSec < 60) return t('fail2ban.timeAgo.secondsAgo', { count: diffSec });
+    if (diffSec < 5) return t('common.timeAgo.now');
+    if (diffSec < 60) return t('common.timeAgo.secondsAgo', { count: diffSec });
     const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) return t('fail2ban.timeAgo.minutesAgo', { count: diffMin });
+    if (diffMin < 60) return t('common.timeAgo.minutesAgo', { count: diffMin });
     const diffHours = Math.floor(diffMin / 60);
-    if (diffHours < 24) return t('fail2ban.timeAgo.hoursAgo', { count: diffHours });
+    if (diffHours < 24) return t('common.timeAgo.hoursAgo', { count: diffHours });
     const diffDays = Math.floor(diffHours / 24);
-    return t('fail2ban.timeAgo.daysAgo', { count: diffDays });
+    return t('common.timeAgo.daysAgo', { count: diffDays });
 }
 
 /* ---------- Local presentation helpers (MCP screen only) ---------- */
