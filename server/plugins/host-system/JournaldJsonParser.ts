@@ -15,6 +15,7 @@
  */
 
 import type { ParsedLogEntry } from '../base/LogSourcePluginInterface.js';
+import { firstIpv6 } from './ipv6Extract.js';
 
 /**
  * Journald JSON log entry interface
@@ -25,7 +26,8 @@ interface JournaldJsonEntry {
     _SYSTEMD_UNIT?: string;
     _COMM?: string;
     _PID?: string;
-    MESSAGE?: string;
+    /** A string, or an array of byte values when journalctl met non-printable bytes. */
+    MESSAGE?: unknown;
     PRIORITY?: string;
     SYSLOG_IDENTIFIER?: string;
     SYSLOG_PID?: string;
@@ -66,7 +68,7 @@ export function parseJournaldJson(line: string): ParsedLogEntry | null {
     }
 
     const priorityRaw = jsonEntry.PRIORITY ? Number.parseInt(jsonEntry.PRIORITY, 10) : undefined;
-    const message = jsonEntry.MESSAGE ?? '';
+    const message = messageText(jsonEntry.MESSAGE);
     const hostname = jsonEntry._HOSTNAME || (jsonEntry.HOSTNAME as string | undefined);
     const service = jsonEntry._SYSTEMD_UNIT || jsonEntry.SYSLOG_IDENTIFIER || jsonEntry._COMM;
     const pid = parsePid(jsonEntry);
@@ -108,13 +110,24 @@ function getLevelFromPriority(priority: number): string {
 /**
  * Extract IP address from message (IPv4 and IPv6)
  */
-function extractIpAddress(message: string): string | undefined {
-    // Try IPv6 first: [2001:db8::1] or 2001:db8::1
-    const ipv6Regex = /(?:\[([0-9a-fA-F:]+(?:::[0-9a-fA-F:]*)?)\]|([0-9a-fA-F:]+(?:::[0-9a-fA-F:]*)?))/;
-    const ipv6Match = message.match(ipv6Regex);
-    if (ipv6Match && (ipv6Match[1] || ipv6Match[2])) {
-        return ipv6Match[1] || ipv6Match[2];
+/**
+ * MESSAGE as text: journalctl -o json writes an array of byte values when the
+ * message holds non-printable bytes; any other non-string value is stringified.
+ */
+function messageText(raw: unknown): string {
+    if (typeof raw === 'string') return raw;
+    if (raw === undefined || raw === null) return '';
+    if (Array.isArray(raw) && raw.every(b => Number.isInteger(b) && b >= 0 && b <= 255)) {
+        return Buffer.from(raw as number[]).toString('utf8');
     }
+    if (typeof raw === 'number' || typeof raw === 'boolean' || typeof raw === 'bigint') return String(raw);
+    return JSON.stringify(raw) ?? '';
+}
+
+function extractIpAddress(message: string): string | undefined {
+    // IPv6 first: [2001:db8::1] or 2001:db8::1 (validated, plain words are not addresses)
+    const ipv6 = firstIpv6(message, true);
+    if (ipv6) return ipv6;
     
     // Try IPv4: 192.168.1.1
     const ipv4Regex = /\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b/;

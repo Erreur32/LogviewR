@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { responseCompression } from './middleware/responseCompression.js';
+import { routeWebSocketUpgrades } from './utils/wsUpgrade.js';
 import { compileSafeRegex } from './utils/safeRegex.js';
 import { requireHttps } from './middleware/requireHttps.js';
 import path from 'node:path';
@@ -293,8 +294,9 @@ server.on('upgrade', (_request, _socket, _head) => {
 
 // Initialize WebSocket servers
 // connectionWebSocket.init(server); // Removed: Freebox-specific WebSocket
-logsWebSocket.init(server);
-logViewerWebSocket.init(server);
+logsWebSocket.init();
+logViewerWebSocket.init();
+routeWebSocketUpgrades(server, { '/ws/logs': logsWebSocket, '/ws/log-viewer': logViewerWebSocket });
 
 // Helper function to get network IP address
 function getNetworkIP(): string | null {
@@ -621,7 +623,7 @@ server.listen(port, host, () => {
   };
 
   // Read app version from package.json
-  let appVersion = '0.18.13'; // Default fallback
+  let appVersion = '0.18.14'; // Default fallback
   try {
     const packageJsonPath = path.join(__dirname, '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));

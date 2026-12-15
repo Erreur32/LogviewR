@@ -216,7 +216,12 @@ export class LogParserService {
                         parsed = CustomLogParser.parseCustomLine(logLine.line, customParserConfig);
                     }
                 } else {
-                    parsed = plugin.parseLogLine(logLine.line, logType);
+                    try {
+                        parsed = plugin.parseLogLine(logLine.line, logType);
+                    } catch (lineError) {
+                        // One odd line must not fail the whole file: show it unparsed
+                        logger.debug('LogParserService', `Line ${logLine.lineNumber} of ${filePath} not parsed:`, lineError);
+                    }
                 }
 
                 if (parsed) {

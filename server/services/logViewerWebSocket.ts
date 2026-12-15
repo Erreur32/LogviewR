@@ -7,7 +7,9 @@
 
 import { WebSocketServer, WebSocket } from 'ws';
 import type { WebSocket as WsType } from 'ws';
-import { URL } from 'node:url';
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { handleUpgradeWith } from '../utils/wsUpgrade.js';
 import { logger } from '../utils/logger.js';
 import { logParserService } from './logParserService.js';
 import { logReaderService } from './logReaderService.js';
@@ -16,6 +18,7 @@ import { authService } from './authService.js';
 import { recheckSocketSession } from '../utils/wsSession.js';
 import { pluginManager } from './pluginManager.js';
 import { allowedLogRoots, isLogSourcePlugin, isPathUnderRoots, LogPathDeniedError } from './logPathGuard.js';
+import { sessionTokenFromUpgradeUrl } from './wsTicketService.js';
 
 type ClientWebSocket = WsType & { 
     isAlive?: boolean;
@@ -58,11 +61,16 @@ class LogViewerWebSocketService {
     /**
      * Initialize the WebSocket server for log viewer
      */
-    init(server: import('http').Server) {
+    /** Upgrades for /ws/log-viewer, routed by routeWebSocketUpgrades (server/index.ts) */
+    handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
+        handleUpgradeWith(this.wss, req, socket, head);
+    }
+
+    init() {
         logger.debug('LogViewerWS', 'Initializing Log Viewer WebSocket server...');
 
         this.wss = new WebSocketServer({ 
-            server, 
+            noServer: true,
             path: '/ws/log-viewer',
             perMessageDeflate: false,
             clientTracking: true
@@ -75,9 +83,8 @@ class LogViewerWebSocketService {
         });
 
         this.wss.on('connection', async (ws: ClientWebSocket, req) => {
-            // Verify JWT token from query param ?token=<jwt>
-            const reqUrl = new URL(req.url ?? '/', 'http://localhost');
-            const token = reqUrl.searchParams.get('token');
+            // Single-use ticket (?ticket=), never the session JWT in the URL
+            const token = sessionTokenFromUpgradeUrl(req.url);
             if (!token) {
                 ws.close(4401, 'Authentication required');
                 return;

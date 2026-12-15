@@ -6,11 +6,14 @@
 
 import { WebSocketServer, WebSocket } from 'ws';
 import type { WebSocket as WsType } from 'ws';
-import { URL } from 'node:url';
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { handleUpgradeWith } from '../utils/wsUpgrade.js';
 import { logger } from '../utils/logger.js';
 import { logBuffer } from '../utils/logBuffer.js';
 import { authService } from './authService.js';
 import { recheckSocketSession } from '../utils/wsSession.js';
+import { sessionTokenFromUpgradeUrl } from './wsTicketService.js';
 
 type ClientWebSocket = WsType & { isAlive?: boolean; msgCount?: number; msgWindowStart?: number; sessionToken?: string };
 
@@ -22,10 +25,15 @@ class LogsWebSocketService {
   /**
    * Initialize the WebSocket server for logs
    */
-  init(server: import('http').Server) {
+  /** Upgrades for /ws/logs, routed by routeWebSocketUpgrades (server/index.ts) */
+  handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
+    handleUpgradeWith(this.wss, req, socket, head);
+  }
+
+  init() {
     logger.debug('LogsWS', 'Initializing Logs WebSocket server...');
 
-    this.wss = new WebSocketServer({ server, path: '/ws/logs' });
+    this.wss = new WebSocketServer({ noServer: true, path: '/ws/logs' });
 
     logger.debug('LogsWS', 'Logs WebSocket server created on path /ws/logs');
 
@@ -35,9 +43,8 @@ class LogsWebSocketService {
     });
 
     this.wss.on('connection', async (ws: ClientWebSocket, req) => {
-      // Verify JWT token from query param ?token=<jwt>
-      const reqUrl = new URL(req.url ?? '/', 'http://localhost');
-      const token = reqUrl.searchParams.get('token');
+      // Single-use ticket (?ticket=), never the session JWT in the URL
+      const token = sessionTokenFromUpgradeUrl(req.url);
       if (!token) {
         ws.close(4401, 'Authentication required');
         return;

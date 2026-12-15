@@ -5,6 +5,25 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.14] - 2026-12-15
+
+### For users
+
+- **Live log tail works again:** the "Follow" mode of the log viewer never connected. Two WebSocket servers shared the HTTP server, and the first one refused every connection meant for the second (`/ws/log-viewer`). New lines now arrive live as intended.
+- **Log Analytics, HTTP tab:** "HTTP codes by domain" now comes before "HTTP methods distribution"; the panel title and its menu entry follow the same order.
+- **System logs in journald JSON format:** the IP column no longer shows bits of words (for example `a` taken from "Started Daily apt upgrade"); only real addresses are kept. A line whose message is not plain text (journalctl writes some as byte lists) no longer makes the whole file fail to open: it is decoded, and any line that cannot be parsed is shown as is.
+
+### Security
+
+- **Session token no longer in the WebSocket URL:** the browser used to open the live log socket with its 7-day session token in the address (`?token=`), where a reverse proxy access log could keep it, and those logs can be readable by any LogviewR user. It now asks for a single-use ticket valid 30 seconds (`POST /api/users/ws-ticket`) and opens the socket with `?ticket=`. Breaking for custom scripts: `/ws/logs` and `/ws/log-viewer` no longer accept `?token=`; fetch a ticket first.
+- **IPv6 extraction in mail and journald parsers:** a crafted line with a long run of `:` after `[` could block the server for about 0.9 s per line while a log file was opened. The pattern is now bounded (under 1 ms).
+
+### Technical
+
+- `server/services/wsTicketService.ts` (issue, redeem once, 30 s, at most 1000 kept); `server/utils/wsUpgrade.ts` (`routeWebSocketUpgrades`, `handleUpgradeWith`): both WebSocket servers use `noServer`, one `upgrade` dispatcher by path, unknown paths closed.
+- `server/plugins/host-system/ipv6Extract.ts` (`firstIpv6`, bounded candidates checked with `isIP`), used by `JournaldJsonParser` and `MailLogParser`; journald `MESSAGE` decoded when it is a byte array or another non-string value; `logParserService.parseLogFile` keeps an unparsable line raw instead of failing the file.
+- Tests: `server/services/__tests__/wsTicketService.test.ts`, `server/plugins/host-system/__tests__/ipv6Extract.test.ts`.
+
 ## [0.18.13] - 2026-12-15
 
 ### For users
