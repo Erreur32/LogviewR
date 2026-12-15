@@ -1,13 +1,13 @@
 {
   "name": "logviewr",
   "private": true,
-  "version": "0.18.3",
+  "version": "0.18.4",
   "type": "module",
   "scripts": {
     "predev": "lsof -ti:3005 2>/dev/null | xargs -r kill -9; lsof -ti:5175 2>/dev/null | xargs -r kill -9; true",
     "dev": "concurrently --kill-others \"npm run dev:server\" \"npm run dev:client\"",
     "dev:client": "vite",
-    "dev:server": "cross-env NODE_ENV=development tsx watch server/index.ts",
+    "dev:server": "cross-env NODE_ENV=development tsx watch --clear-screen=false --include \"server/**/*.ts\" server/index.ts",
     "build": "vite build",
     "start": "cross-env NODE_ENV=production tsx server/index.ts",
     "preview": "vite preview",

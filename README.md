@@ -7,7 +7,7 @@
 
 <img src="LogviewR_banner.svg" alt="LogviewR" width="512" height="256" />
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.18.3-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.18.4-111827?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-DEVELOPMENT-374151?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
@@ -48,6 +48,9 @@
 - 🚀 **Real-time** via WebSocket
 - 🔍 **Filters**: level, date, IP, HTTP method…
 - 📊 **Statistics** and dashboards per plugin
+- 📈 **Log Analytics**: traffic of web logs (HTTP codes per domain, top URLs with the domain and log file that served them, 404s, referrers, virtual hosts), with the name of the machine they come from
+- 🌐 **Domains and favicons** everywhere a domain shows (dashboard, analytics, file lists), icons fetched by the LogviewR server from each site, LAN sites included
+- 🗂️ **Largest log files** card: domain or machine of each file, readable log type, compressed or rotated copies marked
 - ⭐ **Favorites**: star a log file, open it in one click from the dashboard
 - 🔐 **JWT auth**, role management
 - 🐳 **Docker-ready**
@@ -60,6 +63,7 @@
 <summary><strong>🖥️ Host System</strong> - Linux/Unix system logs</summary>
 
 - Syslog, auth, kernel, daemon, mail, custom logs
+- Default files per OS family (Debian/Ubuntu/Mint, RHEL/Fedora, Arch, openSUSE), including package, firewall and fail2ban logs; files missing on the machine are greyed out (for example `syslog` on a journald-only Debian)
 - Nextcloud: `nextcloud.log` (JSON: level, app, user, IP, URL, exception) and occ maintenance scripts (`date [LEVEL] message`), `/var/log/nextcloud/` scanned
 - Packages (dpkg, alternatives, apt, unattended-upgrades), php-fpm, Lynis, Redis, MariaDB/MySQL and ClamAV logs with their own columns
 - Automatic Docker environment detection
@@ -74,6 +78,7 @@
 - Access logs (Combined, Common, VHost) + Error logs
 - IP, timestamp, HTTP method, status code, referer, user-agent extraction
 - Editable default regex, `.gz` support
+- Domain of each log file read from the Apache config (`ServerName`, `ServerAlias` and `CustomLog`/`ErrorLog` of each vhost in `/etc/apache2/sites-enabled` or `/etc/httpd/conf.d`, read-only through the `/host` mount), else from the file name (`example.com-access.log`, `access.example.com.log`)
 
 </details>
 
@@ -83,6 +88,7 @@
 - Access logs (Combined, Common, Main, Extended) + Error logs
 - Timestamp parsing with timezone handling
 - Fail2ban and ELK compatible regex, `.gz` support
+- Domain of each log file from its name (`example.com.access.log`) or from its lines
 
 </details>
 
@@ -92,7 +98,7 @@
 - 5 supported formats with automatic detection
 - Fields: cache, upstream status, gzip ratio, subdomains
 - `.gz` support
-- Domain of each proxy host read from NPM's `database.sqlite`, or from its generated `nginx/proxy_host/*.conf` when NPM runs on MySQL/MariaDB (nothing to change in the compose)
+- Domain of each proxy host read from NPM's `database.sqlite`, or from its generated `nginx/proxy_host/*.conf` when NPM runs on MySQL/MariaDB (nothing to change in the compose), else from the log lines themselves (logs mounted without NPM's data folder)
 
 </details>
 
@@ -291,7 +297,7 @@ http:
 LogviewR never needs root on the host to read logs. Three things decide what it can open:
 
 1. **Read-only mount.** `docker-compose.yml` mounts the whole host as `/host` with `- /:/host:ro`: the host `/var/log` is `/host/var/log` in the container (`/host/logs` is a shortcut to it). LogviewR cannot write or delete anything on the host.
-2. **Unprivileged user.** The entrypoint starts as root only to prepare groups, then runs the app as `node` (uid 1000) with `su-exec`. LogviewR reads exactly what a normal user in the same groups could read on the host.
+2. **Unprivileged user.** The entrypoint starts as root only to prepare groups, then runs the app as `node` (uid 65532 since v0.18.3, see [Container user](#container-user-logviewr_uid)) with `su-exec`. LogviewR reads exactly what a normal user in the same groups could read on the host.
 3. **Groups.** `node` joins the `adm` group (`group_add: "${ADM_GID:-4}"`). On Debian and Ubuntu most logs are `root:adm 640` (syslog, auth.log, kern.log, fail2ban.log...), so they are readable. At startup the entrypoint also joins the group owning `apache2/`, `httpd/`, `nginx/` and the fail2ban socket. Any other file (`mysql:mysql 660`, `clamav:clamav 640`, `root 600`) stays closed.
 
 On top of that, the app only opens files under `/var/log`, under the plugin base path, or under a path added in the plugin settings (`server/services/logPathGuard.ts`). A symbolic link pointing outside these folders is refused.
@@ -329,6 +335,10 @@ docker exec -u node logviewr head -n 1 /host/var/log/<service>/<file>.log   # pr
 ```
 
 The container logs also list, at startup, the log folders it could or could not read (`docker logs logviewr | grep "log dir"`).
+
+LogviewR also tells you itself (since v0.18.4):
+- **In the plugin settings** (Host System, Apache, Nginx, NPM): under the logs folder field and next to each configured file, a ⚠ gives the cause as soon as the path is typed: not found, a folder on the path cannot be traversed, file not readable, not a file, outside the allowed folders.
+- **In the "Log files" menu**: a file that cannot be opened is no longer dropped. It stays listed, greyed with a 🔒 (shown with "Show"), and hovering the lock gives the cause. The warning goes away by itself once the permissions are fixed.
 
 ### Other ways (not recommended)
 

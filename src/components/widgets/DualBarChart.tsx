@@ -39,6 +39,10 @@ interface DualBarChartProps {
     visitorsLabel?: string;
     /** Table layout: label left-aligned, bars right-aligned in fixed columns. */
     tableLayout?: boolean;
+    /** Optional icon before the label (e.g. a domain favicon). */
+    renderKeyIcon?: (key: string) => React.ReactNode;
+    /** Optional second line under the label (e.g. domain and log file of a URL). */
+    renderKeySub?: (key: string) => React.ReactNode;
 }
 
 export const DualBarChart: React.FC<DualBarChartProps> = ({
@@ -50,7 +54,9 @@ export const DualBarChart: React.FC<DualBarChartProps> = ({
     colorByKey,
     hitsLabel = 'Hits',
     visitorsLabel = 'Visitors',
-    tableLayout = false
+    tableLayout = false,
+    renderKeyIcon,
+    renderKeySub
 }) => {
     const [hoveredKey, setHoveredKey] = useState<string | null>(null);
     const [tooltipRect, setTooltipRect] = useState<DOMRect | null>(null);
@@ -150,8 +156,9 @@ export const DualBarChart: React.FC<DualBarChartProps> = ({
                         }}
                     >
                         <RankBadge rank={idx} />
-                        <span
-                            className="text-[13px] font-mono text-gray-400 group-hover:text-gray-200 truncate text-left"
+                        {renderKeyIcon?.(item.key)}
+                        <div
+                            className="flex flex-col min-w-0"
                             style={
                                 tableLayout
                                     // Fixed `width` (not maxWidth) gives every row the same flex-basis, so
@@ -160,10 +167,15 @@ export const DualBarChart: React.FC<DualBarChartProps> = ({
                                     ? { width: labelWidth ?? Math.min(maxKeyLength * 7, 220), minWidth: 60 }
                                     : { maxWidth: labelWidth ?? maxKeyLength * 6, flexShrink: 0 }
                             }
-                            title={item.key}
                         >
-                            {item.key}
-                        </span>
+                            <span
+                                className="text-[13px] font-mono text-gray-400 group-hover:text-gray-200 truncate text-left"
+                                title={item.key}
+                            >
+                                {item.key}
+                            </span>
+                            {renderKeySub?.(item.key)}
+                        </div>
                         <div className={`flex gap-3 flex-1 min-w-0 ${tableLayout ? 'justify-end min-w-0' : ''}`}>
                             {/* hits: bar + external value on the right (value is always fully readable) */}
                             <div className="flex items-center gap-2 flex-1 min-w-0">

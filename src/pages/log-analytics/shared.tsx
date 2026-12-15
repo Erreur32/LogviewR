@@ -8,7 +8,8 @@ import { createPortal } from 'react-dom';
 import { Loader2, Maximize2, Minimize2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { RankBadge } from '../../components/widgets/RankBadge';
-import type { AnalyticsTopItem, AnalyticsTopUrlItem, AnalyticsDistribution } from '../../types/analytics';
+import { DomainInitial } from '../fail2ban/DomainInitial';
+import type { AnalyticsTopItem, AnalyticsTopUrlItem, AnalyticsDistribution, AnalyticsUrlOrigin } from '../../types/analytics';
 import { formatBytes, getMethodColor, getStatusColor } from './utils';
 
 /** Plugin source badge (NPM/Apache/all). Module-level to avoid re-creating the component on every render. */
@@ -310,7 +311,10 @@ export const RequestedFileTableRow: React.FC<{
             <td className="py-1.5 min-w-[200px] max-w-[500px] relative">
                 <div className="flex items-center gap-2 min-w-0">
                     <RankBadge rank={idx} />
-                    <div className="font-mono text-[13px] text-gray-300 truncate">{item.key}</div>
+                    <div className="flex flex-col min-w-0">
+                        <div className="font-mono text-[13px] text-gray-300 truncate">{item.key}</div>
+                        <UrlOrigin origin={item} />
+                    </div>
                 </div>
                 {hovered && tooltipRect && createPortal(
                     <div
@@ -383,6 +387,59 @@ export const DistributionChart: React.FC<{
                         </div>
                     ))}
                 </div>
+            )}
+        </div>
+    );
+};
+
+/** Hostname of a domain, "host | status" key or full URL; null for "-", IP literals and other non-domain keys. */
+export function hostOfKey(key: string): string | null {
+    let host = (key.split(' | ')[0] ?? '').trim();
+    if (host.includes('://')) {
+        try { host = new URL(host).hostname; } catch { return null; }
+    }
+    host = host.replace(/:\d+$/, '').toLowerCase();
+    if (!host.includes('.') || host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host) || /[/\s]/.test(host)) return null;
+    return host;
+}
+
+/**
+ * Favicon before a domain label (DualBarChart renderKeyIcon). Fetched by the LogviewR server from the
+ * site itself, so LAN-only domains work; letter avatar when the site has none.
+ */
+export const domainKeyIcon = (key: string): React.ReactNode => {
+    const host = hostOfKey(key);
+    return host ? <DomainInitial domain={host} size={16} /> : null;
+};
+
+/**
+ * Second line under a URL: domain (with favicon) and log file that requested it most,
+ * "+N" when other domains or files requested it too. Nothing when unknown.
+ */
+export const UrlOrigin: React.FC<{ origin?: AnalyticsUrlOrigin }> = ({ origin }) => {
+    const { t } = useTranslation();
+    if (!origin || (!origin.host && !origin.file)) return null;
+    const more = (count: number | undefined, key: string) =>
+        count && count > 1 ? (
+            <span className="text-gray-500" title={t(key, { count: count - 1 })}>+{count - 1}</span>
+        ) : null;
+    const host = origin.host ? hostOfKey(origin.host) : null;
+    const fileName = origin.file?.split('/').pop();
+    return (
+        <div className="flex items-center gap-1.5 min-w-0 text-[11px] text-gray-500 leading-tight mt-0.5">
+            {origin.host && (
+                <span className="flex items-center gap-1 min-w-0 truncate" title={origin.host}>
+                    {host && <DomainInitial domain={host} size={12} />}
+                    <span className="truncate text-gray-400">{origin.host}</span>
+                    {more(origin.hostCount, 'logAnalytics.alsoOtherDomains')}
+                </span>
+            )}
+            {origin.host && fileName && <span className="text-gray-700">·</span>}
+            {fileName && (
+                <span className="flex items-center gap-1 min-w-0 truncate font-mono" title={origin.file}>
+                    <span className="truncate">{fileName}</span>
+                    {more(origin.fileCount, 'logAnalytics.alsoOtherFiles')}
+                </span>
             )}
         </div>
     );

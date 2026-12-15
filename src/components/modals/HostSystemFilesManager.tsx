@@ -9,6 +9,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { usePathAccess } from '../../hooks/usePathAccess';
+import { PathAccessBadge } from '../log-viewer/PathAccessBadge';
 import { RefreshCw, CheckCircle, XCircle, Code, Wand2, FileText, AlertCircle, Trash2, Plus } from 'lucide-react';
 import { api } from '../../api/client';
 import { Button } from '../ui/Button';
@@ -68,6 +70,7 @@ export const HostSystemFilesManager: React.FC<HostSystemFilesManagerProps> = ({
     const [systemBaseFiles, setSystemBaseFiles] = useState<SystemBaseFile[]>(currentConfig?.systemBaseFiles || []);
     const [autoDetectedFiles, setAutoDetectedFiles] = useState<AutoDetectedFile[]>(currentConfig?.autoDetectedFiles || []);
     const [customFiles, setCustomFiles] = useState<CustomFile[]>(currentConfig?.customFiles || []);
+    const customAccess = usePathAccess(customFiles.filter(f => f.enabled).map(f => f.path), []);
     const [isLoading, setIsLoading] = useState(false);
     const [isDetecting, setIsDetecting] = useState<string | null>(null);
     const [editingCustomRegex, setEditingCustomRegex] = useState<string | null>(null);
@@ -376,6 +379,7 @@ export const HostSystemFilesManager: React.FC<HostSystemFilesManagerProps> = ({
                                     <span className={`flex-1 text-xs ${file.enabled ? 'text-white' : 'text-gray-500'}`}>
                                         {displayPath(file.path)}
                                     </span>
+                                    <PathAccessBadge status={customAccess.files[file.path]} />
                                     <button
                                         type="button"
                                         onClick={() => detectFormat(file.path)}

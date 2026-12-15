@@ -174,70 +174,82 @@ export function usesISO8601(): boolean {
     return cachedOSInfo?.usesISO8601 || false;
 }
 
+type DefaultLogFile = { path: string; type: string; enabled: boolean };
+
+/** Debian family: rsyslog files (absent when only journald runs, e.g. Debian 12+ minimal) + package logs */
+const DEBIAN_LOG_FILES: DefaultLogFile[] = [
+    { path: '/var/log/syslog', type: 'syslog', enabled: true },
+    { path: '/var/log/auth.log', type: 'auth', enabled: true },
+    { path: '/var/log/kern.log', type: 'kern', enabled: false },
+    { path: '/var/log/daemon.log', type: 'daemon', enabled: false },
+    { path: '/var/log/mail.log', type: 'mail', enabled: false },
+    { path: '/var/log/mail.err', type: 'mail', enabled: false },
+    { path: '/var/log/dpkg.log', type: 'packages', enabled: false },
+    { path: '/var/log/apt/history.log', type: 'packages', enabled: false },
+    { path: '/var/log/apt/term.log', type: 'packages', enabled: false },
+    { path: '/var/log/unattended-upgrades/unattended-upgrades.log', type: 'packages', enabled: false },
+    { path: '/var/log/alternatives.log', type: 'packages', enabled: false },
+    { path: '/var/log/ufw.log', type: 'syslog', enabled: false },
+    { path: '/var/log/fail2ban.log', type: 'fail2ban', enabled: false }
+];
+
+/** RHEL family (CentOS, Rocky, Alma, Fedora) and openSUSE use /var/log/messages and /var/log/secure */
+const RHEL_LOG_FILES: DefaultLogFile[] = [
+    { path: '/var/log/messages', type: 'syslog', enabled: true },
+    { path: '/var/log/secure', type: 'auth', enabled: true },
+    { path: '/var/log/cron', type: 'syslog', enabled: false },
+    { path: '/var/log/maillog', type: 'mail', enabled: false },
+    { path: '/var/log/boot.log', type: 'syslog', enabled: false },
+    { path: '/var/log/dnf.log', type: 'custom', enabled: false },
+    { path: '/var/log/fail2ban.log', type: 'fail2ban', enabled: false }
+];
+
 /**
- * Get default log file paths based on OS type
+ * Most common system log files per OS family, shown as "default files" in the plugin settings.
+ * A file listed here may not exist on a given host (journald only, service not installed):
+ * the settings grey it out instead of hiding it.
  */
-export function getDefaultLogFiles(osType: OSType): Array<{ path: string; type: string; enabled: boolean }> {
+export function getDefaultLogFiles(osType: OSType): DefaultLogFile[] {
+    const copy = (files: DefaultLogFile[]) => files.map(f => ({ ...f }));
     switch (osType) {
         case 'mint':
-            // Linux Mint specific log files including mintupdate.log
-            return [
-                { path: '/var/log/syslog', type: 'syslog', enabled: true },
-                { path: '/var/log/auth.log', type: 'auth', enabled: true },
-                { path: '/var/log/kern.log', type: 'kern', enabled: false },
-                { path: '/var/log/daemon.log', type: 'daemon', enabled: false },
-                { path: '/var/log/mail.log', type: 'mail', enabled: false },
-                { path: '/var/log/mail.err', type: 'mail', enabled: false },
-                { path: '/var/log/mintupdate.log', type: 'custom', enabled: false }
-            ];
-        
+            return [...copy(DEBIAN_LOG_FILES), { path: '/var/log/mintupdate.log', type: 'custom', enabled: false }];
+
         case 'debian':
         case 'ubuntu':
-            return [
-                { path: '/var/log/syslog', type: 'syslog', enabled: true },
-                { path: '/var/log/auth.log', type: 'auth', enabled: true },
-                { path: '/var/log/kern.log', type: 'kern', enabled: false },
-                { path: '/var/log/daemon.log', type: 'daemon', enabled: false },
-                { path: '/var/log/mail.log', type: 'mail', enabled: false },
-                { path: '/var/log/mail.err', type: 'mail', enabled: false }
-            ];
-        
+            return copy(DEBIAN_LOG_FILES);
+
         case 'centos':
         case 'rhel':
         case 'fedora':
-            return [
-                { path: '/var/log/messages', type: 'syslog', enabled: true },
-                { path: '/var/log/secure', type: 'auth', enabled: true },
-                { path: '/var/log/cron', type: 'syslog', enabled: false },
-                { path: '/var/log/maillog', type: 'mail', enabled: false },
-                { path: '/var/log/boot.log', type: 'syslog', enabled: false }
-            ];
-        
+            return copy(RHEL_LOG_FILES);
+
         case 'arch':
             return [
                 { path: '/var/log/messages', type: 'syslog', enabled: true },
                 { path: '/var/log/auth.log', type: 'auth', enabled: true },
                 { path: '/var/log/kern.log', type: 'kern', enabled: false },
-                { path: '/var/log/daemon.log', type: 'daemon', enabled: false }
+                { path: '/var/log/daemon.log', type: 'daemon', enabled: false },
+                { path: '/var/log/pacman.log', type: 'custom', enabled: false },
+                { path: '/var/log/fail2ban.log', type: 'fail2ban', enabled: false }
             ];
-        
+
         case 'suse':
             return [
                 { path: '/var/log/messages', type: 'syslog', enabled: true },
                 { path: '/var/log/secure', type: 'auth', enabled: true },
-                { path: '/var/log/mail', type: 'mail', enabled: false }
+                { path: '/var/log/mail', type: 'mail', enabled: false },
+                { path: '/var/log/zypper.log', type: 'custom', enabled: false },
+                { path: '/var/log/fail2ban.log', type: 'fail2ban', enabled: false }
             ];
-        
+
         default:
-            // Default to Debian/Ubuntu pattern (most common)
+            // Unknown OS: both naming schemes, the settings grey out the missing ones
             return [
-                { path: '/var/log/syslog', type: 'syslog', enabled: true },
+                ...copy(DEBIAN_LOG_FILES.slice(0, 2)),
                 { path: '/var/log/messages', type: 'syslog', enabled: true },
-                { path: '/var/log/auth.log', type: 'auth', enabled: true },
                 { path: '/var/log/secure', type: 'auth', enabled: false },
-                { path: '/var/log/kern.log', type: 'kern', enabled: false },
-                { path: '/var/log/daemon.log', type: 'daemon', enabled: false },
-                { path: '/var/log/mail.log', type: 'mail', enabled: false },
+                ...copy(DEBIAN_LOG_FILES.slice(2)),
                 { path: '/var/log/maillog', type: 'mail', enabled: false }
             ];
     }

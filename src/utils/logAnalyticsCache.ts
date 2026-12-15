@@ -20,6 +20,8 @@ import type {
 } from '../types/analytics';
 
 export interface AnalyticsApiResponse {
+    /** Name of the machine the logs come from (host name, not the container id) */
+    machine?: string;
     overview: AnalyticsOverview;
     timeseries: { buckets: AnalyticsTimeseriesBucket[] };
     hourOfDay?: number[];

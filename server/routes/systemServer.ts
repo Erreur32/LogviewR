@@ -14,6 +14,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { readHostHostname } from '../utils/hostHostname.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -767,34 +768,7 @@ export async function collectSystemInfo() {
     // hostname and uptime from the host so that the dashboard reflects
     // the real machine instead of the container identity.
     if (isDocker()) {
-      // Try multiple methods to get host hostname
-      const hostnameMethods = [
-        join(HOST_ROOT_PATH, 'proc', 'sys', 'kernel', 'hostname'), // Try /proc first (now mounted separately)
-        join(HOST_ROOT_PATH, 'etc', 'hostname'),
-      ];
-      
-      for (const hostnamePath of hostnameMethods) {
-        try {
-          await fs.access(hostnamePath);
-          const hostHostname = await fs.readFile(hostnamePath, 'utf8');
-          if (hostHostname && hostHostname.trim().length > 0) {
-            const trimmedHostname = hostHostname.trim();
-            // Only use if it's not a container ID (container IDs are usually 12 hex chars)
-            if (trimmedHostname.length > 12 || !/^[a-f0-9]+$/.test(trimmedHostname)) {
-              hostname = trimmedHostname;
-              debugLog(`[SystemServer] ✓ Read host hostname from ${hostnamePath}: ${hostname}`);
-              break;
-            } else {
-              debugLog(`[SystemServer] Hostname from ${hostnamePath} looks like container ID, trying next method`);
-            }
-          }
-        } catch (error) {
-          debugLog(`[SystemServer] Cannot read hostname from ${hostnamePath}: ${error}`);
-          // Try next method
-          continue;
-        }
-      }
-      
+      hostname = await readHostHostname(true, HOST_ROOT_PATH);
       if (hostname === os.hostname() && hostname.length === 12 && /^[a-f0-9]+$/.test(hostname)) {
         debugLog(`[SystemServer] ⚠ Hostname appears to be container ID (${hostname}), but could not read host hostname`);
       }

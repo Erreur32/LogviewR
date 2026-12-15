@@ -8,7 +8,6 @@ import {
   Server,
   Monitor,
   Database,
-  ChevronLeft,
   Loader2,
   AlertCircle,
   Save,
@@ -63,7 +62,7 @@ import { PluginsManagementSection } from '../components/PluginsManagementSection
 import { LogsManagementSection } from '../components/LogsManagementSection';
 import { RegexManagementSection } from '../components/RegexManagementSection';
 import logviewrLogo from '../icons/logviewr.svg';
-import { APP_VERSION, getVersionString } from '../constants/version';
+import { getVersionString } from '../constants/version';
 import { SecuritySection } from '../components/SecuritySection';
 import { ThemeSection } from '../components/ThemeSection';
 import { McpSection } from '../components/McpSection';
@@ -71,6 +70,8 @@ import { Section, SettingRow } from '../components/SettingsSection';
 import { getPluginIcon } from '../utils/pluginIcons';
 import { useUpdateStore } from '../stores/updateStore';
 import { UserMenu, Clock } from '../components/ui';
+import { HeaderLogo } from '../components/layout/HeaderLogo';
+import { ActivePluginIcons } from '../components/layout/ActivePluginIcons';
 import { useTranslation } from 'react-i18next';
 import { setAppLanguage, getAppLanguage } from '../i18n';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -87,6 +88,8 @@ export interface SettingsPageProps {
   onAdminClick?: () => void;
   onProfileClick?: () => void;
   onLogout?: () => void;
+  /** Header plugin icon click: open that plugin's page */
+  onPluginClick?: (pluginId: string) => void;
 }
 
 type AdminTab = 'general' | 'plugins' | 'security' | 'exporter' | 'theme' | 'info' | 'database' | 'analysis' | 'notifications' | 'mcp';
@@ -3726,7 +3729,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onSettingsClick,
   onAdminClick,
   onProfileClick,
-  onLogout
+  onLogout,
+  onPluginClick
 }) => {
   const { t } = useTranslation();
   const settingsLocation = useLocation();
@@ -3945,68 +3949,32 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   return (
     <div className="min-h-screen bg-theme-primary text-theme-primary">
-      {/* Header */}
-      <header className="sticky top-0 z-40 bg-theme-header backdrop-blur-sm border-b border-theme" style={{ backdropFilter: 'var(--backdrop-blur)' }}>
-        <div className="max-w-[1920px] mx-auto px-4 py-4">
-          <div className="flex items-center justify-between relative">
-            <div className="flex items-center gap-4">
-              <button
-                onClick={onBack}
-                  className="p-2 hover:bg-theme-tertiary rounded-lg transition-colors"
-              >
-                <ChevronLeft size={24} />
-              </button>
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-theme-secondary/50 rounded-lg">
-                  <Settings size={24} className="text-theme-primary" />
-                </div>
-                <div>
-                  <h1 className="text-xl font-bold text-theme-primary">
-                    {mode === 'administration' ? t('settings.administration') : t('settings.title')}
-                  </h1>
-                  <p className="text-sm text-theme-secondary">
-                    {t('settings.appManagement')}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Logo centré - uniquement en mode administration */}
-            {mode === 'administration' && (
-              <div className="absolute left-1/2 transform -translate-x-1/2 flex items-center gap-3">
-                <img src={logviewrLogo} alt="LogviewR" className="w-12 h-12 flex-shrink-0" />
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-theme-primary text-lg">LogviewR</span>
-                  {import.meta.env.DEV ? (
-                    <span className="px-2 py-0.5 bg-amber-500/20 border border-amber-500/40 rounded text-xs font-semibold text-amber-400 flex items-center gap-1">
-                      <span>🔧</span>
-                      <span>DEV</span>
-                      <span className="text-amber-500/70 font-mono">v{APP_VERSION}</span>
-                    </span>
-                  ) : (
-                    <span className="text-sm text-theme-secondary font-mono">v{APP_VERSION}</span>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {mode === 'administration' && (
-              <div className="flex items-center gap-3">
-                <Clock />
-                {/* User Menu */}
-                {currentUser && (
-                  <UserMenu
-                    user={currentUser}
-                    onSettingsClick={onSettingsClick}
-                    onAdminClick={onAdminClick}
-                    onProfileClick={onProfileClick}
-                    onUsersClick={onUsersClick}
-                    onLogout={onLogout}
-                  />
-                )}
-              </div>
-            )}
+      {/* Header: same size and layout as the main header (logo left, page title, clock + user menu right) */}
+      <header className="sticky top-0 z-40 flex items-center justify-between px-4 py-2 bg-theme-header border-b border-theme gap-3" style={{ backdropFilter: 'var(--backdrop-blur)' }}>
+        <div className="flex items-center gap-3 min-w-0">
+          <HeaderLogo onClick={onBack} />
+          <div className="min-w-0 leading-tight">
+            <h1 className="text-base font-bold text-theme-primary truncate">
+              {mode === 'administration' ? t('settings.administration') : t('settings.title')}
+            </h1>
+            <p className="text-xs text-theme-secondary truncate">
+              {t('settings.appManagement')}
+            </p>
           </div>
+        </div>
+        <ActivePluginIcons onPluginClick={onPluginClick} />
+        <div className="flex items-center gap-2">
+          <Clock />
+          {currentUser && (
+            <UserMenu
+              user={currentUser}
+              onSettingsClick={onSettingsClick}
+              onAdminClick={onAdminClick}
+              onProfileClick={onProfileClick}
+              onUsersClick={onUsersClick}
+              onLogout={onLogout}
+            />
+          )}
         </div>
       </header>
 

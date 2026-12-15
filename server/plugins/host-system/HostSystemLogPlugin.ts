@@ -4,6 +4,7 @@
  * Plugin for reading system logs (syslog, journald, etc.)
  */
 
+import { checkLogFileAccess } from '../../services/logFileAccess.js';
 import { BasePlugin, type ExcludeFilters } from '../base/BasePlugin.js';
 import { SyslogParser } from './SyslogParser.js';
 import { AuthLogParser } from './AuthLogParser.js';
@@ -325,10 +326,15 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
      * Files added by hand in the plugin settings that sit outside the scanned folder
      * (e.g. Nextcloud's data/nextcloud.log). Without this they could be saved but never opened.
      * A file with a dedicated parser gets its type from its name, unless a custom regex is set.
+     * A file that cannot be reached is still listed, with the reason in `access`, so the menu can
+     * warn instead of hiding it. Missing files only for the ones the user added (customFiles): the
+     * OS-detected lists name files that do not exist on every host.
      */
     private async listConfiguredFilesOutside(scannedBase: string, already: LogFileInfo[]): Promise<LogFileInfo[]> {
         const config = this.config?.settings as unknown as HostSystemPluginConfig | undefined;
-        const entries: Array<{ path?: string; type?: string; enabled?: boolean; customParserConfig?: CustomParserConfig }> = [
+        type Entry = { path?: string; type?: string; enabled?: boolean; customParserConfig?: CustomParserConfig };
+        const userAdded = new Set<Entry>(config?.customFiles ?? []);
+        const entries: Entry[] = [
             ...(config?.logFiles ?? []),
             ...(config?.customFiles ?? []),
             ...(config?.autoDetectedFiles ?? []),
@@ -341,19 +347,26 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
         for (const entry of entries) {
             if (typeof entry?.path !== 'string' || !path.isAbsolute(entry.path) || entry.enabled === false) continue;
             const filePath = path.resolve(this.resolveDockerPathSync(entry.path));
-            if (filePath === base || filePath.startsWith(base + path.sep) || seen.has(filePath)) continue;
-            try {
+            if (seen.has(filePath)) continue;
+            const isUserAdded = userAdded.has(entry);
+            // Inside the scanned folder only the user's own files: the scan already covers the rest
+            if ((filePath === base || filePath.startsWith(base + path.sep)) && !isUserAdded) continue;
+
+            const detected = this.determineLogType(entry.path);
+            let type = entry.type || detected;
+            if (entry.customParserConfig?.regex) type = 'custom';
+            else if (NAME_DETECTED_TYPES.has(detected)) type = detected;
+
+            const access = await checkLogFileAccess(filePath);
+            if (access === 'ok' || access === 'unreadable') {
                 const stats = await fs.stat(filePath);
-                if (!stats.isFile()) continue;
-                const detected = this.determineLogType(entry.path);
-                let type = entry.type || detected;
-                if (entry.customParserConfig?.regex) type = 'custom';
-                else if (NAME_DETECTED_TYPES.has(detected)) type = detected;
-                found.push({ path: filePath, type, size: stats.size, modified: stats.mtime });
-                seen.add(filePath);
-            } catch {
-                // Missing or unreadable: not listed, like the scanned files
+                found.push({ path: filePath, type, size: stats.size, modified: stats.mtime, access });
+            } else if (access === 'folder-blocked' || isUserAdded) {
+                found.push({ path: filePath, type, size: 0, modified: new Date(0), access });
+            } else {
+                continue;
             }
+            seen.add(filePath);
         }
         return found;
     }

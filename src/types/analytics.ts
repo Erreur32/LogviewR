@@ -52,7 +52,7 @@ export interface AnalyticsTopItemWithVisitors extends AnalyticsTopItem {
     uniqueVisitors: number;
 }
 
-export interface AnalyticsTopUrlItem extends AnalyticsTopItemWithVisitors {
+export interface AnalyticsTopUrlItem extends AnalyticsTopItemWithVisitors, AnalyticsUrlOrigin {
     txAmount?: number;
     method?: string;
     protocol?: string;
@@ -86,3 +86,12 @@ export interface AnalyticsResponseTimeDistribution {
     max: number;
     buckets: AnalyticsResponseTimeBucket[];
 }
+
+/**
+ * Where a URL was requested (server: AnalyticsUrlOrigin in logAnalyticsService.ts): the domain
+ * and log file that saw it most, and how many distinct domains / files saw it.
+ */
+export type AnalyticsUrlOrigin = Partial<Record<'host' | 'file', string> & Record<'hostCount' | 'fileCount', number>>;
+
+/** Top 404 URL with its origin */
+export type AnalyticsTopUrlOriginItem = AnalyticsTopItemWithVisitors & AnalyticsUrlOrigin;

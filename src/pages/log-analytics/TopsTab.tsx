@@ -15,9 +15,10 @@ import { DualBarChart } from '../../components/widgets/DualBarChart';
 import type {
     AnalyticsTopItem,
     AnalyticsTopItemWithVisitors,
-    AnalyticsTopUrlItem
+    AnalyticsTopUrlItem,
+    AnalyticsTopUrlOriginItem
 } from '../../types/analytics';
-import { SectionHeading, NoDataOrLoading, TopPanel, RequestedFileTableRow, SourceBadge, type HeadingCommon } from './shared';
+import { SectionHeading, NoDataOrLoading, TopPanel, RequestedFileTableRow, SourceBadge, UrlOrigin, domainKeyIcon, type HeadingCommon } from './shared';
 
 interface TopsTabProps {
     heading: HeadingCommon;
@@ -28,7 +29,7 @@ interface TopsTabProps {
     hostWithVisitors: AnalyticsTopItemWithVisitors[];
     referrerWithVisitors: AnalyticsTopItemWithVisitors[];
     urlsWithExtras: AnalyticsTopUrlItem[];
-    notFoundUrls: AnalyticsTopItemWithVisitors[];
+    notFoundUrls: AnalyticsTopUrlOriginItem[];
     topIps: AnalyticsTopItem[];
     topStatus: AnalyticsTopItem[];
     topBrowsers: AnalyticsTopItem[];
@@ -55,6 +56,7 @@ export const TopsTab: React.FC<TopsTabProps> = ({
                             hitsLabel={t('logAnalytics.hits')}
                             visitorsLabel={t('logAnalytics.visitors')}
                             tableLayout
+                            renderKeyIcon={domainKeyIcon}
                         />
                     ) : (
                         <NoDataOrLoading loading={isLoading} />
@@ -69,6 +71,7 @@ export const TopsTab: React.FC<TopsTabProps> = ({
                             hitsLabel={t('logAnalytics.hits')}
                             visitorsLabel={t('logAnalytics.visitors')}
                             tableLayout
+                            renderKeyIcon={domainKeyIcon}
                         />
                     ) : (
                         <NoDataOrLoading loading={isLoading} />
@@ -86,6 +89,7 @@ export const TopsTab: React.FC<TopsTabProps> = ({
                         hitsLabel={t('logAnalytics.hits')}
                         visitorsLabel={t('logAnalytics.visitors')}
                         tableLayout
+                        renderKeyIcon={domainKeyIcon}
                     />
                 ) : (
                     <NoDataOrLoading loading={isLoading} />
@@ -139,6 +143,7 @@ export const TopsTab: React.FC<TopsTabProps> = ({
                         hitsLabel={t('logAnalytics.hits')}
                         visitorsLabel={t('logAnalytics.visitors')}
                         tableLayout
+                        renderKeySub={(key) => <UrlOrigin origin={notFoundUrls.find((u) => u.key === key)} />}
                     />
                 </div>
             )}

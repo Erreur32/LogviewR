@@ -1,16 +1,15 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
-import { FileText, RefreshCw, Code, ChevronDown, History, Play, Square, Download, X as XIcon, Ban, CheckCircle, AlertTriangle, Shield, Server, Globe, Activity } from 'lucide-react';
-import { Tooltip } from '../ui/Tooltip';
+import { FileText, RefreshCw, Code, ChevronDown, History, Play, Square, Download, X as XIcon, Ban, CheckCircle, AlertTriangle } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import logviewrLogo from '../../icons/logviewr.svg';
 import { UserMenu, Clock } from '../ui';
+import { HeaderLogo } from './HeaderLogo';
+import { ActivePluginIcons } from './ActivePluginIcons';
 import { useFavicon } from '../../hooks/useFavicon';
-import { useUpdateStore } from '../../stores/updateStore';
 import { useNotificationStore } from '../../stores/notificationStore';
 import type { AppNotification } from '../../stores/notificationStore';
 import { usePluginStore } from '../../stores/pluginStore';
-import { getVersionString } from '../../constants/version';
 import { LogFileSelectorModal } from '../modals/LogFileSelectorModal';
 import { LogFileHistoryModal, type LogFileHistoryEntry, LOGFILE_HISTORY_KEY } from '../modals/LogFileHistoryModal';
 import { RegexEditorModal } from '../modals/RegexEditorModal';
@@ -22,21 +21,10 @@ import type { LogFileInfo } from '../../types/logViewer';
 
 export type LiveMode = 'off' | 'live' | 'auto';
 
-import { BanviewrSummaryBody, useBanviewrSummary } from './BanviewrSummary';
 const LOGFILE_HISTORY_MAX = 50;
 
 /** Pages showing the active-plugin icons, and their order (BanviewR replaces Fail2ban, same spot) */
 const PLUGIN_ICON_PAGES = new Set(['dashboard', 'log-analytics', 'fail2ban', 'banviewr']);
-const PLUGIN_ICON_ORDER = ['host-system', 'apache', 'npm', 'nginx', 'fail2ban', 'banviewr'];
-/** Tooltip of each plugin icon: i18n key of its description and tooltip colour */
-const PLUGIN_TOOLTIP: Record<string, { desc: string; color: 'cyan' | 'blue' | 'red' }> = {
-  'host-system': { desc: 'header.pluginTt.hostSystem', color: 'cyan' },
-  apache: { desc: 'header.pluginTt.apache', color: 'blue' },
-  nginx: { desc: 'header.pluginTt.nginx', color: 'blue' },
-  npm: { desc: 'header.pluginTt.npm', color: 'blue' },
-  banviewr: { desc: 'header.pluginTt.banviewr', color: 'red' },
-};
-const TOOLTIP_TEXT_COLOR = { cyan: '#39c5cf', blue: '#388bfd', red: '#e86a65' } as const;
 
 // ── Notification zone ─────────────────────────────────────────────────────────
 
@@ -262,36 +250,6 @@ export const Header: React.FC<HeaderProps> = ({
   const pluginButtonRef = useRef<HTMLButtonElement>(null);
   const pluginMenuRef = useRef<HTMLDivElement>(null);
 
-  // Fail2ban summary — fetched on mount + refresh on hover, cached 30s
-  const [f2bSummary, setF2bSummary] = useState<{ bansToday: number; bansYesterday: number | null; uniqIpsToday: number; currentlyBanned: number; totalAllTimeBans: number; topJails: { jail: string; banned: number }[] } | null>(null);
-  const f2bFetchedAt = useRef<number>(0);
-  const fetchF2bSummary = useCallback(() => {
-    if (Date.now() - f2bFetchedAt.current < 30_000) return;
-    Promise.all([
-      api.get<{ ok: boolean; jails?: { jail: string; currentlyBanned: number; totalBannedSqlite?: number }[] }>('/api/plugins/fail2ban/status'),
-      api.get<{ ok: boolean; count: number; uniqIps: number }>('/api/plugins/fail2ban/bans-today'),
-      api.get<{ ok: boolean; history?: { date: string; count: number }[] }>('/api/plugins/fail2ban/history?days=2'),
-    ]).then(([statusRes, todayRes, histRes]) => {
-      if (!statusRes.success || !statusRes.result?.ok) return;
-      const jails = statusRes.result.jails ?? [];
-      const currentlyBanned = jails.reduce((s, j) => s + (j.currentlyBanned ?? 0), 0);
-      const totalAllTimeBans = jails.reduce((s, j) => s + (j.totalBannedSqlite ?? 0), 0);
-      const topJails = [...jails]
-        .filter(j => j.currentlyBanned > 0)
-        .sort((a, b) => b.currentlyBanned - a.currentlyBanned)
-        .slice(0, 4)
-        .map(j => ({ jail: j.jail, banned: j.currentlyBanned }));
-      const bansToday    = todayRes.success ? (todayRes.result?.count  ?? 0) : 0;
-      const uniqIpsToday = todayRes.success ? (todayRes.result?.uniqIps ?? 0) : 0;
-      const d = new Date(); d.setDate(d.getDate() - 1);
-      const yStr = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-      const histEntries = histRes.success ? (histRes.result?.history ?? []) : [];
-      const bansYesterday = histEntries.find(e => e.date === yStr)?.count ?? null;
-      setF2bSummary({ bansToday, bansYesterday, uniqIpsToday, currentlyBanned, totalAllTimeBans, topJails });
-      f2bFetchedAt.current = Date.now();
-    }).catch(() => {});
-  }, []);
-
   // Log file history (persisted in localStorage)
   const [logFileHistory, setLogFileHistory] = useState<LogFileHistoryEntry[]>(() => {
     try {
@@ -382,21 +340,7 @@ export const Header: React.FC<HeaderProps> = ({
     }
   }, [pageType]);
   
-  // Update check info
-  const { updateInfo } = useUpdateStore();
-  
-  // Get active plugins for dashboard and log-analytics pages
   const { plugins } = usePluginStore();
-  const activePlugins = useMemo(() => {
-    if (!PLUGIN_ICON_PAGES.has(pageType)) return [];
-    return plugins.filter(p => p.enabled && PLUGIN_ICON_ORDER.includes(p.id));
-  }, [plugins, pageType]);
-
-  // Fetch fail2ban summary on mount when fail2ban plugin is active
-  useEffect(() => {
-    if (activePlugins.some(p => p.id === 'fail2ban')) fetchF2bSummary();
-  }, [activePlugins, fetchF2bSummary]);
-  const banviewrSummary = useBanviewrSummary(activePlugins.some(p => p.id === 'banviewr'));
 
   // Get active plugins for log-viewer page (for plugin switcher menu)
   const availablePlugins = useMemo(() => {
@@ -449,154 +393,11 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Logo / Box identifier with Search icon */}
       <div className="flex items-center gap-2">
         {/* Logo badge - cliquable pour retour dashboard */}
-        {onHomeClick ? (
-          <button
-            onClick={onHomeClick}
-            title={t('header.backToDashboard')}
-            className="flex items-center gap-2 bg-theme-secondary px-2.5 py-1.5 rounded-lg border border-theme hover:bg-theme-primary transition-colors"
-          >
-            <img src={logviewrLogo} alt="LogviewR" className={`w-8 h-8 flex-shrink-0${updateInfo?.updateAvailable && updateInfo.enabled ? ' logo-update-blink' : ''}`} />
-            <div className="flex flex-col leading-tight relative">
-              <span className="font-semibold text-sm text-theme-primary">LogviewR</span>
-              <span className="text-[10px] text-gray-400 font-normal">{getVersionString()}</span>
-            </div>
-          </button>
-        ) : (
-          <div className="flex items-center gap-2 bg-theme-secondary px-2.5 py-1.5 rounded-lg border border-theme">
-            <img src={logviewrLogo} alt="LogviewR" className={`w-8 h-8 flex-shrink-0${updateInfo?.updateAvailable && updateInfo.enabled ? ' logo-update-blink' : ''}`} />
-            <div className="flex flex-col leading-tight relative">
-              <span className="font-semibold text-sm text-theme-primary">LogviewR</span>
-              <span className="text-[10px] text-gray-400 font-normal">{getVersionString()}</span>
-            </div>
-          </div>
-        )}
+        <HeaderLogo onClick={onHomeClick} />
       </div>
 
-      {/* Active Plugins Icons - Only for Dashboard, Log Analytics and Fail2ban pages */}
-      {activePlugins.length > 0 && (
-        <div className="flex items-center gap-3">
-          {activePlugins
-            .sort((a, b) => {
-              return PLUGIN_ICON_ORDER.indexOf(a.id) - PLUGIN_ICON_ORDER.indexOf(b.id);
-            })
-            .map(plugin => {
-              const isFail2ban = plugin.id === 'fail2ban';
-              const tooltip = PLUGIN_TOOLTIP[plugin.id];
-              const tooltipColor = isFail2ban ? 'red' : (tooltip?.color ?? 'blue');
-              const tooltipDesc = tooltip ? t(tooltip.desc) : plugin.name;
-              const isBanviewr = plugin.id === 'banviewr';
-              const hasSummary = isFail2ban || isBanviewr;
-              const badgeCount = (isFail2ban ? f2bSummary?.bansToday : undefined) ?? (isBanviewr ? banviewrSummary.summary?.bans24h : undefined) ?? 0;
-              const TooltipIcon = { cyan: Server, blue: Globe, red: Shield }[tooltipColor];
-
-              const f2bBodyNode = isFail2ban ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '.3rem' }}>
-                  {f2bSummary ? (
-                    <>
-                      {/* Aujourd'hui */}
-                      <div style={{ color: '#6e7681', fontSize: '.68rem', fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', marginBottom: '.1rem' }}>{t('header.pluginTt.f2b.today')}</div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem' }}>
-                        <Ban size={11} style={{ color: '#e86a65', flexShrink: 0 }} />
-                        <span style={{ color: '#e86a65', fontWeight: 700, fontSize: '.88rem' }}>{f2bSummary.bansToday}</span>
-                        <span style={{ color: '#8b949e', fontSize: '.76rem' }}>{t('header.pluginTt.f2b.bansToday')}</span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem' }}>
-                        <Activity size={11} style={{ color: '#58a6ff', flexShrink: 0 }} />
-                        <span style={{ color: '#58a6ff', fontWeight: 600 }}>{f2bSummary.uniqIpsToday}</span>
-                        <span style={{ color: '#8b949e', fontSize: '.76rem' }}>{t('header.pluginTt.f2b.uniqToday', { count: f2bSummary.uniqIpsToday })}</span>
-                      </div>
-                      {/* Hier */}
-                      {f2bSummary.bansYesterday !== null && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem' }}>
-                          <Ban size={11} style={{ color: '#8b949e', flexShrink: 0 }} />
-                          <span style={{ color: '#c9d1d9', fontWeight: 600 }}>{f2bSummary.bansYesterday}</span>
-                          <span style={{ color: '#8b949e', fontSize: '.76rem' }}>{t('header.pluginTt.f2b.bansYesterday')}</span>
-                        </div>
-                      )}
-                      {/* Séparateur + stats globales */}
-                      <div style={{ height: 1, background: 'rgba(255,255,255,.07)', margin: '.1rem 0' }} />
-                      <div style={{ color: '#6e7681', fontSize: '.68rem', fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', marginBottom: '.1rem' }}>{t('header.pluginTt.f2b.global')}</div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem' }}>
-                        <Shield size={11} style={{ color: '#e3b341', flexShrink: 0 }} />
-                        <span style={{ color: '#e3b341', fontWeight: 600 }}>{f2bSummary.currentlyBanned}</span>
-                        <span style={{ color: '#8b949e', fontSize: '.76rem' }}>{t('header.pluginTt.f2b.currentlyBanned')}</span>
-                      </div>
-                      {f2bSummary.totalAllTimeBans > 0 && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem' }}>
-                          <Activity size={11} style={{ color: '#3fb950', flexShrink: 0 }} />
-                          <span style={{ color: '#3fb950', fontWeight: 600 }}>{f2bSummary.totalAllTimeBans.toLocaleString()}</span>
-                          <span style={{ color: '#8b949e', fontSize: '.76rem' }}>{t('header.pluginTt.f2b.totalAllTime')}</span>
-                        </div>
-                      )}
-                      {/* Top jails — bans actifs en ce moment */}
-                      {f2bSummary.topJails.length > 0 && (
-                        <>
-                          <div style={{ height: 1, background: 'rgba(255,255,255,.07)', margin: '.1rem 0' }} />
-                          <div style={{ color: '#6e7681', fontSize: '.68rem', fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', marginBottom: '.1rem' }}>{t('header.pluginTt.f2b.topJails')}</div>
-                          {f2bSummary.topJails.map(j => (
-                            <div key={j.jail} style={{ display: 'flex', alignItems: 'center', gap: '.4rem' }}>
-                              <Shield size={10} style={{ color: '#58a6ff', flexShrink: 0 }} />
-                              <span style={{ color: '#e6edf3', fontSize: '.76rem', fontFamily: 'monospace' }}>{j.jail}</span>
-                              <span style={{ marginLeft: 'auto', color: '#e86a65', fontWeight: 600, fontSize: '.76rem', fontFamily: 'monospace' }}>{j.banned}</span>
-                            </div>
-                          ))}
-                        </>
-                      )}
-                    </>
-                  ) : (
-                    <div style={{ color: '#8b949e', fontSize: '.76rem' }}>{t('header.pluginTt.f2b.noSummary')}</div>
-                  )}
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '.25rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem', color: TOOLTIP_TEXT_COLOR[tooltipColor] }}>
-                    <TooltipIcon size={11} />
-                    <span style={{ fontWeight: 600 }}>{t('header.pluginTt.active')}</span>
-                  </div>
-                  <div style={{ color: '#8b949e', fontSize: '.76rem' }}>{tooltipDesc}</div>
-                </div>
-              );
-
-              return (
-                <Tooltip
-                  key={plugin.id}
-                  title={plugin.name}
-                  bodyNode={isBanviewr ? <BanviewrSummaryBody summary={banviewrSummary.summary} /> : f2bBodyNode}
-                  color={tooltipColor}
-                  position="bottom"
-                  width={hasSummary ? 220 : 200}
-                >
-                  <button
-                    onClick={() => onPluginClick?.(plugin.id)}
-                    onMouseEnter={(isFail2ban && fetchF2bSummary) || (isBanviewr && banviewrSummary.refresh) || undefined}
-                    className="p-1 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg transition-colors"
-                    style={{ position: 'relative' }}
-                  >
-                    <img
-                      src={getPluginIcon(plugin.id, osType)}
-                      alt={plugin.name}
-                      className="w-6 h-6 flex-shrink-0"
-                    />
-                    {badgeCount > 0 && (
-                      <span style={{
-                        position: 'absolute', top: -5, right: -5,
-                        minWidth: 16, height: 16, padding: '0 3px',
-                        background: '#c0392b', borderRadius: 9999,
-                        border: '1.5px solid #0d1117',
-                        fontSize: '.6rem', fontWeight: 900, color: '#ffe0de',
-                        textShadow: '0 1px 2px rgba(0,0,0,.8)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        lineHeight: 1, pointerEvents: 'none',
-                      }}>
-                        {badgeCount > 99 ? '99+' : badgeCount}
-                      </span>
-                    )}
-                  </button>
-                </Tooltip>
-              );
-            })}
-        </div>
-      )}
+      {/* Active plugin icons (same component in the settings header) */}
+      {PLUGIN_ICON_PAGES.has(pageType) && <ActivePluginIcons onPluginClick={onPluginClick} osType={osType} />}
 
       {/* Log File Selector Button and Filters for LogViewer pages */}
       {pageType === 'log-viewer' && pluginId && availableFiles && availableFiles.length > 0 && (

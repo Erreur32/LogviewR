@@ -7,6 +7,7 @@
 
 import { useMemo, useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { lockedFileTooltip } from '../../utils/logAccess';
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, Eye, EyeOff, Lock, Menu, X, Archive } from 'lucide-react';
 import type { LogFileInfo } from '../../types/logViewer.js';
 import { Tooltip } from '../ui/Tooltip.js';
@@ -571,10 +572,10 @@ export function LogFileSelector({
                             )}
                         </div>
                         {unreadableFiles.length > 0 && !showUnreadable && (
-                            <Tooltip content="Ces fichiers ne peuvent pas être lus en raison de permissions insuffisantes">
+                            <Tooltip content={t('logAccess.bannerHelp')}>
                                 <div className="text-xs text-gray-500 flex items-center gap-1 cursor-help">
                                     <Lock size={12} />
-                                    {unreadableFiles.length} fichier{unreadableFiles.length > 1 ? 's' : ''} non accessible{unreadableFiles.length > 1 ? 's' : ''} (droits insuffisants)
+                                    {t('logAccess.filesBadge', { count: unreadableFiles.length })}
                                 </div>
                             </Tooltip>
                         )}
@@ -696,7 +697,7 @@ export function LogFileSelector({
                                                             >
                                                                 <div className="flex items-center gap-2">
                                                                     {currentFile?.readable === false || currentFile?.size === 0 ? (
-                                                                        <Tooltip content="Fichier non accessible (droits insuffisants)">
+                                                                        <Tooltip content={currentFile ? lockedFileTooltip(t, currentFile) : t('logAccess.unreadable')}>
                                                                             <Lock size={16} className="text-gray-600 cursor-help" />
                                                                         </Tooltip>
                                                                     ) : isCompressedFile(currentFile?.path || '') ? (
@@ -742,7 +743,7 @@ export function LogFileSelector({
                                                                             (non accessible)
                                                                         </span>
                                                                     )}
-                                                                    {currentFile?.size === 0 && (
+                                                                    {currentFile?.size === 0 && currentFile?.readable !== false && (
                                                                         <span className="text-xs text-gray-600">
                                                                             (vide)
                                                                         </span>
@@ -806,7 +807,7 @@ export function LogFileSelector({
                                                                     >
                                                                         <span className={`flex items-center gap-1.5 ${file.size === 0 ? 'text-gray-600' : isCompressedFile(file.path) ? 'text-orange-400' : isRotatedFile(file.path) ? 'text-gray-400' : ''}`}>
                                                                             {(file.readable === false || file.size === 0) && (
-                                                                                <Tooltip content="Fichier non accessible (droits insuffisants)">
+                                                                                <Tooltip content={lockedFileTooltip(t, file)}>
                                                                                     <Lock size={12} className="text-gray-600 cursor-help" />
                                                                                 </Tooltip>
                                                                             )}
@@ -821,7 +822,7 @@ export function LogFileSelector({
                                                                                     .gz
                                                                                 </span>
                                                                             )}
-                                                                            {file.size === 0 && (
+                                                                            {file.size === 0 && file.readable !== false && (
                                                                                 <span className="text-xs text-gray-600 ml-1">(vide)</span>
                                                                             )}
                                                                         </span>
@@ -907,7 +908,7 @@ export function LogFileSelector({
                                                         >
                                                             <div className="flex items-center gap-2">
                                                                 {currentFile?.readable === false || currentFile?.size === 0 ? (
-                                                                    <Tooltip content="Fichier non accessible (droits insuffisants)">
+                                                                    <Tooltip content={currentFile ? lockedFileTooltip(t, currentFile) : t('logAccess.unreadable')}>
                                                                         <Lock size={16} className="text-gray-600 cursor-help" />
                                                                     </Tooltip>
                                                                 ) : isCompressedFile(currentFile?.path || '') ? (
@@ -928,7 +929,7 @@ export function LogFileSelector({
                                                                         (non accessible)
                                                                     </span>
                                                                 )}
-                                                                {currentFile?.size === 0 && (
+                                                                {currentFile?.size === 0 && currentFile?.readable !== false && (
                                                                     <span className="text-xs text-gray-600">
                                                                         (vide)
                                                                     </span>
@@ -992,7 +993,7 @@ export function LogFileSelector({
                                                                 >
                                                                     <span className={`flex items-center gap-1.5 ${file.size === 0 ? 'text-gray-600' : isCompressedFile(file.path) ? 'text-orange-400' : isRotatedFile(file.path) ? 'text-gray-400' : ''}`}>
                                                                         {(file.readable === false || file.size === 0) && (
-                                                                            <Tooltip content="Fichier non accessible (droits insuffisants)">
+                                                                            <Tooltip content={lockedFileTooltip(t, file)}>
                                                                                 <Lock size={12} className="text-gray-600 cursor-help" />
                                                                             </Tooltip>
                                                                         )}
@@ -1007,7 +1008,7 @@ export function LogFileSelector({
                                                                                 .gz
                                                                             </span>
                                                                         )}
-                                                                        {file.size === 0 && (
+                                                                        {file.size === 0 && file.readable !== false && (
                                                                             <span className="text-xs text-gray-600 ml-1">(vide)</span>
                                                                         )}
                                                                     </span>

@@ -328,7 +328,8 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                             size: file.size,
                             modified: new Date(file.modified),
                             enabled: true,
-                            readable: file.readable !== false // Default to true if not specified
+                            readable: file.readable !== false, // Default to true if not specified
+                            access: file.access
                         }));
                         if (!isCancelled) {
                             setAvailableFiles(mappedFiles);
