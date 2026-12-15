@@ -120,7 +120,10 @@ const TABLE_SCROLL_STYLE: React.CSSProperties = { maxHeight: 'calc(100vh - 340px
 /** Full text of a cell, for the native tooltip of the ellipsis column. */
 const cellTitle = (value: unknown): string | undefined => {
     if (value === null || value === undefined) return undefined;
-    const s = value instanceof Date ? value.toISOString() : String(value);
+    let s: string;
+    if (value instanceof Date) s = value.toISOString();
+    else if (typeof value === 'object') s = JSON.stringify(value);
+    else s = String(value as string | number | boolean);
     return s.length > 0 ? s : undefined;
 };
 

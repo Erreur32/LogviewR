@@ -45,7 +45,7 @@ const ChipGroup: React.FC<{
 }> = ({ label, values, isActive, onToggle }) => {
     const anyActive = values.some(isActive);
     return (
-        <div className="flex items-center gap-1" role="group" aria-label={label}>
+        <fieldset className="flex items-center gap-1 m-0 p-0 border-0 min-w-0" aria-label={label}>
             <span className={`text-[11px] font-medium mr-1 ${anyActive ? 'text-cyan-400' : 'text-gray-500'}`}>{label}</span>
             {values.map((value) => (
                 <button
@@ -58,7 +58,7 @@ const ChipGroup: React.FC<{
                     {value}
                 </button>
             ))}
-        </div>
+        </fieldset>
     );
 };
 
@@ -66,6 +66,35 @@ const toggleIn = <T,>(list: T[] | undefined, value: T): T[] | undefined => {
     const current = list ?? [];
     const next = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
     return next.length > 0 ? next : undefined;
+};
+
+interface FilterValues {
+    levels: Set<string>;
+    httpCodes: Set<number>;
+    httpMethods: Set<string>;
+    fields: Record<string, Set<string>>;
+}
+
+/** Adds one line's value of a filtered column, up to the cap (past it the column gets no filter). */
+const addFieldValue = (set: Set<string>, raw: unknown): void => {
+    if (raw === null || raw === undefined || set.size > FIELD_FILTER_MAX_VALUES) return;
+    const value = String(raw).trim();
+    if (value && value !== '-') set.add(value);
+};
+
+/** Every value each filter can offer, read from the lines of the file. */
+const collectFilterValues = (logs: LogEntry[]): FilterValues => {
+    const values: FilterValues = { levels: new Set(), httpCodes: new Set(), httpMethods: new Set(), fields: {} };
+    for (const col of FIELD_FILTER_COLUMNS) values.fields[col] = new Set();
+    for (const log of logs) {
+        if (log.level) values.levels.add(String(log.level).toLowerCase());
+        const code = Number(log.status || log.statusCode || log.code || 0);
+        if (ALL_HTTP_CODES.includes(code)) values.httpCodes.add(code);
+        const method = String(log.method || log.httpMethod || '').toUpperCase();
+        if (ALL_HTTP_METHODS.includes(method)) values.httpMethods.add(method);
+        for (const col of FIELD_FILTER_COLUMNS) addFieldValue(values.fields[col], log[col]);
+    }
+    return values;
 };
 
 /** Column value filters with one column set (or cleared); undefined when none is left. */
@@ -157,29 +186,7 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
         values.length >= 2 || (active?.length ?? 0) > 0;
 
     // Analyze logs to detect the values each filter can offer
-    const availableValues = useMemo(() => {
-        const levels = new Set<string>();
-        const httpCodes = new Set<number>();
-        const httpMethods = new Set<string>();
-        const fields: Record<string, Set<string>> = {};
-        for (const col of FIELD_FILTER_COLUMNS) fields[col] = new Set();
-
-        for (const log of logs) {
-            if (log.level) levels.add(String(log.level).toLowerCase());
-            const code = Number(log.status || log.statusCode || log.code || 0);
-            if (code > 0 && ALL_HTTP_CODES.includes(code)) httpCodes.add(code);
-            const method = String(log.method || log.httpMethod || '').toUpperCase();
-            if (method && ALL_HTTP_METHODS.includes(method)) httpMethods.add(method);
-            for (const col of FIELD_FILTER_COLUMNS) {
-                const raw = log[col];
-                if (raw === null || raw === undefined) continue;
-                const value = String(raw).trim();
-                // Stop collecting past the cap: such a column gets no chips anyway
-                if (value && value !== '-' && fields[col].size <= FIELD_FILTER_MAX_VALUES) fields[col].add(value);
-            }
-        }
-        return { levels, httpCodes, httpMethods, fields };
-    }, [logs]);
+    const availableValues = useMemo(() => collectFilterValues(logs), [logs]);
 
     // Only values present in the logs, plus any still selected
     const levels = useMemo(
