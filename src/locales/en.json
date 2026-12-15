@@ -346,6 +346,8 @@
     "searchAllPlugins": "All",
     "searchCaseSensitive": "Case sensitive",
     "searchRegex": "Regular expression",
+    "searchRegexTimeout": "Regular expression too slow: search stopped. Simplify the pattern.",
+    "searchRegexBusy": "Too many regex searches running: try again in a few seconds.",
     "searchDomains": "Domains ({{count}})",
     "searchDomainDisabled": "disabled",
     "searchDomainNoIp": "does not resolve",

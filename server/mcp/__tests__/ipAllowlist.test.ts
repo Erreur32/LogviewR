@@ -39,9 +39,14 @@ describe('canonicalizeIp', () => {
         assert.equal(canonicalizeIp('::ffff:c0a8:101'), '192.168.1.1');
         assert.equal(canonicalizeIp(' 8.8.8.8 '), '8.8.8.8');
     });
-    it('writes other IPv6 as 8 full hex groups', () => {
-        assert.equal(canonicalizeIp('::0.0.0.1'), '0:0:0:0:0:0:0:1');
-        assert.equal(canonicalizeIp('2001:DB8::1'), '2001:db8:0:0:0:0:0:1');
+    it('writes other IPv6 in RFC 5952 compressed form (as fail2ban stores it)', () => {
+        assert.equal(canonicalizeIp('::0.0.0.1'), '::1');
+        assert.equal(canonicalizeIp('2001:DB8::1'), '2001:db8::1');
+        // RFC 5952: longest zero run compressed, first one on a tie, single zero group kept
+        assert.equal(canonicalizeIp('2001:db8:0:0:1:0:0:1'), '2001:db8::1:0:0:1');
+        assert.equal(canonicalizeIp('2001:0db8:0:1:1:1:1:1'), '2001:db8:0:1:1:1:1:1');
+        assert.equal(canonicalizeIp('0:0:0:0:0:0:0:0'), '::');
+        assert.equal(canonicalizeIp('fe80:0:0:0:0:0:0:0'), 'fe80::');
     });
     it('returns null for anything it cannot parse (fail closed)', () => {
         for (const bad of ['fe80::1%eth0', '1.2.3', '1.2.3.999', 'abc', '', '::ffff:1.2.3.4.5']) {

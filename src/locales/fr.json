@@ -346,6 +346,8 @@
     "searchAllPlugins": "Tous",
     "searchCaseSensitive": "Sensible à la casse",
     "searchRegex": "Expression régulière",
+    "searchRegexTimeout": "Expression régulière trop lente : recherche arrêtée. Simplifiez le motif.",
+    "searchRegexBusy": "Trop de recherches regex en cours : réessayez dans quelques secondes.",
     "searchDomains": "Domaines ({{count}})",
     "searchDomainDisabled": "désactivé",
     "searchDomainNoIp": "ne résout pas",

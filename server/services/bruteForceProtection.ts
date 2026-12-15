@@ -20,6 +20,14 @@ interface BruteForceConfig {
     trackingWindow: number;     // Time window in minutes to track attempts (default: 30)
 }
 
+/**
+ * Tracking keys. Usernames and client addresses share one Map, so each kind gets its own
+ * prefix: a failed login with the username '192.0.2.10' must not lock that address.
+ * The prefixed key is also what getBlockedIdentifiers() lists and unblock() accepts.
+ */
+export const userLockKey = (username: string): string => `user:${username}`;
+export const ipLockKey = (ip: string): string => `ip:${ip}`;
+
 class BruteForceProtectionService {
     private attempts: Map<string, FailedAttempt> = new Map();
     private config: BruteForceConfig;
@@ -263,7 +271,8 @@ class BruteForceProtectionService {
 export const bruteForceProtection = new BruteForceProtectionService();
 
 // Cleanup every 5 minutes
+// unref: never keeps the process alive on its own (tests, shutdown)
 setInterval(() => {
     bruteForceProtection.cleanup();
-}, 5 * 60 * 1000);
+}, 5 * 60 * 1000).unref();
 

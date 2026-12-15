@@ -53,23 +53,47 @@ export interface IpLookupResult {
 
 const dnsCache = new Map<string, { hostname: string; ts: number }>();
 const DNS_TTL  = 10 * 60 * 1000; // 10 min
+/** Bounded: keys come from request input (GET /dns/batch). Oldest entry evicted first. */
+export const DNS_CACHE_MAX = 5000;
+
+function dnsCacheSet(ip: string, hostname: string): void {
+    dnsCache.delete(ip); // re-insert at the end (Map keeps insertion order)
+    if (dnsCache.size >= DNS_CACHE_MAX) {
+        const oldest = dnsCache.keys().next().value;
+        if (oldest !== undefined) dnsCache.delete(oldest);
+    }
+    dnsCache.set(ip, { hostname, ts: Date.now() });
+}
+
+/** Current number of cached reverse-DNS entries (tests and diagnostics). */
+export function dnsCacheSize(): number {
+    return dnsCache.size;
+}
 
 // ── Reverse DNS ───────────────────────────────────────────────────────────────
 
+/** Reverse lookup of an IP literal; anything else returns null without lookup or caching. */
 export async function reverseDns(ip: string): Promise<string | null> {
+    if (isIP(ip) === 0) return null;
     const cached = dnsCache.get(ip);
-    if (cached && Date.now() - cached.ts < DNS_TTL) return cached.hostname || null;
+    if (cached) {
+        if (Date.now() - cached.ts < DNS_TTL) return cached.hostname || null;
+        dnsCache.delete(ip);
+    }
+    let timer: NodeJS.Timeout | undefined;
     try {
         const names = await Promise.race([
             dns.promises.reverse(ip),
-            new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000)),
+            new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 2000); }),
         ]);
         const hostname = (names as string[])[0] ?? null;
-        if (hostname) dnsCache.set(ip, { hostname, ts: Date.now() });
+        if (hostname) dnsCacheSet(ip, hostname);
         return hostname;
     } catch {
-        dnsCache.set(ip, { hostname: '', ts: Date.now() }); // cache negative
+        dnsCacheSet(ip, ''); // cache negative
         return null;
+    } finally {
+        clearTimeout(timer);
     }
 }
 
