@@ -5,6 +5,23 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.7] - 2026-12-15
+
+### For users
+
+- **Log analysis has its own page:** the "Analysis / Error logs" card left the dashboard for a dedicated **Analysis** page (`/analysis`). Open it with the new shield icon at the bottom left of the footer, next to the Log stats icon. The icon only shows when the analysis is enabled in **Administration > Analysis**. Admins get a **Settings** button on the page that opens that tab.
+- **Faster dashboard:** the error scan (up to 30 files per plugin, read from the end) used to start on every dashboard load, even with the card folded. It now runs only when the Analysis page is opened (results still cached 60 s, refresh button unchanged).
+- **Off by default on new installs:** the server enabled the analysis by default while the settings said "Off by default". It is now really off on a fresh install. **Upgrade note:** an install that never saved the Analysis settings had it on through that default and now has it off; turn it back on in Administration > Analysis.
+- **Analysis settings cleaned up:** the "Analyze archives (tar.gz)" and "Use external bases" switches did nothing and are gone. Setting texts now talk about the Analysis page instead of the dashboard card.
+
+### Technical
+
+- `src/pages/AnalysisPage.tsx` wraps `ErrorFilesCard` (new `defaultExpanded` prop); `src/stores/analysisStore.ts` holds `errorSummaryEnabled` for the footer, updated by the settings tab on save. `App.tsx`: page type `analysis`, `/analysis` route, shared `renderMainHeader` for the Log analytics and Analysis pages.
+- `errorAnalysisConfig.ts`: `errorSummaryEnabled` defaults to `false`; unused `linesPerFile` (the check depth sets the lines read), `analyzeArchives` and `useExternalSecurityBases` removed (stored values are ignored on read).
+- Removed the dead `server/plugins/analysis/` prototype (never registered) and its commented import.
+- i18n: `analysisPage.*`, `footer.analysisTooltip`, `analysis.savedNextScan` (was `savedRefreshDashboard`); unused `analysis.inDev*`, `autoAnalysis*`, `anomalyDetection*`, `smartAlerts*`, `analyzeArchives*`, `useExternalBases*`, `linesPerFile` removed.
+- Docs: LOG_VIEWER and SECURITY (EN/FR) describe the Analysis page and the new default.
+
 ## [0.18.6] - 2026-12-15
 
 ### For users

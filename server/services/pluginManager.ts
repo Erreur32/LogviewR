@@ -16,7 +16,6 @@ import { Fail2banPlugin } from '../plugins/fail2ban/Fail2banPlugin.js';
 import { BanviewrPlugin } from '../plugins/banviewr/BanviewrPlugin.js';
 import { getBanviewrConfig } from './banviewrClient.js';
 // Analysis and Notification are now options in Settings, not plugins
-// import { AnalysisPlugin } from '../plugins/analysis/AnalysisPlugin.js';
 // import { NotificationPlugin } from '../plugins/notification/NotificationPlugin.js';
 
 export class PluginManager {

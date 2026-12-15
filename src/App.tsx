@@ -8,7 +8,6 @@ import {
   DevicesList,
   HistoryLog,
   LogHistoryCard,
-  ErrorFilesCard,
   DashboardSearchCard,
   LargestFilesCard,
   QuickPluginStatsCard
@@ -27,6 +26,7 @@ function pageToPath(page: PageType, pluginId?: string): string {
         case 'log-viewer':     return pluginId ? `/log/${pluginId}` : '/log';
         case 'settings':       return '/settings';
         case 'log-analytics': return '/log-analytics';
+        case 'analysis':       return '/analysis';
         case 'plugins':        return '/plugins';
         case 'users':          return '/users';
         case 'logs':           return '/logs';
@@ -41,6 +41,7 @@ function pathToPage(pathname: string): PageType {
     if (pathname.startsWith('/fail2ban'))      return 'fail2ban';
     if (pathname.startsWith('/banviewr'))      return 'banviewr';
     if (pathname.startsWith('/log-analytics')) return 'log-analytics';
+    if (pathname.startsWith('/analysis'))      return 'analysis';
     if (pathname.startsWith('/log-test'))      return 'log-viewer-test';
     if (pathname.startsWith('/log'))           return 'log-viewer';
     if (pathname.startsWith('/settings'))      return 'settings';
@@ -62,6 +63,7 @@ const LogViewerTestPage = lazy(() => import('./pages/LogViewerTestPage').then(m 
 const LogViewerPage = lazy(() => import('./pages/LogViewerPage').then(m => ({ default: m.LogViewerPage })));
 const Fail2banPage = lazy(() => import('./pages/Fail2banPage').then(m => ({ default: m.Fail2banPage })));
 const BanviewrPage = lazy(() => import('./pages/BanviewrPage').then(m => ({ default: m.BanviewrPage })));
+const AnalysisPage = lazy(() => import('./pages/AnalysisPage').then(m => ({ default: m.AnalysisPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then(m => ({ default: m.ProfilePage })));
 import { fetchEnvironmentInfo } from './constants/version';
 import { startTabTimer, dispatchTabLoaded } from './utils/tabTimer';
@@ -486,23 +488,46 @@ const App: React.FC = () => {
     </>
   );
 
+  // Main header shared by the Log analytics and Analysis pages
+  const renderMainHeader = (pageType: PageType) => (
+    <Header
+      pageType={pageType}
+      user={user || undefined}
+      onHomeClick={handleHomeClick}
+      onSettingsClick={handleSettingsClick}
+      onAdminClick={handleAdminClick}
+      onProfileClick={handleProfileClick}
+      onUsersClick={handleUsersClick}
+      onLogout={handleLogout}
+      onPluginClick={openPluginPage}
+      updateBanner={{ show: showUpdateBanner, currentVersion: updateInfo?.currentVersion, latestVersion: updateInfo?.latestVersion, releaseSummary: updateInfo?.releaseSummary, onDismiss: dismissBanner }}
+    />
+  );
+
   // Render LogAnalytics page
   if (currentPage === 'log-analytics') {
     return wrapWithBackground(renderPageWithFooter(
       <>
-        <Header
-          pageType="log-analytics"
-          user={user || undefined}
-          onHomeClick={handleHomeClick}
-          onSettingsClick={handleSettingsClick}
-          onAdminClick={handleAdminClick}
-          onProfileClick={handleProfileClick}
-          onUsersClick={handleUsersClick}
-          onLogout={handleLogout}
-          onPluginClick={openPluginPage}
-          updateBanner={{ show: showUpdateBanner, currentVersion: updateInfo?.currentVersion, latestVersion: updateInfo?.latestVersion, releaseSummary: updateInfo?.releaseSummary, onDismiss: dismissBanner }}
-        />
+        {renderMainHeader('log-analytics')}
         <LogAnalyticsPage onBack={() => navigate('/')} />
+      </>
+    ));
+  }
+
+  // Render Analysis page (log analysis, moved out of the dashboard in v0.18.7)
+  if (currentPage === 'analysis') {
+    return wrapWithBackground(renderPageWithFooter(
+      <>
+        {renderMainHeader('analysis')}
+        <AnalysisPage
+          onBack={() => navigate('/')}
+          onOpenFile={(pluginId, filePath) => navigate(`/log/${pluginId}?file=${encodeURIComponent(filePath)}`)}
+          onOpenSettings={user?.role === 'admin' ? () => {
+            sessionStorage.setItem('adminMode', 'true');
+            sessionStorage.setItem('adminTab', 'analysis');
+            navigate('/settings');
+          } : undefined}
+        />
       </>
     ));
   }
@@ -725,20 +750,6 @@ const App: React.FC = () => {
               {/* Plus gros fichiers de logs (top 10, tous plugins) */}
               <div className="mb-8">
                 <LargestFilesCard />
-              </div>
-
-              {/* Fichiers avec erreurs (error logs) – remplace les cartes plugins sur le dashboard */}
-              <div className="mb-8">
-                <ErrorFilesCard
-                  onOpenFile={(pluginId, filePath, _logType) => {
-                    navigate(`/log/${pluginId}?file=${encodeURIComponent(filePath)}`);
-                  }}
-                  onNavigateToAnalysis={() => {
-                    sessionStorage.setItem('adminMode', 'true');
-                    sessionStorage.setItem('adminTab', 'analysis');
-                    navigate('/settings');
-                  }}
-                />
               </div>
 
               {/* Message si aucun plugin activé */}

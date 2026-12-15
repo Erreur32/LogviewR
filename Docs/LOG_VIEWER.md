@@ -142,17 +142,17 @@ The generator splits the line into tokens and recognises bracketed and ISO times
 
 ## Error summary
 
-Dashboard card **Analysis / Error logs**. It scans log files of the selected plugins and counts, per file, `[error]` / `[warn]` tags and, for Apache, Nginx and NPM, HTTP 3xx, 4xx and 5xx codes. It lists unique messages per severity, the top errors and suspicious entries (403/401, injection patterns, brute force).
+**Analysis** page (`/analysis`, shield icon at the bottom left of the footer, next to the Log stats icon; shown only when the analysis is enabled). Until v0.18.7 it was a dashboard card. The scan runs when the page is opened, never on the dashboard. It scans log files of the selected plugins and counts, per file, `[error]` / `[warn]` tags and, for Apache, Nginx and NPM, HTTP 3xx, 4xx and 5xx codes. It lists unique messages per severity, the top errors and suspicious entries (403/401, injection patterns, brute force).
 
 - Results are cached 60 s; the refresh button (**Run a new scan (refresh results)**) forces a new scan.
 - `.gz`, `.tgz` and rotated `.log.N` files are skipped.
 - Files above the size limit appear under **Files not analyzed (too large)**, with **Analyze** (one file) and **Analyze all large files**. Those buttons read the whole file.
 
-Settings in **Settings > Analysis**, section **Analysis / Error logs (dashboard)** and **Security check**:
+Settings in **Settings > Analysis**, section **Analysis page** and **Security check**:
 
 | Setting | Default | Effect |
 |---|---|---|
-| **Enable error log analysis** | On | Shows the card and runs the scan |
+| **Enable error log analysis** | Off (since v0.18.7) | Shows the footer icon and allows the scan |
 | **Plugins to include** | `host-system` | Any of `host-system`, `apache`, `nginx`, `npm`; the plugin must also be enabled |
 | **Max files per plugin** | 30 (1 to 100) | Error logs are picked before access logs |
 | **Max file size (MB)** | 200 (1 to 512) | Bigger files go to the "too large" list |
@@ -163,7 +163,6 @@ Settings in **Settings > Analysis**, section **Analysis / Error logs (dashboard)
 | **Flag brute-force / repetition patterns** | On | |
 | **Brute-force attempt threshold** | 5 (3 to 50) | 401/403 from one IP before it is flagged |
 | **Excluded IPs** | empty | IPs ignored by all checks (max 200) |
-| **Analyze archives (tar.gz)** | Off | Not used yet |
 
 ## Compressed files (.gz)
 
@@ -206,7 +205,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 | A regex search behaves like plain text | The pattern was invalid or rejected as unsafe | Simplify the pattern |
 | "Regex rejected: potential catastrophic backtracking (ReDoS)" on save | Nested quantifiers such as `(a+)+` | Rewrite without nested repetition |
 | Custom regex saved but columns stay empty | Capture groups are only mapped for Apache access logs | Expected in this version; the regex still marks matching lines |
-| **Analysis / Error logs** card missing | **Enable error log analysis** off, or no plugin in **Plugins to include** is enabled | Settings > Analysis |
+| **Analysis** icon missing in the footer | **Enable error log analysis** off, or no plugin in **Plugins to include** is enabled | Settings > Analysis |
 | Error scan times out | Too many or too big files | Lower **Check depth** or **Max files per plugin** |
 
 ## API

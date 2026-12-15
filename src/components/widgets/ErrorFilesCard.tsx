@@ -1,7 +1,8 @@
 /**
- * Error Files Card (Dashboard)
+ * Error Files Card (Analysis page, /analysis)
  *
- * Displays log files with the most errors (error logs only).
+ * Displays log files with the most errors (error logs only). The scan starts when the
+ * card mounts, so it lives on its own page and no longer slows the dashboard down.
  * Fetches GET /api/log-viewer/error-summary and shows file name, path, error count,
  * and unique error samples grouped by severity.
  */
@@ -79,6 +80,8 @@ interface ErrorFilesCardProps {
     onOpenFile: (pluginId: string, filePath: string, logType: string) => void;
     onNavigateToAnalysis?: () => void;
     osType?: string;
+    /** Open the result list right away (page view) instead of a collapsed card */
+    defaultExpanded?: boolean;
 }
 
 const SEVERITY_ORDER: ('error' | 'warn' | 'info' | 'debug')[] = ['error', 'warn', 'info', 'debug'];
@@ -93,7 +96,7 @@ function suspiciousCategoryKey(category: string): string {
     return `dashboard.suspiciousCategory.${sub}`;
 }
 
-export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNavigateToAnalysis, osType }) => {
+export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNavigateToAnalysis, osType, defaultExpanded = false }) => {
     const { t } = useTranslation();
     const [data, setData] = useState<ErrorSummaryResult | null>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -107,7 +110,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
     const [manuallyAnalyzedFiles, setManuallyAnalyzedFiles] = useState<ErrorFileSummary[]>([]);
     const [skippedLargeCollapsed, setSkippedLargeCollapsed] = useState(true);
     const [analyzeFeedback, setAnalyzeFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-    const [cardCollapsed, setCardCollapsed] = useState(true);
+    const [cardCollapsed, setCardCollapsed] = useState(!defaultExpanded);
     const [analyzingAllLarge, setAnalyzingAllLarge] = useState(false);
 
     const ERROR_SUMMARY_TIMEOUT_MS = 170000; // 2m50, under proxy 3min
