@@ -52,7 +52,17 @@ export interface AnalyticsTopItemWithVisitors extends AnalyticsTopItem {
     uniqueVisitors: number;
 }
 
-export interface AnalyticsTopUrlItem extends AnalyticsTopItemWithVisitors {
+/** Where a URL was requested: top domain and log file, and how many distinct ones saw it. */
+export interface AnalyticsUrlOrigin {
+    host?: string;
+    hostCount?: number;
+    file?: string;
+    fileCount?: number;
+}
+
+export interface AnalyticsTopUrlOriginItem extends AnalyticsTopItemWithVisitors, AnalyticsUrlOrigin {}
+
+export interface AnalyticsTopUrlItem extends AnalyticsTopItemWithVisitors, AnalyticsUrlOrigin {
     txAmount?: number;
     method?: string;
     protocol?: string;

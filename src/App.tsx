@@ -535,6 +535,7 @@ const App: React.FC = () => {
         onAdminClick={handleAdminClick}
         onProfileClick={handleProfileClick}
         onLogout={handleLogout}
+        onPluginClick={openPluginPage}
       />
     ));
   }

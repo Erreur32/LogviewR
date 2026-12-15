@@ -18,7 +18,7 @@ import type {
     AnalyticsBotVsHuman,
     AnalyticsResponseTimeDistribution
 } from '../../types/analytics';
-import { SectionHeading, NoDataOrLoading, DistributionChart, type HeadingCommon } from './shared';
+import { SectionHeading, NoDataOrLoading, DistributionChart, domainKeyIcon, type HeadingCommon } from './shared';
 import { getStatusColor, noDataOrLoadingText } from './utils';
 
 interface HttpSecurityTabProps {
@@ -105,6 +105,7 @@ export const HttpSecurityTab: React.FC<HttpSecurityTabProps> = ({
                             hitsLabel={t('logAnalytics.hits')}
                             visitorsLabel={t('logAnalytics.visitors')}
                             tableLayout
+                            renderKeyIcon={domainKeyIcon}
                         />
                     </div>
                 )}

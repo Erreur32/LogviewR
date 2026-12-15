@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { HardDrive, ChevronDown, ChevronUp, RefreshCw, Archive, AlertTriangle } from 'lucide-react';
+import { HardDrive, ChevronDown, ChevronUp, RefreshCw, Archive, AlertTriangle, Server } from 'lucide-react';
 import { api } from '../../api/client';
 import { getPluginIcon } from '../../utils/pluginIcons';
 import { Tooltip } from '../ui/Tooltip';
@@ -8,31 +8,75 @@ import { formatBytes, displayPath } from '../../utils/constants';
 import { F2bTooltip, TT } from '../../pages/fail2ban/helpers';
 import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
 
-const TYPE_STYLE: Record<string, { color: string; border: string; bg: string }> = {
-    access:  { color: '#3fb950', border: 'rgba(63,185,80,.35)',   bg: 'rgba(63,185,80,.08)'   },
-    error:   { color: '#e86a65', border: 'rgba(232,106,101,.35)', bg: 'rgba(232,106,101,.08)' },
-    syslog:  { color: '#58a6ff', border: 'rgba(88,166,255,.35)',  bg: 'rgba(88,166,255,.08)'  },
-    auth:    { color: '#e3b341', border: 'rgba(227,179,65,.35)',  bg: 'rgba(227,179,65,.08)'  },
-    system:  { color: '#39c5cf', border: 'rgba(57,197,207,.35)',  bg: 'rgba(57,197,207,.08)'  },
-    kernel:  { color: '#bc8cff', border: 'rgba(188,140,255,.35)', bg: 'rgba(188,140,255,.08)' },
-    default: { color: '#8b949e', border: 'rgba(139,148,158,.35)', bg: 'rgba(139,148,158,.08)' },
+/** Colour of each family of log types */
+const FAMILY_STYLE: Record<string, { color: string; border: string; bg: string }> = {
+    access:   { color: '#3fb950', border: 'rgba(63,185,80,.35)',   bg: 'rgba(63,185,80,.08)'   },
+    error:    { color: '#e86a65', border: 'rgba(232,106,101,.35)', bg: 'rgba(232,106,101,.08)' },
+    system:   { color: '#58a6ff', border: 'rgba(88,166,255,.35)',  bg: 'rgba(88,166,255,.08)'  },
+    security: { color: '#e3b341', border: 'rgba(227,179,65,.35)',  bg: 'rgba(227,179,65,.08)'  },
+    app:      { color: '#bc8cff', border: 'rgba(188,140,255,.35)', bg: 'rgba(188,140,255,.08)' },
+    other:    { color: '#8b949e', border: 'rgba(139,148,158,.35)', bg: 'rgba(139,148,158,.08)' },
 };
 
-const LARGE_FILE_THRESHOLD = 50 * 1024 * 1024; // 50 MB
+/** Parser type code -> readable label (logTypes.<key>) and family */
+const LOG_TYPES: Record<string, { key: string; family: keyof typeof FAMILY_STYLE }> = {
+    access: { key: 'access', family: 'access' },
+    error: { key: 'error', family: 'error' },
+    syslog: { key: 'system', family: 'system' },
+    system: { key: 'system', family: 'system' },
+    kern: { key: 'kernel', family: 'system' },
+    kernel: { key: 'kernel', family: 'system' },
+    daemon: { key: 'services', family: 'system' },
+    mail: { key: 'mail', family: 'system' },
+    journald: { key: 'journal', family: 'system' },
+    auth: { key: 'logins', family: 'security' },
+    fail2ban: { key: 'fail2ban', family: 'security' },
+    lynis: { key: 'audit', family: 'security' },
+    clamav: { key: 'antivirus', family: 'security' },
+    packages: { key: 'packages', family: 'app' },
+    'php-fpm': { key: 'php', family: 'app' },
+    mariadb: { key: 'database', family: 'app' },
+    redis: { key: 'redis', family: 'app' },
+    nextcloud: { key: 'nextcloud', family: 'app' },
+};
+
+/** Rotated copy (.1, .20261215) or compressed archive (.gz, .bz2, .xz): usually old data */
+const isRotated = (filePath: string) => /[.-]\d+(\.(gz|bz2|xz))?$/i.test(filePath);
 
 const TypeBadge: React.FC<{ type: string }> = ({ type }) => {
-    const s = TYPE_STYLE[type] ?? TYPE_STYLE.default;
+    const { t } = useTranslation();
+    const known = LOG_TYPES[type];
+    const s = FAMILY_STYLE[known?.family ?? 'other'];
     return (
-        <span style={{
+        <span title={type} style={{
             display: 'inline-block', padding: '.1rem .45rem', borderRadius: 4,
             fontSize: '.7rem', fontWeight: 600, letterSpacing: '.02em',
             color: s.color, border: `1px solid ${s.border}`, background: s.bg,
             whiteSpace: 'nowrap',
         }}>
-            {type}
+            {t(`logTypes.${known?.key ?? 'other'}`)}
         </span>
     );
 };
+
+/** "compressed" or "rotated" mark next to the type */
+const ArchiveBadge: React.FC<{ file: { path: string; isCompressed: boolean } }> = ({ file }) => {
+    const { t } = useTranslation();
+    if (!file.isCompressed && !isRotated(file.path)) return null;
+    const key = file.isCompressed ? 'compressed' : 'rotated';
+    return (
+        <span
+            title={t(`logTypes.${key}Help`)}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-gray-600/60 text-[10px] text-gray-400 whitespace-nowrap"
+        >
+            <Archive size={10} />
+            {t(`logTypes.${key}`)}
+        </span>
+    );
+};
+
+const LARGE_FILE_THRESHOLD = 50 * 1024 * 1024; // 50 MB
+
 
 interface LargestFileEntry {
     path: string;
@@ -43,6 +87,10 @@ interface LargestFileEntry {
     modified: string;
     isCompressed: boolean;
     domain?: string;
+    /** Apache: ServerAlias names of the vhost (ServerName is domain) */
+    aliases?: string[];
+    /** host-system files: name of the machine (no domain) */
+    machine?: string;
 }
 
 interface Props {
@@ -171,6 +219,7 @@ export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
                                             <th className="px-4 py-3 text-left text-xs font-semibold text-gray-400 uppercase">#</th>
                                             <th className="px-4 py-3 text-left text-xs font-semibold text-gray-400 uppercase">{t('analytics.tablePlugin')}</th>
                                             <th className="px-4 py-3 text-left text-xs font-semibold text-gray-400 uppercase">{t('analytics.tablePath')}</th>
+                                            <th className="px-4 py-3 text-left text-xs font-semibold text-gray-400 uppercase">{t('analytics.tableDomain')}</th>
                                             <th className="px-4 py-3 text-right text-xs font-semibold text-gray-400 uppercase">{t('analytics.tableSize')}</th>
                                             <th className="px-4 py-3 text-center text-xs font-semibold text-gray-400 uppercase">{t('analytics.tableType')}</th>
                                         </tr>
@@ -221,11 +270,24 @@ export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
                                                             {displayPath(file.path)}
                                                         </a>
                                                     </F2bTooltip>
-                                                    {file.domain && (
-                                                        <div className="flex items-center gap-1 mt-0.5">
-                                                            <DomainInitial domain={file.domain} size={12} />
-                                                            <span className="text-xs text-gray-500 italic">{file.domain}</span>
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    {/* Web logs only (Apache, Nginx, NPM): favicon fetched by the server, LAN sites too */}
+                                                    {file.machine ? (
+                                                        <div className="flex items-center gap-1.5 min-w-0" title={t('analytics.machineHelp')}>
+                                                            <Server size={14} className="text-cyan-400 flex-shrink-0" />
+                                                            <span className="text-xs md:text-sm text-gray-300 truncate">{file.machine}</span>
                                                         </div>
+                                                    ) : file.domain ? (
+                                                        <div className="flex items-center gap-1.5 min-w-0" title={[file.domain, ...(file.aliases ?? [])].join('\n')}>
+                                                            <DomainInitial domain={file.domain} size={14} />
+                                                            <span className="text-xs md:text-sm text-gray-300 truncate">{file.domain}</span>
+                                                            {file.aliases && file.aliases.length > 0 && (
+                                                                <span className="text-[10px] text-gray-500 flex-shrink-0">+{file.aliases.length}</span>
+                                                            )}
+                                                        </div>
+                                                    ) : (
+                                                        <span className="text-xs text-gray-600">-</span>
                                                     )}
                                                 </td>
                                                 <td className="px-4 py-3 text-right">
@@ -235,13 +297,16 @@ export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
                                                     </span>
                                                 </td>
                                                 <td className="px-4 py-3 text-center">
-                                                    <TypeBadge type={file.type} />
+                                                    <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                                                        <TypeBadge type={file.type} />
+                                                        <ArchiveBadge file={file} />
+                                                    </div>
                                                 </td>
                                             </tr>
                                         );})}
                                         {!showAll && filtered.length > 10 && (
                                             <tr>
-                                                <td colSpan={5} className="px-4 py-2 text-center">
+                                                <td colSpan={6} className="px-4 py-2 text-center">
                                                     <button
                                                         onClick={() => setShowAll(true)}
                                                         className="text-xs text-gray-500 hover:text-gray-300 transition-colors"

@@ -19,7 +19,8 @@ import {
     XCircle,
     FileText,
     Zap,
-    Loader2
+    Loader2,
+    Server
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
@@ -31,6 +32,7 @@ import type {
     AnalyticsDistributionWithVisitors,
     AnalyticsTopItemWithVisitors,
     AnalyticsTopUrlItem,
+    AnalyticsTopUrlOriginItem,
     AnalyticsStatusByHostItem,
     AnalyticsBotVsHuman,
     AnalyticsResponseTimeDistribution
@@ -155,7 +157,8 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
     const [referrerWithVisitors, setReferrerWithVisitors] = useState<AnalyticsTopItemWithVisitors[]>([]);
     const [urlsWithExtras, setUrlsWithExtras] = useState<AnalyticsTopUrlItem[]>([]);
     const [statusByHost, setStatusByHost] = useState<AnalyticsStatusByHostItem[]>([]);
-    const [notFoundUrls, setNotFoundUrls] = useState<AnalyticsTopItemWithVisitors[]>([]);
+    const [machine, setMachine] = useState<string | null>(null);
+    const [notFoundUrls, setNotFoundUrls] = useState<AnalyticsTopUrlOriginItem[]>([]);
     const [botVsHuman, setBotVsHuman] = useState<AnalyticsBotVsHuman | null>(null);
     const [responseTimeDist, setResponseTimeDist] = useState<AnalyticsResponseTimeDistribution | null>(null);
     /** 24-number array: count per hour-of-day aggregated over the selected period. */
@@ -246,6 +249,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
 
     // Populates all analytics-response-derived state from a fetched or cached response.
     const applyAnalyticsResult = useCallback((result: AnalyticsApiResponse) => {
+        if (result.machine) setMachine(result.machine);
         setOverview(result.overview);
         setTimeseries(result.timeseries?.buckets ?? []);
         setTopIps(result.top?.ips ?? []);
@@ -629,8 +633,17 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
                                     <h1 className="text-xl font-bold text-white">
                                         {t('logAnalytics.title')}
                                     </h1>
-                                    <p className="text-sm text-gray-500">
+                                    <p className="text-sm text-gray-500 flex items-center gap-2 flex-wrap">
                                         {t('logAnalytics.subtitle')}
+                                        {machine && (
+                                            <span
+                                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-cyan-500/30 bg-cyan-500/10 text-cyan-300 text-xs"
+                                                title={t('logAnalytics.machineHelp')}
+                                            >
+                                                <Server size={12} />
+                                                {machine}
+                                            </span>
+                                        )}
                                     </p>
                                 </div>
                             </div>

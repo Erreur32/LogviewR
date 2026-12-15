@@ -11,6 +11,8 @@ import { logReaderService } from './logReaderService.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import type { LogSourcePlugin, LogFileInfo } from '../plugins/base/LogSourcePluginInterface.js';
 import { logger } from '../utils/logger.js';
+import { apacheVhostsByLogFile } from './apacheVhosts.js';
+import { extractVhostFromLogPath, baseLogName } from './logFileDomain.js';
 
 /** Web access log plugins only (NPM, Apache). Nginx excluded for now - focus on NPM first. */
 export const LOG_SOURCE_PLUGINS = ['npm', 'apache'] as const;
@@ -101,8 +103,23 @@ export interface AnalyticsTopItemWithVisitors extends AnalyticsTopItem {
     uniqueVisitors: number;
 }
 
-/** Extended URL item for Requested Files panel (hits, visitors, tx amount, method, protocol). */
-export interface AnalyticsTopUrlItem extends AnalyticsTopItemWithVisitors {
+/**
+ * Where a URL was requested: the domain and log file that saw it most, and how many distinct
+ * domains / files saw it (count > 1 = also requested elsewhere). host is empty when the log
+ * format has no virtual host field.
+ */
+export interface AnalyticsUrlOrigin {
+    host?: string;
+    hostCount?: number;
+    file?: string;
+    fileCount?: number;
+}
+
+/** Top 404 URL with where it was requested. */
+export interface AnalyticsTopUrlOriginItem extends AnalyticsTopItemWithVisitors, AnalyticsUrlOrigin {}
+
+/** Extended URL item for Requested Files panel (hits, visitors, tx amount, method, protocol, origin). */
+export interface AnalyticsTopUrlItem extends AnalyticsTopItemWithVisitors, AnalyticsUrlOrigin {
     txAmount?: number;
     method?: string;
     protocol?: string;
@@ -128,6 +145,8 @@ export interface ParsedAccessEntry {
     protocol?: string;
     timestamp?: Date | string;
     responseTime?: number;
+    /** Log file the line was read from (same string for every line of a file). */
+    file?: string;
 }
 
 function isLogSourcePlugin(plugin: unknown): plugin is LogSourcePlugin {
@@ -273,6 +292,13 @@ async function parsePlannedFile(
     dateTo?: Date
 ): Promise<ParsedAccessEntry[]> {
     const entries: ParsedAccessEntry[] = [];
+    // Lines without a virtual host field (Apache combined format, Nginx default): use the vhost
+    // of the file itself, from the Apache config (ServerName) or the file name
+    let fileHost: string | undefined;
+    if (pluginId === 'apache' || pluginId === 'nginx') {
+        const vhost = pluginId === 'apache' ? (await apacheVhostsByLogFile()).get(baseLogName(file.path)) : undefined;
+        fileHost = vhost?.serverName ?? extractVhostFromLogPath(file.path);
+    }
     const lines = await logReaderService.readLastLines(file.path, tailCap, {
         readCompressed: readCompressed && isCompressedFile(file.path)
     });
@@ -295,10 +321,11 @@ async function parsePlannedFile(
             userAgent: p.userAgent,
             referer: p.referer,
             method: p.method,
-            host: ext.host ?? ext.vhost,
+            host: ext.host ?? ext.vhost ?? fileHost,
             protocol: ext.protocol,
             timestamp: p.timestamp,
-            responseTime: typeof ext.responseTime === 'number' ? ext.responseTime : undefined
+            responseTime: typeof ext.responseTime === 'number' ? ext.responseTime : undefined,
+            file: file.path
         });
     }
     return entries;
@@ -753,6 +780,40 @@ export function computeTopWithVisitors(
 /**
  * Compute top URLs with extended fields (hits, visitors, tx amount, method, protocol) for Requested Files panel.
  */
+/** Where a URL was requested: main domain and log file, plus how many others (see AnalyticsUrlOrigin). */
+class UrlOriginTracker {
+    private hosts = new Map<string, Map<string, number>>();
+    private files = new Map<string, Map<string, number>>();
+
+    add(urlKey: string, e: ParsedAccessEntry): void {
+        const bump = (all: Map<string, Map<string, number>>, value: string | undefined) => {
+            const v = value?.trim();
+            if (!v || v === '-') return;
+            let m = all.get(urlKey);
+            if (!m) {
+                m = new Map<string, number>();
+                all.set(urlKey, m);
+            }
+            m.set(v, (m.get(v) ?? 0) + 1);
+        };
+        bump(this.hosts, e.host);
+        bump(this.files, e.file);
+    }
+
+    origin(urlKey: string): AnalyticsUrlOrigin {
+        const top = (m: Map<string, number> | undefined) =>
+            m && m.size > 0 ? Array.from(m.entries()).sort((a, b) => b[1] - a[1])[0][0] : undefined;
+        const hosts = this.hosts.get(urlKey);
+        const files = this.files.get(urlKey);
+        return {
+            host: top(hosts),
+            hostCount: hosts?.size ?? 0,
+            file: top(files),
+            fileCount: files?.size ?? 0
+        };
+    }
+}
+
 export function computeTopUrlsWithExtras(
     entries: ParsedAccessEntry[],
     limit: number
@@ -762,12 +823,14 @@ export function computeTopUrlsWithExtras(
     const txMap = new Map<string, number>();
     const methodMap = new Map<string, Map<string, number>>();
     const protocolMap = new Map<string, Map<string, number>>();
+    const origins = new UrlOriginTracker();
     const total = entries.length;
 
     for (const e of entries) {
         const key = (e.url || '-').trim() || '-';
         const urlKey = key.length > 80 ? key.slice(0, 77) + '...' : key;
         countMap.set(urlKey, (countMap.get(urlKey) ?? 0) + 1);
+        origins.add(urlKey, e);
         if (e.ip) {
             let set = visitorsMap.get(urlKey);
             if (!set) {
@@ -812,7 +875,8 @@ export function computeTopUrlsWithExtras(
                 uniqueVisitors: visitorsMap.get(key)?.size ?? 0,
                 txAmount: txMap.get(key) ?? 0,
                 method: topMethod,
-                protocol: topProtocol
+                protocol: topProtocol,
+                ...origins.origin(key)
             };
         });
 }
@@ -876,16 +940,18 @@ export function computeTop(
 export function computeTop404Urls(
     entries: ParsedAccessEntry[],
     limit: number
-): AnalyticsTopItemWithVisitors[] {
+): AnalyticsTopUrlOriginItem[] {
     const notFoundEntries = entries.filter((e) => e.status === 404);
     const countMap = new Map<string, number>();
     const visitorsMap = new Map<string, Set<string>>();
+    const origins = new UrlOriginTracker();
     const total = notFoundEntries.length;
 
     for (const e of notFoundEntries) {
         const key = (e.url || '-').trim() || '-';
         const urlKey = key.length > 80 ? key.slice(0, 77) + '...' : key;
         countMap.set(urlKey, (countMap.get(urlKey) ?? 0) + 1);
+        origins.add(urlKey, e);
         if (e.ip) {
             let set = visitorsMap.get(urlKey);
             if (!set) {
@@ -903,7 +969,8 @@ export function computeTop404Urls(
             key,
             count,
             percent: total > 0 ? Math.round((count / total) * 100) : 0,
-            uniqueVisitors: visitorsMap.get(key)?.size ?? 0
+            uniqueVisitors: visitorsMap.get(key)?.size ?? 0,
+            ...origins.origin(key)
         }));
 }
 
@@ -1038,7 +1105,7 @@ export interface AnalyticsResult {
         hostWithVisitors: AnalyticsTopItemWithVisitors[];
         urlsWithExtras: AnalyticsTopUrlItem[];
         statusByHost: AnalyticsStatusByHostItem[];
-        notFoundUrls: AnalyticsTopItemWithVisitors[];
+        notFoundUrls: AnalyticsTopUrlOriginItem[];
     };
 }
 

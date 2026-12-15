@@ -33,6 +33,10 @@ import { getErrorSummaryWithMeta, getErrorSummaryProgress, invalidateErrorSummar
 import { getErrorAnalysisConfig } from '../config/errorAnalysisConfig.js';
 import { searchAllLogs } from '../services/logSearchService.js';
 import { getConfiguredBasePath, listPluginLogFiles } from '../services/logFileListService.js';
+import { readNpmProxyHosts } from './plugins.js';
+import { extractVhostFromLogPath, domainFromLogContent, baseLogName } from '../services/logFileDomain.js';
+import { readHostHostname, runningInDocker } from '../utils/hostHostname.js';
+import { apacheVhostsByLogFile } from '../services/apacheVhosts.js';
 
 const router = Router();
 /**
@@ -1358,24 +1362,6 @@ router.get('/plugins/:pluginId/stats', async (req, res) => {
 });
 
 /**
- * Extract Apache vhost from log file path.
- * Checks filename prefix (example.com-access.log) then parent directory name.
- */
-function extractApacheVhost(filePath: string): string | undefined {
-    const filename = path.basename(filePath).replace(/\.(gz|bz2|xz)$/, '');
-    // e.g. example.com-access.log, sub.example.com_error.log
-    const m = filename.match(/^([a-zA-Z0-9][a-zA-Z0-9.\-]*\.[a-zA-Z]{2,})[-_](access|error)/i);
-    if (m) return m[1].toLowerCase();
-    // Fallback: parent directory if it looks like a domain
-    const parent = path.basename(path.dirname(filePath));
-    if (/^[a-zA-Z0-9][a-zA-Z0-9.\-]*\.[a-zA-Z]{2,}$/.test(parent)) {
-        const skip = new Set(['apache2', 'httpd', 'nginx', 'npm', 'logs', 'log', 'apache']);
-        if (!skip.has(parent.toLowerCase())) return parent.toLowerCase();
-    }
-    return undefined;
-}
-
-/**
  * GET /api/log-viewer/largest-files
  * Get the largest log files across all plugins
  *
@@ -1396,6 +1382,7 @@ router.get('/largest-files', async (req, res) => {
             modified: Date;
             isCompressed: boolean;
             domain?: string;
+            aliases?: string[];
         }> = [];
 
         // Helper function to check if a file is compressed
@@ -1500,21 +1487,48 @@ router.get('/largest-files', async (req, res) => {
                     } catch { /* DB unreadable — try next candidate */ }
                 }
             }
+            // No database.sqlite next to the logs (NPM on MySQL/MariaDB): use the NPM plugin's
+            // hosts, read from its database.sqlite or its generated nginx/proxy_host/*.conf files
+            if (Object.keys(npmIdToDomain).length === 0) {
+                try {
+                    for (const host of readNpmProxyHosts() ?? []) {
+                        if (host.domains[0]) npmIdToDomain[String(host.id)] = host.domains[0];
+                    }
+                } catch { /* unreadable: no domain column for NPM */ }
+            }
             for (const file of npmSample) {
                 const m = path.basename(file.path).match(/^proxy-host-(\d+)/i);
                 if (m) file.domain = npmIdToDomain[m[1]];
             }
         }
 
-        // Enrich Apache files with vhost from filename or parent directory
-        for (const file of allFiles.filter(f => f.pluginId === 'apache')) {
-            file.domain = extractApacheVhost(file.path);
+        // Enrich Apache and Nginx files: Apache config (ServerName / ServerAlias of the vhost that
+        // writes the file) first, then the file name or parent directory
+        const apacheVhosts = allFiles.some(f => f.pluginId === 'apache') ? await apacheVhostsByLogFile() : new Map();
+        for (const file of allFiles.filter(f => f.pluginId === 'apache' || f.pluginId === 'nginx')) {
+            const vhost = file.pluginId === 'apache' ? apacheVhosts.get(baseLogName(file.path)) : undefined;
+            file.domain = vhost?.serverName ?? extractVhostFromLogPath(file.path);
+            file.aliases = vhost?.aliases;
         }
 
         // Sort by size (descending) and take top N
         const largestFiles = allFiles
             .sort((a, b) => b.size - a.size)
             .slice(0, maxFiles);
+
+        // Still no domain (NPM without its database or proxy_host configs, Nginx default names):
+        // read it from the log lines of the shown files only, once per base file
+        const contentDomains = new Map<string, Promise<string | undefined>>();
+        await Promise.all(largestFiles
+            .filter(f => !f.domain && (f.pluginId === 'npm' || f.pluginId === 'nginx'))
+            .map(async f => {
+                const key = path.join(path.dirname(f.path), baseLogName(f.path));
+                if (!contentDomains.has(key)) contentDomains.set(key, domainFromLogContent(f.path));
+                f.domain = await contentDomains.get(key);
+            }));
+
+        // System logs have no domain: show the name of the machine they come from instead
+        const machine = largestFiles.some(f => f.pluginId === 'host-system') ? await readHostHostname(runningInDocker()) : undefined;
 
         res.json({
             success: true,
@@ -1528,6 +1542,8 @@ router.get('/largest-files', async (req, res) => {
                     modified: file.modified.toISOString(),
                     isCompressed: file.isCompressed,
                     domain: file.domain,
+                    aliases: file.aliases?.length ? file.aliases : undefined,
+                    machine: file.pluginId === 'host-system' ? machine : undefined,
                 })),
                 total: allFiles.length
             }
@@ -1593,7 +1609,9 @@ router.get('/analytics', async (req, res) => {
             force: q.force
         });
 
-        res.json({ success: true, result: { ...result, fromCache, cacheAgeMs } });
+        // Name of the machine the logs come from, shown in the page header
+        const machine = await readHostHostname(runningInDocker());
+        res.json({ success: true, result: { ...result, fromCache, cacheAgeMs, machine } });
     } catch (error) {
         logger.error('LogViewer', 'Error getting analytics:', error);
         res.status(500).json({

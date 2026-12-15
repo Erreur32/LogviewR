@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Unreachable log files are no longer hidden silently:** a file added in the plugin settings that LogviewR cannot open (missing, folder not traversable, file not readable) used to vanish from the "Log files" menu with no message. It now stays listed, greyed with a lock, and hovering the lock gives the cause and the fix (adm group or ACL, see the README).
 - **Warning in the plugin settings** (Host System, Apache, Nginx, NPM): a ⚠ under the logs folder field and next to each configured file says at once why a path cannot be read; a counter shows how many files are affected. Checked again on every change, so the warning goes away by itself once the permissions are fixed.
 - A file added by hand in a subfolder of `/var/log` that the scan skips (for example `/var/log/myapp/app.log`) is now listed too.
+- **Plugin settings easier to read:** sections start folded, and unfolding one opens all its sub-sections. Opening "Files detected with regex" refreshes the list (no more scan when the page loads). For the System plugin, "Default files" (tick boxes) and "Added by hand" (your own files) replace the old "Configured files" list, which showed the same files twice.
+- **Default system files missing on this machine are greyed out** with "not on this system" (for example `syslog` and `auth.log` on a Debian with journald only), instead of being ticked for nothing. The default list now also offers the most common logs: `dpkg.log`, `apt/history.log`, `apt/term.log`, `unattended-upgrades.log`, `alternatives.log`, `ufw.log`, `fail2ban.log` (Debian family), `dnf.log` (RHEL family), `pacman.log` (Arch), `zypper.log` (openSUSE). Only syslog/messages and auth/secure are enabled by default, as before.
+- **"Files detected with regex" no longer empty for the System plugin:** detected files that were neither system, rotation nor hand-added files were hidden; they now show under "Supplementary".
+- **Same header on every page:** the settings header now has the size of the others, with the LogviewR logo on the left (click: back to the dashboard), the page title, the active plugin icons, then the clock and the user menu on the right.
+- **Domain favicons in Log Analytics:** "HTTP codes by domain", "Referring sites", "Virtual hosts" and "Referrer URLs" show the favicon of each domain, fetched by the LogviewR server from the site itself (LAN sites work too).
+- **Where a URL was requested:** "Requested files" and "Top 404" show under each URL the domain (with favicon) and the log file that saw it most, and "+N" when other domains or files saw it too.
+- **Log Analytics names the machine** the logs come from, next to the page subtitle.
+- **Dashboard, "Largest log files":** new Domain column with favicon for web logs (Apache, Nginx, NPM) and the machine name for system logs. The Type column shows readable labels grouped by colour (Access, Errors, System, Kernel, Logins, Packages, PHP, Database...) and marks compressed or rotated copies, often safe to delete.
+- **Apache domains read from the Apache configuration:** the `ServerName` (and `ServerAlias`) of the vhost that writes a log file names its domain, even when the file name carries none. Used by the dashboard card and by Log Analytics for Apache lines without a virtual host field. Apache file names like `access.example.fr.log` are recognised too, and NPM files get their domain from their own lines when NPM's database and proxy host configs are not reachable (NPM on MySQL/MariaDB, logs mounted alone).
 
 ### Technical
 
@@ -20,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New route `POST /api/plugins/path-status` (admin, rate-limited, at most 100 paths): status of log files and folders, `outside` when not under an allowed root.
 - Front: `usePathAccess` hook, `PathAccessBadge`, `utils/logAccess.ts`; i18n `logAccess.*` in en/fr. A readable empty file is no longer described as "not accessible", and an unreachable one no longer as "(empty)".
 - Tests: `server/services/__tests__/logFileAccess.test.ts` (the permission case runs as a non-root user, skipped as root).
+- `server/services/apacheVhosts.ts`: `parseApacheVhostConfig` / `apacheVhostsByLogFile` read `<VirtualHost>` blocks of `/etc/apache2/sites-enabled` or `/etc/httpd/conf.d` (through `/host` in Docker, absolute symlinks resolved inside it, files over 512 KB skipped, cached one minute).
+- `server/services/logFileDomain.ts`: `extractVhostFromLogPath` (domain before or after `access`/`error`), `hostFromLogLine` (NPM access and nginx error lines), `domainFromLogContent` (last 16 KB of the current file, or the first 16 KB of a `.gz` when the current file is empty).
+- `server/utils/hostHostname.ts`: `readHostHostname` (host name through `/host` in Docker), shared with `/api/system/server`; `largest-files` returns `machine` and `aliases`, `/analytics` returns `machine`.
+- Log analytics entries keep their log `file`; `urlsWithExtras` and `notFoundUrls` items carry `host`, `hostCount`, `file`, `fileCount`; Apache/Nginx lines without a host get the vhost of their file.
+- `OSDetector.getDefaultLogFiles` lists per OS family; default files are checked through `/api/plugins/path-status` to grey out missing ones.
+- Front: `HeaderLogo` and `ActivePluginIcons` shared by the main and settings headers; `DualBarChart` `renderKeyIcon` / `renderKeySub`; `domainKeyIcon`, `UrlOrigin` in `log-analytics/shared.tsx`; i18n `logTypes.*`.
+- Dev: `npm run dev` watches every `server/**/*.ts` file and no longer clears the screen on reload (`tsx watch --clear-screen=false --include`).
+- Tests: `apacheVhosts.test.ts`, `logFileDomain.test.ts`, `logAnalyticsUrlOrigin.test.ts`.
 
 ## [0.18.3] - 2026-12-15
 

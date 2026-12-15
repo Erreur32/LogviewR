@@ -92,17 +92,18 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         commonLogFiles?: Array<{ path: string; type: string; osTypes: string[] }>;
     } | null>(null);
     
+    // Sub-sections start unfolded: opening a top-level section shows them all
     // Collapsible state for rotation files
-    const [isRotationFilesExpanded, setIsRotationFilesExpanded] = useState(false);
+    const [isRotationFilesExpanded, setIsRotationFilesExpanded] = useState(true);
     
     // Collapsible states for detected files categories (host-system)
-    const [isSystemFilesExpanded, setIsSystemFilesExpanded] = useState(false);
-    const [isRotationDetectedFilesExpanded, setIsRotationDetectedFilesExpanded] = useState(false);
-    const [isSupplementaryFilesExpanded, setIsSupplementaryFilesExpanded] = useState(false);
+    const [isSystemFilesExpanded, setIsSystemFilesExpanded] = useState(true);
+    const [isRotationDetectedFilesExpanded, setIsRotationDetectedFilesExpanded] = useState(true);
+    const [isSupplementaryFilesExpanded, setIsSupplementaryFilesExpanded] = useState(true);
     
     // Collapsible states for log files sections (host-system)
-    const [isDefaultLogFilesExpanded, setIsDefaultLogFilesExpanded] = useState(false);
-    const [isConfiguredLogFilesExpanded, setIsConfiguredLogFilesExpanded] = useState(false);
+    const [isDefaultLogFilesExpanded, setIsDefaultLogFilesExpanded] = useState(true);
+    const [isManualLogFilesExpanded, setIsManualLogFilesExpanded] = useState(true);
     
     // Collapsible state for exclusion filters section
     const [isExclusionFiltersExpanded, setIsExclusionFiltersExpanded] = useState(false);
@@ -111,7 +112,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
     const [isLogRotationExpanded, setIsLogRotationExpanded] = useState(false);
     const [isLogFilesExpanded, setIsLogFilesExpanded] = useState(false);
     
-    // Collapsible state for detected files with regex section (closed by default for npm, apache, nginx)
+    // Collapsible state for detected files with regex section (closed by default, scanned when opened)
     const [isDetectedFilesExpanded, setIsDetectedFilesExpanded] = useState(false);
 
     // NPM domain source auto-detect: database.sqlite, or nginx/proxy_host/*.conf (NPM on MySQL/MariaDB)
@@ -192,13 +193,15 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         readCompressed: false,
         excludedIps: ''
     });
-    // Can LogviewR open the logs folder and the configured files? Warn in place instead of hiding them
+    // Can LogviewR open the logs folder and the configured files? Warn in place instead of hiding them.
+    // host-system default files are checked too, to grey out the ones missing on this host.
+    const enabledLogFilePaths = logFiles.filter(f => f.enabled).map(f => f.path);
     const pathAccess = usePathAccess(
-        isLogSourcePlugin ? logFiles.filter(f => f.enabled).map(f => f.path) : [],
+        isLogSourcePlugin ? [...new Set([...enabledLogFilePaths, ...defaultLogFiles.map(f => f.path)])] : [],
         isLogSourcePlugin && formData.basePath ? [String(formData.basePath).trim()] : [],
         isLogSourcePlugin
     );
-    const blockedFileCount = Object.values(pathAccess.files).filter(s => s !== 'ok').length;
+    const blockedFileCount = enabledLogFilePaths.filter(p => (pathAccess.files[p] ?? 'ok') !== 'ok').length;
 
     // Initialize form with plugin settings or defaults, once per plugin: afterwards the form is
     // the source of truth, so the store refresh after an auto-save never overwrites what is being typed
@@ -252,9 +255,9 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         }
     }, [plugin, isLogSourcePlugin, pluginId]);
 
-    // Reset detected files expanded state when plugin changes
+    // Top-level sections start folded when the plugin changes
     useEffect(() => {
-        setIsDetectedFilesExpanded(pluginId === 'host-system');
+        setIsDetectedFilesExpanded(false);
     }, [pluginId]);
 
     // Create a stable key from logFiles to detect changes
@@ -332,15 +335,10 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
     }, [pluginId, plugin, logFilesKey]);
 
     // Load custom regexes for log source plugins
-    // Note: loadDetectedFiles is now only called manually via "Valider" button, not on basePath change
+    // Detected files are scanned when their section is opened (toggleDetectedFiles), not on mount
     useEffect(() => {
         if (isLogSourcePlugin && plugin) {
             loadCustomRegexes();
-            // Load detected files only on initial load or when plugin changes
-            // Not on basePath change to avoid reloading while user is typing
-            if (formData.basePath) {
-                loadDetectedFiles(true);
-            }
         }
     }, [pluginId, isLogSourcePlugin, plugin]);
     
@@ -379,6 +377,35 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
             setDetectedFiles([]);
             setIsLoadingDetectedFiles(false);
         }
+    };
+
+    // host-system: configured files that are not in the OS default list (added by hand)
+    const manualLogFiles = useMemo(() => {
+        const defaults = new Set(defaultLogFiles.map(f => f.path));
+        return logFiles.filter(f => !defaults.has(f.path));
+    }, [logFiles, defaultLogFiles]);
+
+    // Opening a top-level section unfolds all its sub-sections
+    const toggleLogFiles = () => {
+        if (!isLogFilesExpanded) {
+            setIsDefaultLogFilesExpanded(true);
+            setIsManualLogFilesExpanded(true);
+        }
+        setIsLogFilesExpanded(!isLogFilesExpanded);
+    };
+    const toggleLogRotation = () => {
+        if (!isLogRotationExpanded) setIsRotationFilesExpanded(true);
+        setIsLogRotationExpanded(!isLogRotationExpanded);
+    };
+    // Opening "Detected files with regex" also refreshes the list
+    const toggleDetectedFiles = () => {
+        if (!isDetectedFilesExpanded) {
+            setIsSystemFilesExpanded(true);
+            setIsRotationDetectedFilesExpanded(true);
+            setIsSupplementaryFilesExpanded(true);
+            loadDetectedFiles();
+        }
+        setIsDetectedFilesExpanded(!isDetectedFilesExpanded);
     };
 
     const loadLogFiles = async (forceScan: boolean = false) => {
@@ -1438,11 +1465,11 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                 <div
                                     role="button"
                                     tabIndex={0}
-                                    onClick={() => setIsLogFilesExpanded(!isLogFilesExpanded)}
+                                    onClick={toggleLogFiles}
                                     onKeyDown={(e) => {
                                         if (e.key === 'Enter' || e.key === ' ') {
                                             e.preventDefault();
-                                            setIsLogFilesExpanded(!isLogFilesExpanded);
+                                            toggleLogFiles();
                                         }
                                     }}
                                     className="w-full flex items-center justify-between p-3 bg-[#1a1a1a] rounded border border-purple-500/30 hover:bg-[#252525] transition-colors mb-3 cursor-pointer"
@@ -1504,15 +1531,24 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                                         <div className="space-y-1">
                                                             {defaultLogFiles.map((file, idx) => {
                                                                 const isAdded = logFiles.find(f => f.path === file.path);
+                                                                const access = pathAccess.files[file.path];
+                                                                // Not on this host (journald only, service not installed): greyed out, cannot be added
+                                                                const isMissing = !isAdded && access === 'missing';
                                                                 return (
-                                                                    <div key={idx} className="flex items-center gap-2 p-1.5 bg-[#0a0a0a] rounded border border-gray-800">
+                                                                    <div key={idx} className={`flex items-center gap-2 p-1.5 bg-[#0a0a0a] rounded border border-gray-800 ${isMissing ? 'opacity-50' : ''}`}>
                                                                         <input
                                                                             type="checkbox"
+                                                                            disabled={isMissing}
                                                                             checked={isAdded ? logFiles.find(f => f.path === file.path)?.enabled || false : false}
                                                                                 onChange={(e) => isAdded ? toggleLogFile(file.path, e.currentTarget.closest('div')) : addFromDefault({ ...file, enabled: true }, e.currentTarget.closest('div'))}
                                                                             className="w-3.5 h-3.5 rounded border-gray-600 bg-[#1a1a1a] text-cyan-500 focus:ring-cyan-500"
                                                                         />
-                                                                        <span className="flex-1 text-xs text-gray-300 truncate">{file.path}</span>
+                                                                        <span className={`flex-1 text-xs truncate ${isMissing ? 'text-gray-500' : 'text-gray-300'}`}>{file.path}</span>
+                                                                        {isMissing ? (
+                                                                            <span className="text-[10px] text-gray-500 italic flex-shrink-0">{t('pluginOptions.notOnThisSystem')}</span>
+                                                                        ) : (
+                                                                            <PathAccessBadge status={access} />
+                                                                        )}
                                                                         <span className="text-xs text-gray-500 px-1.5 py-0.5 bg-gray-800 rounded">{file.type}</span>
                                                                     </div>
                                                                 );
@@ -1522,28 +1558,28 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                                     </div>
                                                 )}
 
-                                                {/* Configured Log Files - Collapsible */}
+                                                {/* Files added by hand (not in the default list) - Collapsible */}
                                                 <div>
                                                     <button
                                                         type="button"
-                                                        onClick={() => setIsConfiguredLogFilesExpanded(!isConfiguredLogFilesExpanded)}
+                                                        onClick={() => setIsManualLogFilesExpanded(!isManualLogFilesExpanded)}
                                                         className="w-full flex items-center justify-between p-2 bg-[#1a1a1a] rounded border border-gray-700 hover:bg-[#252525] transition-colors mb-2"
                                                     >
                                                         <span className="text-xs font-medium text-gray-300">
-                                                        {t('pluginOptions.configuredFiles', { count: logFiles.length })}
+                                                        {t('pluginOptions.manualFiles', { count: manualLogFiles.length })}
                                                         </span>
-                                                        {isConfiguredLogFilesExpanded ? (
+                                                        {isManualLogFilesExpanded ? (
                                                             <ChevronUp size={14} className="text-gray-400" />
                                                         ) : (
                                                             <ChevronDown size={14} className="text-gray-400" />
                                                         )}
                                                     </button>
-                                                    {isConfiguredLogFilesExpanded && (
+                                                    {isManualLogFilesExpanded && (
                                                     <div className="space-y-1">
-                                                        {logFiles.length === 0 ? (
-                                                            <div className="text-center py-2 text-gray-500 text-xs">{t('pluginOptions.noFilesConfigured')}</div>
+                                                        {manualLogFiles.length === 0 ? (
+                                                            <div className="text-center py-2 text-gray-500 text-xs">{t('pluginOptions.noManualFiles')}</div>
                                                         ) : (
-                                                            logFiles.map((file, idx) => (
+                                                            manualLogFiles.map((file, idx) => (
                                                                 <div key={idx} className="flex items-center gap-2 p-1.5 bg-[#1a1a1a] rounded border border-gray-700">
                                                                     <input
                                                                         type="checkbox"
@@ -1659,7 +1695,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                             <div className="mt-4 pt-4 border-t border-gray-800">
                                 <button
                                     type="button"
-                                    onClick={() => setIsLogRotationExpanded(!isLogRotationExpanded)}
+                                    onClick={toggleLogRotation}
                                     className="w-full flex items-center justify-between p-3 bg-[#1a1a1a] rounded border border-yellow-500/30 hover:bg-[#252525] transition-colors mb-3"
                                 >
                                     <h4 className="text-base font-bold text-white flex items-center gap-2">
@@ -1777,11 +1813,11 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                 <div
                                     role="button"
                                     tabIndex={0}
-                                    onClick={() => setIsDetectedFilesExpanded(!isDetectedFilesExpanded)}
+                                    onClick={toggleDetectedFiles}
                                     onKeyDown={(e) => {
                                         if (e.key === 'Enter' || e.key === ' ') {
                                             e.preventDefault();
-                                            setIsDetectedFilesExpanded(!isDetectedFilesExpanded);
+                                            toggleDetectedFiles();
                                         }
                                     }}
                                     className="w-full flex items-center justify-between p-3 bg-[#1a1a1a] rounded border border-cyan-500/30 hover:bg-[#252525] transition-colors mb-3 cursor-pointer"
@@ -1841,13 +1877,11 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                     if (pluginId === 'host-system') {
                                         const systemFilePaths = systemDetectedFiles.map(f => f.path);
                                         const rotationFilePaths = logRotationInfo?.configuredLogFiles?.map(f => f.path) || [];
-                                        const manuallyAddedPaths = logFiles.map(f => f.path);
                                         
                                         // Normalize paths for comparison (remove trailing slashes, resolve relative paths)
                                         const normalizePath = (path: string) => path.replace(/\/$/, '').trim();
                                         const normalizedSystemPaths = systemFilePaths.map(normalizePath);
                                         const normalizedRotationPaths = rotationFilePaths.map(normalizePath);
-                                        const normalizedManuallyAddedPaths = manuallyAddedPaths.map(normalizePath);
                                         
                                         // Standard system log file names (common system logs)
                                         const standardSystemLogNames = [
@@ -1875,12 +1909,13 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                                    !normalizedSystemPaths.includes(normalizedPath);
                                         });
                                         
-                                        // 3. Supplementary: manually added files that are NOT system and NOT rotation
+                                        // 3. Supplementary: every other detected file (app logs, files added by hand).
+                                        // Before, only hand-added files landed here, so other detected files were hidden.
+                                        const systemPathSet = new Set(systemFiles.map(f => normalizePath(f.path)));
+                                        const rotationPathSet = new Set(rotationFiles.map(f => normalizePath(f.path)));
                                         const supplementaryFiles = baseFilesOnly.filter(file => {
                                             const normalizedPath = normalizePath(file.path);
-                                            return normalizedManuallyAddedPaths.includes(normalizedPath) && 
-                                                   !normalizedSystemPaths.includes(normalizedPath) && 
-                                                   !normalizedRotationPaths.includes(normalizedPath);
+                                            return !systemPathSet.has(normalizedPath) && !rotationPathSet.has(normalizedPath);
                                         });
                                         
                                         // Render function for a file card

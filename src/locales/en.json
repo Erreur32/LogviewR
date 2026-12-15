@@ -1155,6 +1155,9 @@
     "includeCompressed": "Include .gz",
     "includeCompressedTip": "Read .gz files (requires option in Settings > Plugins)",
     "statusByHost": "HTTP codes by domain",
+    "machineHelp": "Machine the analysed logs come from",
+    "alsoOtherDomains": "Also on {{count}} other domain(s)",
+    "alsoOtherFiles": "Also in {{count}} other log file(s)",
     "domain": "Domain",
     "code": "Code",
     "viewBars": "Bars",
@@ -1238,6 +1241,7 @@
     "noFilesFound": "No files found",
     "tablePlugin": "Plugin",
     "tablePath": "Path",
+    "tableDomain": "Domain",
     "tableSize": "Size",
     "tableType": "Type",
     "compressedFileTooltip": "Compressed file (.gz)",
@@ -1252,7 +1256,8 @@
     "tooltipModified": "Modified: {{date}}",
     "tooltipDomain": "Domain",
     "moreFiles": "+{{count}} more file(s)",
-    "filesDisplayed": "{{count}} file(s) displayed"
+    "filesDisplayed": "{{count}} file(s) displayed",
+    "machineHelp": "Machine these system logs come from"
   },
   "logViewer": {
     "linesPerPage": "lines per page",
@@ -1463,6 +1468,9 @@
     "defaultFiles": "Default files ({{count}})",
     "configuredFiles": "Configured files ({{count}})",
     "noFilesConfigured": "No files configured",
+    "manualFiles": "Added by hand ({{count}})",
+    "noManualFiles": "No file added by hand",
+    "notOnThisSystem": "not on this system",
     "addCustomFile": "Add custom file",
     "add": "Add",
     "addButton": "+ Add",
@@ -3854,5 +3862,28 @@
     "filesBadge_other": "{{count}} files not accessible",
     "dirOk": "Folder readable",
     "checking": "Checking..."
+  },
+  "logTypes": {
+    "access": "Access",
+    "error": "Errors",
+    "system": "System",
+    "kernel": "Kernel",
+    "services": "Services",
+    "mail": "Mail",
+    "journal": "Journal",
+    "logins": "Logins",
+    "fail2ban": "Fail2ban",
+    "audit": "Audit",
+    "antivirus": "Antivirus",
+    "packages": "Packages",
+    "php": "PHP",
+    "database": "Database",
+    "redis": "Redis",
+    "nextcloud": "Nextcloud",
+    "other": "Other",
+    "compressed": "compressed",
+    "compressedHelp": "Compressed archive: old lines, often safe to delete",
+    "rotated": "rotated",
+    "rotatedHelp": "Old copy after rotation: the current file has the name without a number"
   }
 }
