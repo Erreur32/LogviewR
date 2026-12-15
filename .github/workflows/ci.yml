@@ -32,4 +32,4 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Run tests
-        run: npx tsx --test --test-force-exit server/**/*.test.ts
+        run: npx tsx --test --test-force-exit server/**/*.test.ts src/components/*/__tests__/*.test.ts

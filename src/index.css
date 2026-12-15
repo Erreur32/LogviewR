@@ -112,3 +112,10 @@ dialog.f2b-modal {
   overflow: hidden;
 }
 
+
+/* Last log table column: one line, cut with an ellipsis (full text in the title) */
+.log-cell-ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

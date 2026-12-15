@@ -1,7 +1,7 @@
 {
   "name": "logviewr",
   "private": true,
-  "version": "0.18.4",
+  "version": "0.18.5",
   "type": "module",
   "scripts": {
     "predev": "lsof -ti:3005 2>/dev/null | xargs -r kill -9; lsof -ti:5175 2>/dev/null | xargs -r kill -9; true",
@@ -16,8 +16,8 @@
     "version:patch": "node scripts/bump-version.js patch",
     "version:minor": "node scripts/bump-version.js minor",
     "version:major": "node scripts/bump-version.js major",
-    "test": "tsx --test server/**/*.test.ts",
-    "test:run": "tsx --test server/**/*.test.ts",
+    "test": "tsx --test server/**/*.test.ts src/components/*/__tests__/*.test.ts",
+    "test:run": "tsx --test server/**/*.test.ts src/components/*/__tests__/*.test.ts",
     "mcp:stdio": "tsx server/mcp/index.ts",
     "security:cve": "cve-lite --no-open",
     "security:cve:strict": "cve-lite --no-open --fail-on high"
