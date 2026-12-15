@@ -730,15 +730,6 @@ const App: React.FC = () => {
             </div>
           ) : (
             <>
-              {/* Accès rapide (favoris / récents), en premier */}
-              <div className="mb-8">
-                <LogHistoryCard
-                  onOpenLog={(entry) => {
-                    navigate(`/log/${entry.pluginId}?file=${encodeURIComponent(entry.filePath)}`);
-                  }}
-                />
-              </div>
-
               {/* Recherche globale dans tous les logs actifs */}
               <div className="mb-8">
                 <DashboardSearchCard
@@ -753,6 +744,15 @@ const App: React.FC = () => {
                     // f2b_events is no longer synced once the old plugin is off
                     ...(fail2banPluginOn ? ['fail2ban'] : []),
                   ]}
+                />
+              </div>
+
+              {/* Accès rapide (favoris / récents), en second, après la recherche */}
+              <div className="mb-8">
+                <LogHistoryCard
+                  onOpenLog={(entry) => {
+                    navigate(`/log/${entry.pluginId}?file=${encodeURIComponent(entry.filePath)}`);
+                  }}
                 />
               </div>
 
