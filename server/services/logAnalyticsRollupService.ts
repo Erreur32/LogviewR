@@ -18,6 +18,7 @@
 
 import { getDatabase } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
+import { utcHourCounts, type CalendarRollupRow } from './calendarSources.js';
 import {
     LOG_SOURCE_PLUGINS,
     collectParsedEntries,
@@ -47,9 +48,11 @@ export interface DailyStatsAggregate {
     topIps: AnalyticsTopItem[];
     topReferers: AnalyticsTopItem[];
     topUserAgents: AnalyticsTopItem[];
+    /** Requests per UTC hour (24 numbers) */
+    hourCounts: number[];
 }
 
-export interface DailyStatsRow extends DailyStatsAggregate {
+export interface DailyStatsRow extends Omit<DailyStatsAggregate, 'hourCounts'> {
     date: string;
     pluginId: string;
 }
@@ -77,15 +80,18 @@ export function aggregateEntries(entries: ParsedAccessEntry[]): DailyStatsAggreg
         count: 0, uniqueIps: 0, totalBytes: 0,
         status2xx: 0, status3xx: 0, status4xx: 0, status404: 0, status5xx: 0, statusOther: 0,
         staticFiles: 0,
-        topUrls: [], topIps: [], topReferers: [], topUserAgents: []
+        topUrls: [], topIps: [], topReferers: [], topUserAgents: [], hourCounts: []
     };
     const ips = new Set<string>();
+    const timestamps: Date[] = [];
 
     for (const e of entries) {
         agg.count++;
         if (e.ip) ips.add(e.ip);
         if (typeof e.size === 'number') agg.totalBytes += e.size;
         if (isStaticFileUrl(e.url)) agg.staticFiles++;
+        const ts = e.timestamp instanceof Date ? e.timestamp : (e.timestamp ? new Date(e.timestamp) : null);
+        if (ts && !Number.isNaN(ts.getTime())) timestamps.push(ts);
 
         const bucket = statusBucket(e.status);
         agg[bucket]++;
@@ -93,11 +99,21 @@ export function aggregateEntries(entries: ParsedAccessEntry[]): DailyStatsAggreg
     }
 
     agg.uniqueIps = ips.size;
+    agg.hourCounts = utcHourCounts(timestamps);
     agg.topUrls = computeTop(entries, 'urls', TOP_N);
     agg.topIps = computeTop(entries, 'ips', TOP_N);
     agg.topReferers = computeTop(entries, 'referrer', TOP_N);
     agg.topUserAgents = computeTop(entries, 'ua', TOP_N);
     return agg;
+}
+
+/** null stays null (never filled); anything unreadable counts as "no hourly data". */
+function parseHourCounts(json: string | null): number[] | null {
+    if (json === null) return null;
+    try {
+        const parsed = JSON.parse(json);
+        return Array.isArray(parsed) && parsed.length === 24 && parsed.every((n) => typeof n === 'number') ? parsed : [];
+    } catch { return []; }
 }
 
 export class LogAnalyticsRollupService {
@@ -147,9 +163,9 @@ export class LogAnalyticsRollupService {
         getDatabase().prepare(`
             INSERT INTO log_daily_stats
                 (date, plugin_id, count, unique_ips, total_bytes, status_2xx, status_3xx, status_4xx, status_404, status_5xx, status_other,
-                 static_files, top_urls, top_ips, top_referers, top_user_agents, updated_at)
+                 static_files, top_urls, top_ips, top_referers, top_user_agents, hour_counts, updated_at)
             VALUES (@date, @pluginId, @count, @uniqueIps, @totalBytes, @status2xx, @status3xx, @status4xx, @status404, @status5xx, @statusOther,
-                 @staticFiles, @topUrls, @topIps, @topReferers, @topUserAgents, strftime('%s','now'))
+                 @staticFiles, @topUrls, @topIps, @topReferers, @topUserAgents, @hourCounts, strftime('%s','now'))
             ON CONFLICT(date, plugin_id) DO UPDATE SET
                 count = excluded.count,
                 unique_ips = excluded.unique_ips,
@@ -165,6 +181,7 @@ export class LogAnalyticsRollupService {
                 top_ips = excluded.top_ips,
                 top_referers = excluded.top_referers,
                 top_user_agents = excluded.top_user_agents,
+                hour_counts = excluded.hour_counts,
                 updated_at = excluded.updated_at
         `).run({
             date, pluginId,
@@ -172,8 +189,47 @@ export class LogAnalyticsRollupService {
             status2xx: agg.status2xx, status3xx: agg.status3xx, status4xx: agg.status4xx, status404: agg.status404,
             status5xx: agg.status5xx, statusOther: agg.statusOther, staticFiles: agg.staticFiles,
             topUrls: JSON.stringify(agg.topUrls), topIps: JSON.stringify(agg.topIps),
-            topReferers: JSON.stringify(agg.topReferers), topUserAgents: JSON.stringify(agg.topUserAgents)
+            topReferers: JSON.stringify(agg.topReferers), topUserAgents: JSON.stringify(agg.topUserAgents),
+            hourCounts: JSON.stringify(agg.hourCounts)
         });
+    }
+
+    /**
+     * Stores what a raw scan found for a past day (older than yesterday, which the timer
+     * keeps refreshing), so the calendar reads it from the database next time:
+     * - no row yet: the whole day aggregate (also a zero day: "checked, nothing found");
+     * - row written before v0.18.8 (hour_counts NULL): only its hourly counts, '[]' when the
+     *   raw logs of that day are gone, so the row's own totals are never overwritten.
+     */
+    backfillDay(date: string, pluginId: string, entries: ParsedAccessEntry[]): void {
+        const db = getDatabase();
+        const existing = db.prepare('SELECT hour_counts FROM log_daily_stats WHERE date = ? AND plugin_id = ?')
+            .get(date, pluginId) as { hour_counts: string | null } | undefined;
+        if (!existing) {
+            this.upsert(date, pluginId, aggregateEntries(entries));
+            return;
+        }
+        if (existing.hour_counts !== null) return;
+        const hours = entries.length > 0 ? JSON.stringify(aggregateEntries(entries).hourCounts) : '[]';
+        db.prepare('UPDATE log_daily_stats SET hour_counts = ? WHERE date = ? AND plugin_id = ? AND hour_counts IS NULL')
+            .run(hours, date, pluginId);
+    }
+
+    /** Rows the calendar needs (count, unique IPs, hourly counts) for some plugins over an inclusive date range. */
+    static getCalendarRows(pluginIds: string[], fromDate: string, toDate: string): CalendarRollupRow[] {
+        if (pluginIds.length === 0) return [];
+        const placeholders = pluginIds.map(() => '?').join(', ');
+        const rows = getDatabase().prepare(`
+            SELECT date, plugin_id, count, unique_ips, hour_counts FROM log_daily_stats
+            WHERE plugin_id IN (${placeholders}) AND date >= ? AND date <= ?
+        `).all(...pluginIds, fromDate, toDate) as { date: string; plugin_id: string; count: number; unique_ips: number; hour_counts: string | null }[];
+        return rows.map((r) => ({
+            date: r.date,
+            pluginId: r.plugin_id,
+            count: r.count,
+            uniqueIps: r.unique_ips,
+            hourCounts: parseHourCounts(r.hour_counts)
+        }));
     }
 
     /** Read rollup rows for a plugin filter (or all plugins) over an inclusive date range. */

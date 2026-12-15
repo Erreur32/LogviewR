@@ -97,7 +97,9 @@
         "autoSaveInProgress": "Sauvegarde automatique en cours...",
         "logViewerMaxLinesTitle": "Visualiseur de logs – lignes maximum par fichier",
         "logViewerMaxLinesDescription": "Nombre maximum de lignes que le visualiseur de logs lira par requête (vue parsée et brute). Une valeur plus élevée affiche plus d'historique mais peut ralentir l'affichage sur des fichiers énormes.",
-        "logViewerMaxLinesUnit": "lignes"
+        "logViewerMaxLinesUnit": "lignes",
+        "defaultFail2banTab": "Onglet par défaut",
+        "defaultFail2banTabDescription": "Onglet affiché à l'ouverture de la page Fail2ban"
       },
       "network": {
         "publicUrlLabel": "URL publique (Domaine)",
@@ -108,7 +110,8 @@
         "unsavedChangesHint": "Vous avez modifié les paramètres. N'oubliez pas de cliquer sur \"Sauvegarder\" pour enregistrer vos changements.",
         "note": "Note :",
         "formatExpected": "Format attendu : https://votre-domaine.com ou http://votre-domaine.com",
-        "leaveEmptyForLocal": "Laissez vide pour utiliser l'IP locale ou les valeurs par défaut"
+        "leaveEmptyForLocal": "Laissez vide pour utiliser l'IP locale ou les valeurs par défaut",
+        "invalidUrl": "URL invalide : elle doit commencer par http:// ou https://"
       },
       "users": {
         "admin": "Admin",
@@ -135,7 +138,19 @@
       "deleteError": "Échec de la suppression",
       "connectionError": "Connexion interrompue. Veuillez réessayer.",
       "timeoutError": "La requête a expiré. Veuillez réessayer.",
-      "createdOn": "Créé le {{date}}"
+      "createdOn": "Créé le {{date}}",
+      "myAccount": "Mon compte",
+      "myAccountHelp": "Le compte avec lequel vous êtes connecté.",
+      "accountInfo": "Informations du compte",
+      "accountInfoHelp": "Identifiant, rôle, statut et dernière adresse de connexion.",
+      "role": "Rôle",
+      "status": "Statut",
+      "statusActive": "Actif",
+      "statusDisabled": "Désactivé",
+      "lastIp": "Dernière IP",
+      "listTitle": "Comptes",
+      "listHelp": "Tous les comptes qui peuvent se connecter à LogviewR.",
+      "you": "Vous"
     },
     "pluginsSection": {
       "title": "Gestion des plugins",
@@ -179,7 +194,8 @@
     "languageOptions": {
       "fr": "Français",
       "en": "English"
-    }
+    },
+    "loading": "Chargement..."
   },
   "regex": {
     "customTitle": "Regex personnalisées",
@@ -231,7 +247,10 @@
     "editorNoMatch": "Aucune correspondance",
     "editorCancel": "Annuler",
     "editorSaving": "Sauvegarde...",
-    "editorSave": "Sauvegarder"
+    "editorSave": "Sauvegarder",
+    "pageTitle": "Regex des logs",
+    "listDescription": "Regex personnalisées enregistrées par fichier de log. Elles remplacent le parseur par défaut pour ce fichier.",
+    "generatorDescription": "Collez une ligne de log : une regex avec groupes de capture est proposée, à copier dans l'éditeur."
   },
   "dashboard": {
     "pageTitle": "LogviewR Dashboard",
@@ -271,8 +290,7 @@
     "errorSummaryProgressTitle": "Fichiers en cours d'analyse",
     "errorSummaryProgressHint": "L'analyse peut prendre jusqu'à 3 minutes. En cas de déconnexion, réduisez la profondeur dans Paramètres > Analyse.",
     "errorSummaryCountWhenDone": "Les comptages par fichier s'afficheront à la fin de l'analyse.",
-    "errorSummaryFromCache": "Cache (il y a {{seconds}} s)",
-    "errorSummaryCacheHint": "Résultat issu du cache (actualisation automatique sous 60 s).",
+    "errorSummaryCacheHint": "Résultat gardé 5 min. « Relancer le scan » relit les fichiers tout de suite.",
     "errorSummaryTimeout": "Requête expirée (timeout). Réduisez la profondeur ou le nombre de fichiers dans Paramètres > Analyse.",
     "errorSummaryExpand": "Déplier",
     "errorSummaryCollapse": "Replier",
@@ -337,7 +355,8 @@
     "searchResultsSummary": "{{count}} résultat(s) dans {{files}} fichier(s)",
     "searchFilesScanned": "{{count}} fichier(s) parcouru(s)",
     "searchOccurrences": "{{count}} occurrence(s)",
-    "errorSummaryShowDetails": "Voir le détail des erreurs"
+    "errorSummaryShowDetails": "Voir le détail des erreurs",
+    "errorSummaryLastScan": "Dernier scan à {{time}}"
   },
   "security": {
     "subTabs": {
@@ -428,7 +447,36 @@
     "activeFeature1": "Protection contre les attaques brute force",
     "activeFeature2": "Blocage automatique des IPs et comptes",
     "activeFeature3": "Notifications de sécurité",
-    "saveSettings": "Sauvegarder les paramètres"
+    "saveSettings": "Sauvegarder les paramètres",
+    "corsRequestsTitle": "Méthodes et en-têtes",
+    "activityLog": {
+      "title": "Journal des événements",
+      "adminRequired": "Accès administrateur requis",
+      "deleteConfirm": "Êtes-vous sûr de vouloir supprimer tous les logs ? Cette action est irréversible.",
+      "deleteDone": "Tous les logs ont été supprimés ({{count}} entrées)",
+      "deleteFailed": "Échec de la suppression",
+      "deleteError": "Erreur lors de la suppression des logs",
+      "refresh": "Actualiser",
+      "empty": "Aucun log trouvé",
+      "byUser": "par {{user}}",
+      "displayTitle": "Affichage",
+      "displayDesc": "Choisissez les événements à afficher dans la liste.",
+      "levelLabel": "Niveau",
+      "levelHelp": "Ne montrer que les événements de ce niveau.",
+      "levelAll": "Tous",
+      "levelInfo": "Info",
+      "levelWarning": "Avertissement",
+      "levelError": "Erreur",
+      "limitLabel": "Nombre d'entrées",
+      "limitHelp": "Les événements les plus récents sont affichés en premier.",
+      "maintenanceTitle": "Maintenance",
+      "maintenanceDesc": "Actions sur le journal stocké en base.",
+      "deleteAll": "Effacer tous les logs",
+      "deleteAllHelp": "Supprime définitivement tout le journal des événements.",
+      "eventsTitle": "Événements",
+      "eventsCount_one": "{{count}} entrée affichée",
+      "eventsCount_other": "{{count}} entrées affichées"
+    }
   },
   "mcp": {
     "title": "Serveur MCP",
@@ -514,7 +562,11 @@
       "deleteSuccess": "Jeton supprimé définitivement",
       "deleteError": "Erreur lors de la suppression du jeton",
       "showToken": "Afficher le jeton",
-      "hideToken": "Masquer le jeton"
+      "hideToken": "Masquer le jeton",
+      "nameLabel": "Nom du jeton",
+      "scopeLabel": "Droits",
+      "expiryTitle": "Durée de validité",
+      "unitDays": "jours"
     },
     "audit": {
       "title": "Journal d'audit des actions MCP",
@@ -694,7 +746,8 @@
       "publishError": "Erreur de publication",
       "testConnection": "Tester la connexion",
       "publishNow": "Publier maintenant",
-      "save": "Enregistrer"
+      "save": "Enregistrer",
+      "connectionTitle": "Connexion au broker"
     }
   },
   "database": {
@@ -789,12 +842,11 @@
       "sqliteManualSub": "sauvegarde manuelle",
       "sqliteManualDesc": "Le fichier SQLite principal contient toute la configuration persistante (utilisateurs, paramètres, logs analysés). Copiez-le régulièrement pour garantir une restauration complète.",
       "dockerVolume": "(volume Docker)"
-    }
+    },
+    "tablesTitle": "Tables utilisées"
   },
   "analysis": {
     "title": "Analyse des Logs",
-    "errorSummarySection": "Page Analyse",
-    "errorSummaryDesc": "Ces réglages contrôlent la page « Analyse » (icône bouclier en bas à gauche, à côté de Stats Logs).",
     "currentSearchWhatIsSearched": "Recherche actuelle : pour Apache, Nginx et NPM sont analysés les fichiers d'erreur et les fichiers access. Sont comptés : [error]/[warn] et les codes HTTP 3xx, 4xx, 5xx.",
     "enableErrorSummary": "Activer l'analyse des journaux d'erreur",
     "enableErrorSummaryDesc": "Affiche l'icône Analyse dans le pied de page et autorise le scan des journaux. Désactivé par défaut. Les options ci-dessous sont conservées si vous réactivez.",
@@ -825,11 +877,17 @@
     "depthNormal": "Normal (1000 lignes)",
     "depthDeep": "Approfondi (2000 lignes)",
     "systemLogsLater": "Pour les logs des plugins système (host-system), on verra plus tard.",
-    "save": "Sauvegarder",
     "saving": "Enregistrement…",
-    "saved": "Configuration enregistrée",
     "savedNextScan": "Configuration enregistrée. Le prochain passage sur la page Analyse lancera un nouveau scan.",
-    "pluginsMustBeEnabled": "Pour Apache et Nginx : le plugin doit être activé dans Paramètres > Plugins et le chemin de base doit contenir des fichiers d'erreur (ex. error.log)."
+    "pluginsMustBeEnabled": "Pour Apache et Nginx : le plugin doit être activé dans Paramètres > Plugins et le chemin de base doit contenir des fichiers d'erreur (ex. error.log).",
+    "loadFailed": "Impossible de charger les réglages d'analyse",
+    "saveFailed": "Échec de l'enregistrement",
+    "autoSave": "Enregistrement automatique",
+    "whenScanRuns": "Quand le scan a-t-il lieu ? Seulement à l'ouverture de la page Analyse et avec le bouton « Relancer le scan ». Le résultat est gardé 5 min, aucun scan ne tourne en arrière-plan.",
+    "cardScanTitle": "Fichiers analysés",
+    "unitFiles": "fichiers",
+    "unitMb": "Mo",
+    "unitAttempts": "essais"
   },
   "notifications": {
     "title": "Notifications",
@@ -881,7 +939,8 @@
       "genericUrl": "URL Endpoint",
       "discordUrlHelp": "Paramètres du serveur → Intégrations → Webhooks dans Discord.",
       "botToken": "Token du Bot",
-      "chatId": "Chat ID"
+      "chatId": "Chat ID",
+      "connectionTitle": "Connexion"
     },
     "events": {
       "title": "Événements déclencheurs",
@@ -912,7 +971,9 @@
       "activeHours": "Plage horaire active",
       "from": "De",
       "to": "à",
-      "serverTime": "(heure serveur)"
+      "serverTime": "(heure serveur)",
+      "fromHour": "Début",
+      "toHour": "Fin"
     },
     "discordOpts": {
       "title": "Options Discord",
@@ -969,6 +1030,11 @@
       "sendTest": "Envoyer un test",
       "save": "Enregistrer",
       "add": "Ajouter"
+    },
+    "units": {
+      "events": "évén.",
+      "failures": "échecs",
+      "perHour": "/ heure"
     }
   },
   "debug": {
@@ -1040,7 +1106,10 @@
     "changelogLoading": "Chargement du changelog…",
     "versionLabel": "Version {{version}}",
     "changelogNotAvailable": "Changelog non disponible.",
-    "changelogHistoryTitle": "Historique des versions"
+    "changelogHistoryTitle": "Historique des versions",
+    "stars": "Étoiles",
+    "forks": "Forks",
+    "openIssues": "Tickets ouverts"
   },
   "logAnalytics": {
     "title": "Stats Logs",
@@ -1721,6 +1790,38 @@
         "name": "Full animation",
         "description": "Arrière-plan animé avec choix d'animation (étoiles, circuit, rubans, vagues)"
       }
+    },
+    "tabs": {
+      "themes": "Thèmes",
+      "colors": "Couleurs et affichage",
+      "animation": "Animation"
+    },
+    "currentTheme": "Thème actuel",
+    "customColorsCount_one": "{{count}} couleur personnalisée",
+    "customColorsCount_other": "{{count}} couleurs personnalisées",
+    "noCustomColors": "Couleurs par défaut du thème",
+    "unsavedLive": "Aperçu en direct, pensez à enregistrer",
+    "animationParamsLive": "Les changements s'appliquent immédiatement",
+    "animationParamsCount_one": "{{count}} paramètre réglable",
+    "animationParamsCount_other": "{{count}} paramètres réglables",
+    "animationParamsUnavailable": "Choisissez une animation avec un thème Black ou Animation pour régler la vitesse et les paramètres.",
+    "colorGroups": {
+      "backgrounds": "Arrière-plans",
+      "text": "Couleurs de texte",
+      "borders": "Couleurs de bordure",
+      "buttons": "Couleurs des boutons"
+    },
+    "colorFields": {
+      "bgPrimary": "Arrière-plan principal",
+      "textPrimary": "Texte principal",
+      "textSecondary": "Texte secondaire",
+      "borderColor": "Bordure",
+      "borderColorLight": "Bordure (claire)",
+      "buttonBg": "Fond du bouton",
+      "buttonText": "Texte du bouton",
+      "buttonActiveBg": "Fond du bouton (actif)",
+      "buttonActiveText": "Texte du bouton (actif)",
+      "buttonBorder": "Bordure du bouton"
     }
   },
   "common": {
@@ -3916,7 +4017,16 @@
     "filesBadge_one": "{{count}} fichier inaccessible",
     "filesBadge_other": "{{count}} fichiers inaccessibles",
     "dirOk": "Dossier lisible",
-    "checking": "Vérification..."
+    "checking": "Vérification...",
+    "short": {
+      "missing": "Introuvable",
+      "folderBlocked": "Dossier bloqué",
+      "unreadable": "Non lisible (droits)",
+      "notAFile": "Pas un fichier",
+      "notAFolder": "Pas un dossier",
+      "outside": "Hors dossiers autorisés",
+      "ok": "Lisible"
+    }
   },
   "logTypes": {
     "access": "Accès",

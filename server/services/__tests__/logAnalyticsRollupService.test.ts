@@ -125,4 +125,31 @@ describe('LogAnalyticsRollupService upsert + getDailyStats', () => {
         assert.deepEqual(row.topUrls, [{ key: '/a', count: 2, percent: 67 }, { key: '/b', count: 1, percent: 33 }]);
         assert.deepEqual(row.topIps, [{ key: '1.1.1.1', count: 2, percent: 67 }, { key: '2.2.2.2', count: 1, percent: 33 }]);
     });
+
+    it('stores hourly counts and returns them for the calendar', () => {
+        const service = new LogAnalyticsRollupService();
+        service.backfillDay('2026-09-10', 'apache', [
+            { ip: '1.1.1.1', status: 200, timestamp: new Date('2026-09-10T03:20:00Z') },
+            { ip: '2.2.2.2', status: 200, timestamp: new Date('2026-09-10T03:40:00Z') }
+        ]);
+        const [row] = LogAnalyticsRollupService.getCalendarRows(['apache'], '2026-09-10', '2026-09-10');
+        assert.equal(row.count, 2);
+        assert.equal(row.hourCounts?.[3], 2);
+    });
+
+    it('backfill never overwrites the totals of a row written before v0.18.8', () => {
+        getDatabase().prepare("INSERT INTO log_daily_stats (date, plugin_id, count, unique_ips) VALUES ('2026-09-11', 'npm', 500, 40)").run();
+        const service = new LogAnalyticsRollupService();
+        service.backfillDay('2026-09-11', 'npm', []); // raw logs of that day are gone
+        const [row] = LogAnalyticsRollupService.getCalendarRows(['npm'], '2026-09-11', '2026-09-11');
+        assert.equal(row.count, 500);
+        assert.deepEqual(row.hourCounts, []); // checked, no hourly data: not rescanned again
+    });
+
+    it('a backfilled zero day is stored as checked, not left missing', () => {
+        new LogAnalyticsRollupService().backfillDay('2026-09-12', 'apache', []);
+        const [row] = LogAnalyticsRollupService.getCalendarRows(['apache'], '2026-09-12', '2026-09-12');
+        assert.equal(row.count, 0);
+        assert.equal(row.hourCounts?.length, 24);
+    });
 });

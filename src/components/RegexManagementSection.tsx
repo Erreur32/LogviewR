@@ -1,13 +1,15 @@
 /**
- * Regex Management Section
- * 
- * Component for managing custom regex patterns in Administration settings
+ * Administration > Plugins > Regex (/settings/regex)
+ *
+ * Lists the custom regexes saved per log file (test, edit, delete) and offers a regex
+ * generator from a pasted log line. Layout: one card per topic (model: /settings/analysis).
  */
 
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Code, Edit2, Trash2, Play, Copy, CheckCircle2, AlertCircle, Loader2, Sparkles } from 'lucide-react';
-import { Section, SettingRow } from './SettingsSection';
+import { Section } from './SettingsSection';
+import { SettingsCard, SettingBlock, FIELD_CLASS } from './settings/SettingsUi';
 import { api } from '../api/client';
 import { RegexEditorModal } from './modals/RegexEditorModal';
 import { usePluginStore } from '../stores/pluginStore';
@@ -170,6 +172,8 @@ export const RegexManagementSection: React.FC = () => {
         }
     };
 
+    const isArchive = (filePath: string) => filePath.endsWith('.gz') || filePath.endsWith('.bz2') || filePath.endsWith('.xz');
+
     const totalRegexCount = Object.values(customRegexes).reduce((sum, regexes) => sum + regexes.length, 0);
 
     const countBadge = totalRegexCount > 0 ? (
@@ -178,175 +182,133 @@ export const RegexManagementSection: React.FC = () => {
         </span>
     ) : null;
 
+    const iconButton = 'p-1.5 rounded-lg border border-transparent hover:border-gray-700 hover:bg-[#161b22] transition-colors';
+
     return (
         <>
-            {/* Liste des regex custom */}
-            <Section title={t('regex.customTitle')} icon={Code} iconColor="purple" collapsible badge={countBadge}>
-                {isLoading ? (
-                    <div className="flex items-center justify-center py-8">
-                        <Loader2 size={24} className="text-gray-400 animate-spin" />
-                    </div>
-                ) : error ? (
-                    <div className="flex items-center gap-2 text-red-400 py-4">
-                        <AlertCircle size={18} />
-                        <span>{error}</span>
-                    </div>
-                ) : totalRegexCount === 0 ? (
-                    <div className="text-center py-8 text-gray-400">
-                        <Code size={32} className="mx-auto mb-3 opacity-50" />
-                        <p>{t('regex.noCustomConfigured')}</p>
-                    </div>
-                ) : (
-                    <div className="space-y-6">
-                        {Object.entries(customRegexes).map(([pluginId, regexes]) => (
-                            <div key={pluginId} className="border border-theme rounded-lg p-4">
-                                <div className="flex items-center justify-between mb-3">
-                                    <h4 className="font-medium text-theme-primary flex items-center gap-2">
-                                        <Code size={16} className="text-purple-400" />
-                                        {getPluginName(pluginId)}
-                                    </h4>
-                                    <span className="text-xs text-gray-400">
-                                        {t('regex.regexCount', { count: regexes.filter(r => !r.filePath.endsWith('.gz') && !r.filePath.endsWith('.bz2') && !r.filePath.endsWith('.xz')).length })}
-                                    </span>
-                                </div>
-                                
-                                <div className="space-y-3">
-                                    {regexes.filter(regex => !regex.filePath.endsWith('.gz') && !regex.filePath.endsWith('.bz2') && !regex.filePath.endsWith('.xz')).map((regex, index) => (
-                                        <div
-                                            key={`${regex.filePath}-${index}`}
-                                            className="bg-theme-secondary rounded-lg p-3 border border-theme"
-                                        >
-                                            <div className="flex items-start justify-between gap-3 mb-2">
-                                                <div className="flex-1 min-w-0">
-                                                    <div className="text-sm font-mono text-gray-300 truncate mb-1" title={regex.filePath}>
-                                                        {regex.filePath}
+            <Section title={t('regex.pageTitle')} icon={Code} iconColor="purple" badge={countBadge}>
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+                    {/* Saved custom regexes, grouped by plugin */}
+                    <SettingsCard icon={Code} color="bg-purple-500/15 text-purple-400" title={t('regex.customTitle')} description={t('regex.listDescription')}>
+                        {isLoading ? (
+                            <div className="flex items-center justify-center py-8">
+                                <Loader2 size={24} className="text-gray-400 animate-spin" />
+                            </div>
+                        ) : error ? (
+                            <div className="flex items-center gap-2 text-sm text-red-400 py-4">
+                                <AlertCircle size={16} />
+                                <span>{error}</span>
+                            </div>
+                        ) : totalRegexCount === 0 ? (
+                            <div className="text-center py-8 text-sm text-gray-500">
+                                <Code size={28} className="mx-auto mb-3 opacity-50" />
+                                <p>{t('regex.noCustomConfigured')}</p>
+                            </div>
+                        ) : (
+                            Object.entries(customRegexes).map(([pluginId, regexes]) => {
+                                const visible = regexes.filter(r => !isArchive(r.filePath));
+                                return (
+                                    <SettingBlock key={pluginId} icon={Code} label={getPluginName(pluginId)} help={t('regex.regexCount', { count: visible.length })}>
+                                        <div className="space-y-2">
+                                            {visible.map((regex, index) => (
+                                                <div key={`${regex.filePath}-${index}`} className="rounded-lg border lv-border lv-inset p-3">
+                                                    <div className="flex items-start justify-between gap-3">
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="text-sm font-mono text-gray-200 truncate" title={regex.filePath}>
+                                                                {regex.filePath}
+                                                            </div>
+                                                            <div className="text-xs text-gray-500 mt-0.5">
+                                                                {t('regex.type')}: {regex.logType}
+                                                                {regex.updatedAt && (
+                                                                    <span className="ml-2">
+                                                                        • {new Date(regex.updatedAt).toLocaleDateString(i18n.language === 'fr' ? 'fr-FR' : 'en-GB')}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                        <div className="flex items-center gap-1 shrink-0">
+                                                            <button type="button" onClick={() => handleTest(regex)} className={iconButton} title={t('regex.testRegex')} aria-label={t('regex.testRegex')}>
+                                                                <Play size={15} className="text-blue-400" />
+                                                            </button>
+                                                            <button type="button" onClick={() => handleEdit(regex)} className={iconButton} title={t('regex.editRegex')} aria-label={t('regex.editRegex')}>
+                                                                <Edit2 size={15} className="text-yellow-400" />
+                                                            </button>
+                                                            <button type="button" onClick={() => handleDelete(regex.pluginId, regex.filePath)} className={iconButton} title={t('regex.deleteRegex')} aria-label={t('regex.deleteRegex')}>
+                                                                <Trash2 size={15} className="text-red-400" />
+                                                            </button>
+                                                        </div>
                                                     </div>
-                                                    <div className="text-xs text-gray-400 mb-2">
-                                                        {t('regex.type')}: {regex.logType}
-                                                        {regex.updatedAt && (
-                                                            <span className="ml-2">
-                                                                • {new Date(regex.updatedAt).toLocaleDateString(i18n.language === 'fr' ? 'fr-FR' : 'en-GB')}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <div className="text-xs font-mono text-gray-500 bg-[#1a1a1a] p-2 rounded border border-gray-800 break-all">
+                                                    <div className="mt-2 text-xs font-mono text-gray-400 lv-muted px-2 py-1.5 rounded border lv-border break-all">
                                                         {regex.regex}
                                                     </div>
                                                 </div>
-                                                
-                                                <div className="flex items-center gap-2 flex-shrink-0">
-                                                    <button
-                                                        onClick={() => handleTest(regex)}
-                                                        className="p-2 hover:bg-theme-primary rounded-lg transition-colors"
-                                                        title={t('regex.testRegex')}
-                                                    >
-                                                        <Play size={16} className="text-blue-400" />
-                                                    </button>
-                                                    <button
-                                                        onClick={() => handleEdit(regex)}
-                                                        className="p-2 hover:bg-theme-primary rounded-lg transition-colors"
-                                                        title={t('regex.editRegex')}
-                                                    >
-                                                        <Edit2 size={16} className="text-yellow-400" />
-                                                    </button>
-                                                    <button
-                                                        onClick={() => handleDelete(regex.pluginId, regex.filePath)}
-                                                        className="p-2 hover:bg-theme-primary rounded-lg transition-colors"
-                                                        title={t('regex.deleteRegex')}
-                                                    >
-                                                        <Trash2 size={16} className="text-red-400" />
-                                                    </button>
-                                                </div>
-                                            </div>
+                                            ))}
                                         </div>
-                                    ))}
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </Section>
-
-            {/* Générateur de regex */}
-            <Section title={t('regex.generatorTitle')} icon={Sparkles} iconColor="purple" collapsible>
-                <div className="space-y-4">
-                    <div>
-                        <label className="block text-sm font-medium text-theme-primary mb-2">
-                            {t('regex.pasteLogLine')}
-                        </label>
-                        <textarea
-                            value={logLine}
-                            onChange={(e) => setLogLine(e.target.value)}
-                            placeholder={t('regex.pasteLogLinePlaceholder')}
-                            className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-sm font-mono focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20"
-                            rows={3}
-                        />
-                    </div>
-
-                    <button
-                        onClick={handleGenerateRegex}
-                        disabled={!logLine.trim() || isGenerating}
-                        className="flex items-center gap-2 px-4 py-2 bg-purple-500 hover:bg-purple-600 disabled:bg-gray-700 disabled:cursor-not-allowed text-white rounded-lg transition-colors"
-                    >
-                        {isGenerating ? (
-                            <>
-                                <Loader2 size={16} className="animate-spin" />
-                                <span>{t('regex.generating')}</span>
-                            </>
-                        ) : (
-                            <>
-                                <Sparkles size={16} />
-                                <span>{t('regex.generateButton')}</span>
-                            </>
+                                    </SettingBlock>
+                                );
+                            })
                         )}
-                    </button>
+                    </SettingsCard>
 
-                    {generateError && (
-                        <div className="flex items-center gap-2 text-red-400 text-sm">
-                            <AlertCircle size={16} />
-                            <span>{generateError}</span>
-                        </div>
-                    )}
-
-                    {generatedRegex && (
-                        <div className="space-y-4 p-4 bg-theme-secondary rounded-lg border border-theme">
-                            <div className="flex items-center justify-between">
-                                <h4 className="font-medium text-theme-primary">{t('regex.generatedRegex')}</h4>
-                                <button
-                                    onClick={handleCopyRegex}
-                                    className="flex items-center gap-2 px-3 py-1.5 bg-theme-primary hover:bg-theme-tertiary rounded-lg transition-colors text-sm"
-                                >
-                                    {copied ? (
-                                        <>
-                                            <CheckCircle2 size={14} className="text-green-400" />
-                                            <span className="text-green-400">{t('regex.copied')}</span>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Copy size={14} />
-                                            <span>{t('regex.copy')}</span>
-                                        </>
+                    {/* Regex generator */}
+                    <SettingsCard icon={Sparkles} color="bg-violet-500/15 text-violet-300" title={t('regex.generatorTitle')} description={t('regex.generatorDescription')}>
+                        <SettingBlock label={t('regex.pasteLogLine')}>
+                            <textarea
+                                value={logLine}
+                                onChange={(e) => setLogLine(e.target.value)}
+                                placeholder={t('regex.pasteLogLinePlaceholder')}
+                                aria-label={t('regex.pasteLogLine')}
+                                className={`${FIELD_CLASS} w-full font-mono`}
+                                rows={3}
+                            />
+                            <div className="flex flex-wrap items-center justify-between gap-3 mt-3">
+                                <div className="min-w-0">
+                                    {generateError && (
+                                        <span className="flex items-center gap-1.5 text-xs text-red-400">
+                                            <AlertCircle size={14} />
+                                            {generateError}
+                                        </span>
                                     )}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleGenerateRegex}
+                                    disabled={!logLine.trim() || isGenerating}
+                                    className="flex items-center gap-2 px-4 py-1.5 text-sm bg-purple-500 hover:bg-purple-600 disabled:bg-gray-700 disabled:text-gray-400 disabled:cursor-not-allowed text-white rounded-lg transition-colors"
+                                >
+                                    {isGenerating ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+                                    <span>{isGenerating ? t('regex.generating') : t('regex.generateButton')}</span>
                                 </button>
                             </div>
+                        </SettingBlock>
 
-                            <div className="space-y-2">
+                        {generatedRegex && (
+                            <div className="py-3.5 space-y-3">
+                                <div className="flex items-center justify-between gap-3">
+                                    <p className="text-sm font-medium text-gray-100">{t('regex.generatedRegex')}</p>
+                                    <button
+                                        type="button"
+                                        onClick={handleCopyRegex}
+                                        className="flex items-center gap-1.5 px-3 py-1 rounded-lg border border-gray-700 lv-muted hover:border-gray-600 text-xs text-gray-200 transition-colors"
+                                    >
+                                        {copied ? <CheckCircle2 size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                                        <span className={copied ? 'text-emerald-400' : ''}>{copied ? t('regex.copied') : t('regex.copy')}</span>
+                                    </button>
+                                </div>
+
                                 <div>
-                                    <label className="block text-xs text-gray-400 mb-1">{t('regex.regexLabel')}</label>
-                                    <div className="text-xs font-mono text-gray-300 bg-[#1a1a1a] p-3 rounded border border-gray-800 break-all">
+                                    <p className="text-xs text-gray-500 mb-1">{t('regex.regexLabel')}</p>
+                                    <div className="text-xs font-mono text-gray-300 lv-inset p-3 rounded-lg border lv-border break-all">
                                         {generatedRegex.regex}
                                     </div>
                                 </div>
 
                                 {generatedRegex.groups.length > 0 && (
                                     <div>
-                                        <label className="block text-xs text-gray-400 mb-1">{t('regex.capturedGroups')}</label>
-                                        <div className="flex flex-wrap gap-2">
+                                        <p className="text-xs text-gray-500 mb-1">{t('regex.capturedGroups')}</p>
+                                        <div className="flex flex-wrap gap-1.5">
                                             {generatedRegex.groups.map((group, idx) => (
-                                                <span
-                                                    key={idx}
-                                                    className="px-2 py-1 bg-purple-500/20 text-purple-300 rounded text-xs font-mono"
-                                                >
+                                                <span key={idx} className="px-2 py-0.5 bg-purple-500/15 text-purple-300 rounded text-xs font-mono">
                                                     {group}
                                                 </span>
                                             ))}
@@ -356,20 +318,20 @@ export const RegexManagementSection: React.FC = () => {
 
                                 {Object.keys(generatedRegex.testResult).length > 0 && (
                                     <div>
-                                        <label className="block text-xs text-gray-400 mb-1">{t('regex.testResult')}</label>
-                                        <div className="space-y-1">
+                                        <p className="text-xs text-gray-500 mb-1">{t('regex.testResult')}</p>
+                                        <div className="rounded-lg border lv-border lv-inset divide-y lv-divide">
                                             {Object.entries(generatedRegex.testResult).map(([key, value]) => (
-                                                <div key={key} className="text-xs font-mono">
-                                                    <span className="text-purple-400">{key}:</span>{' '}
-                                                    <span className="text-gray-300">{value || t('regex.empty')}</span>
+                                                <div key={key} className="grid grid-cols-[8rem_minmax(0,1fr)] gap-3 px-3 py-1.5 text-xs font-mono">
+                                                    <span className="text-purple-400 truncate" title={key}>{key}</span>
+                                                    <span className="text-gray-300 break-all">{value || t('regex.empty')}</span>
                                                 </div>
                                             ))}
                                         </div>
                                     </div>
                                 )}
                             </div>
-                        </div>
-                    )}
+                        )}
+                    </SettingsCard>
                 </div>
             </Section>
 
@@ -391,7 +353,7 @@ export const RegexManagementSection: React.FC = () => {
                 />
             )}
 
-            {/* Test Modal - réutiliser RegexEditorModal en mode test uniquement */}
+            {/* Test modal: reuses RegexEditorModal for testing only */}
             {testingRegex && (
                 <RegexEditorModal
                     isOpen={testModalOpen}

@@ -80,6 +80,8 @@ export interface ErrorSummaryResult {
     enabledPlugins?: string[];
     fromCache?: boolean;
     cacheAgeMs?: number;
+    /** When the scan behind this result ran (client clock, from cacheAgeMs). */
+    scannedAt?: number;
 }
 
 interface ErrorFilesCardProps {
@@ -139,7 +141,8 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                 skippedLargeFiles: res.skippedLargeFiles ?? [],
                 enabledPlugins: res.enabledPlugins ?? [],
                 fromCache: res.fromCache,
-                cacheAgeMs: res.cacheAgeMs ?? 0
+                cacheAgeMs: res.cacheAgeMs ?? 0,
+                scannedAt: Date.now() - (res.cacheAgeMs ?? 0)
             });
             } else {
                 setError(response.error?.message ?? 'Failed to load error summary');
@@ -354,9 +357,9 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                     {data?.files?.length || manuallyAnalyzedFiles.length
                         ? t('dashboard.errorSummaryErrorsFound', { count: totalErrors })
                         : t('dashboard.errorSummarySubtitle')}
-                    {data?.fromCache && data.cacheAgeMs != null && (
-                        <span className="ml-2 text-cyan-400/90" title={t('dashboard.errorSummaryCacheHint')}>
-                            ({t('dashboard.errorSummaryFromCache', { seconds: Math.round(data.cacheAgeMs / 1000) })})
+                    {data?.scannedAt != null && (
+                        <span className="ml-2 text-gray-500" title={t('dashboard.errorSummaryCacheHint')}>
+                            · {t('dashboard.errorSummaryLastScan', { time: new Date(data.scannedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) })}
                         </span>
                     )}
                 </p>

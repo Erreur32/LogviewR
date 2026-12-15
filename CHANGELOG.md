@@ -5,6 +5,39 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.8] - 2026-12-15
+
+### For users
+
+- **Log stats calendar opens in an instant:** the calendar (heatmap, day of week, hour x day) used to reread every log file of the year, compressed ones included (about 2 s and 130 files on a small server). It now reads the daily summary saved in the database: about 5 ms. Only days the summary does not hold are read from the files, once: past days found that way are saved, so days whose log files were later rotated away stay on the calendar. The refresh button also rereads today from the files.
+- **Days back on the calendar:** days that were missing because their log files had been rotated or compressed come back as soon as the summary has them.
+- **New look for every Administration screen and the dashboard:** General, Plugins (cards, options, Regex, BanviewR), Analysis, Notifications, Theme, Security (Users, Protection, Network, Logs), Metrics, Database, MCP and Info, plus the `/profile` and `/users` pages and the dashboard widgets now share one layout: one card per topic with a lighter header, every setting on one row with its control in a right column (all fields line up), numbers with their unit, switches instead of checkboxes, the same sub-tab bar everywhere. All settings and behaviors are kept.
+- **Plugin options open in a window:** clicking a plugin card opens its options in a large window over the page (closed with X, Escape or a click outside) instead of a long panel pushing the page down. Changes are still saved automatically, also when the window closes; `/settings/plugins/<plugin>` still opens it directly.
+- **Theme screen reorganized:** sub-tabs (Themes, Colors and display, Animation), a theme gallery with previews, and custom colors and animation settings edited in a window with live preview.
+- **These screens follow the theme:** cards, headers, borders and fields take the colors of the selected theme and the custom colors of the Theme screen (they were fixed to the Dark colors).
+- **MCP tab moved before Info** in the Administration tabs. `/settings/regex` opens the Regex sub-tab directly.
+- **Number fields:** a value can be typed freely (for example 10 in a field whose minimum is 3); it is checked when leaving the field.
+- **General settings** are no longer saved again just by opening the screen.
+- **Administration > Analysis redesigned:** the master switch on top with the auto-save state, a line telling when the scan runs (only when the Analysis page is opened or with "Rescan", result kept 5 min, nothing runs in the background), then two cards side by side, "Files scanned" and "Security check". Every setting is one row with its control in a right column, so all fields line up; numbers show their unit (files, MB, attempts); plugins are picked with buttons; options that depend on another one are indented and greyed when it is off.
+- **Analysis page:** the scan result is now kept 5 minutes instead of 60 s ("Rescan" still reads the files right away), and the page shows the time of the last scan ("Last scan at 16:42") instead of "Cache (42 s ago)".
+- **Plugin settings, host system files:** a default file missing on the machine (for example `/var/log/mail.err`, which only exists with a mail server such as Postfix) is now greyed with "not on this system" and no longer counts in the "N files unreachable" warning under the logs folder, even when it was enabled before. That count line is gone: the warning is now written on the file row itself, next to the icon ("Not found", "Not readable (permissions)"...), with the full cause on hover.
+- **Update check no longer burns the GitHub quota:** a successful check was never cached, so every app load and every visit to the settings asked GitHub again (2 or 3 requests), and the anonymous quota (60 per hour, shared by every machine behind the same IP) ran out. Results are now cached for the chosen frequency, and when GitHub says the quota is spent, LogviewR waits for its reset time instead of asking again.
+
+### Security
+
+- `GET /api/settings/analysis` returned the whole analysis configuration (IP allowlist included) to any signed-in user. Non-admins now only get `errorSummaryEnabled`, which the footer needs.
+
+### Technical
+
+- `log_daily_stats.hour_counts` (new column, JSON array of 24 UTC hours; NULL = row written before v0.18.8, `[]` = checked, raw logs gone). `logAnalyticsRollupService`: hourly counts in `aggregateEntries`, `backfillDay` (inserts a missing past day; on an older row only fills `hour_counts`, never the totals), `getCalendarRows`.
+- `server/services/logAnalyticsCalendarService.ts` (calendar moved out of `logAnalyticsService.ts`): rollup first, raw scan plugin by plugin for missing days, 60 s cache; response adds `sources` (`rollupDays`, `rawDays`) and `visitorsApproximate`. Pure merge helpers in `calendarSources.ts`, with tests.
+- `src/components/settings/SettingsUi.tsx`: shared blocks of the Administration screens and dashboard (`SettingsCard`, `CollapsibleCard`, `SettingRow`, `SettingBlock`, `NumberField`, `Switch`, `SaveStatus`, `MasterBar`, `SubTabBar`, `RowValue`, `SettingsModal`). Plain `<div>`s: themes style every `<header>` element, which broke the card corners. Colors through `.lv-card`, `.lv-card-head`, `.lv-muted`, `.lv-inset`, `.lv-border`, `.lv-divide` (theme variables, `styles/themes.css`).
+- `SettingsPage.tsx` (about 4150 lines down to about 370): screens moved to `GeneralSection`, `DatabaseSection`, `NotificationsSection`, `InfoSettingsSection`, `UsersManagementSection`, `AnalysisSettingsSection`; dead `UserProfileSection`, `PluginPrioritySection` and orphan state removed. `ThemeSection` split under `components/theme/`, plugin panel blocks in `components/plugins/PluginPanelUi.tsx`.
+- Toasts above windows (`z-[10001]`); plugin panel "saved" bubbles positioned in viewport coordinates.
+- `AnalysisSettingsSection.tsx` (out of `SettingsPage.tsx`). `PathAccessBadge` gets a `short` label (`logAccess.short.*`).
+- `updates.ts`: every answer of `/api/updates/check` goes through one `reply()` that caches successful results; in-memory pause until `x-ratelimit-reset` after a 403/429.
+- i18n: `analysis.loadFailed`, `saveFailed`, `autoSave`, `whenScanRuns`, `cardScanTitle`, `unitFiles`, `unitMb`, `unitAttempts`, `logAccess.short.*`; unused `analysis.errorSummarySection`, `errorSummaryDesc`, `save`, `saved` removed.
+
 ## [0.18.7] - 2026-12-15
 
 ### For users

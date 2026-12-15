@@ -97,7 +97,9 @@
         "autoSaveInProgress": "Auto-save in progress...",
         "logViewerMaxLinesTitle": "Log viewer – maximum lines per file",
         "logViewerMaxLinesDescription": "Maximum number of lines the log viewer will read per request (parsed and raw views). Higher values show more history but may slow down display on very large files.",
-        "logViewerMaxLinesUnit": "lines"
+        "logViewerMaxLinesUnit": "lines",
+        "defaultFail2banTab": "Default tab",
+        "defaultFail2banTabDescription": "Tab shown when the Fail2ban page opens"
       },
       "network": {
         "publicUrlLabel": "Public URL (Domain)",
@@ -108,7 +110,8 @@
         "unsavedChangesHint": "You have modified settings. Remember to click \"Save\" to save your changes.",
         "note": "Note:",
         "formatExpected": "Expected format: https://your-domain.com or http://your-domain.com",
-        "leaveEmptyForLocal": "Leave empty to use local IP or default values"
+        "leaveEmptyForLocal": "Leave empty to use local IP or default values",
+        "invalidUrl": "Invalid URL: it must start with http:// or https://"
       },
       "users": {
         "admin": "Admin",
@@ -135,7 +138,19 @@
       "deleteError": "Failed to delete",
       "connectionError": "Connection interrupted. Please try again.",
       "timeoutError": "Request timed out. Please try again.",
-      "createdOn": "Created on {{date}}"
+      "createdOn": "Created on {{date}}",
+      "myAccount": "My account",
+      "myAccountHelp": "The account you are signed in with.",
+      "accountInfo": "Account details",
+      "accountInfoHelp": "ID, role, status and last sign-in address.",
+      "role": "Role",
+      "status": "Status",
+      "statusActive": "Active",
+      "statusDisabled": "Disabled",
+      "lastIp": "Last IP",
+      "listTitle": "Accounts",
+      "listHelp": "Every account that can sign in to LogviewR.",
+      "you": "You"
     },
     "pluginsSection": {
       "title": "Plugin management",
@@ -179,7 +194,8 @@
     "languageOptions": {
       "fr": "Français",
       "en": "English"
-    }
+    },
+    "loading": "Loading..."
   },
   "regex": {
     "customTitle": "Custom regexes",
@@ -231,7 +247,10 @@
     "editorNoMatch": "No match",
     "editorCancel": "Cancel",
     "editorSaving": "Saving...",
-    "editorSave": "Save"
+    "editorSave": "Save",
+    "pageTitle": "Log regexes",
+    "listDescription": "Custom regexes saved per log file. They replace the default parser for that file.",
+    "generatorDescription": "Paste a log line to get a regex with capture groups, ready to copy into the editor."
   },
   "dashboard": {
     "pageTitle": "LogviewR Dashboard",
@@ -271,8 +290,7 @@
     "errorSummaryProgressTitle": "Files being analyzed",
     "errorSummaryProgressHint": "Analysis may take up to 3 minutes. If it times out, reduce the check depth in Settings > Analysis.",
     "errorSummaryCountWhenDone": "Counts per file will appear when the analysis finishes.",
-    "errorSummaryFromCache": "Cache ({{seconds}} s ago)",
-    "errorSummaryCacheHint": "Result from cache (refreshes within 60 s).",
+    "errorSummaryCacheHint": "Result kept 5 min. \"Rescan\" reads the files again right away.",
     "errorSummaryTimeout": "Request timed out. Reduce check depth or file count in Settings > Analysis.",
     "errorSummaryExpand": "Expand",
     "errorSummaryCollapse": "Collapse",
@@ -337,7 +355,8 @@
     "searchResultsSummary": "{{count}} result(s) in {{files}} file(s)",
     "searchFilesScanned": "{{count}} file(s) scanned",
     "searchOccurrences": "{{count}} occurrence(s)",
-    "errorSummaryShowDetails": "Show error details"
+    "errorSummaryShowDetails": "Show error details",
+    "errorSummaryLastScan": "Last scan at {{time}}"
   },
   "security": {
     "subTabs": {
@@ -428,7 +447,36 @@
     "activeFeature1": "Brute force attack protection",
     "activeFeature2": "Automatic IP and account blocking",
     "activeFeature3": "Security notifications",
-    "saveSettings": "Save settings"
+    "saveSettings": "Save settings",
+    "corsRequestsTitle": "Methods and headers",
+    "activityLog": {
+      "title": "Event log",
+      "adminRequired": "Administrator access required",
+      "deleteConfirm": "Are you sure you want to delete all logs? This cannot be undone.",
+      "deleteDone": "All logs have been deleted ({{count}} entries)",
+      "deleteFailed": "Deletion failed",
+      "deleteError": "Error while deleting the logs",
+      "refresh": "Refresh",
+      "empty": "No logs found",
+      "byUser": "by {{user}}",
+      "displayTitle": "Display",
+      "displayDesc": "Choose which events are shown in the list.",
+      "levelLabel": "Level",
+      "levelHelp": "Only show events of this level.",
+      "levelAll": "All",
+      "levelInfo": "Info",
+      "levelWarning": "Warning",
+      "levelError": "Error",
+      "limitLabel": "Number of entries",
+      "limitHelp": "The most recent events are shown first.",
+      "maintenanceTitle": "Maintenance",
+      "maintenanceDesc": "Actions on the log stored in the database.",
+      "deleteAll": "Clear all logs",
+      "deleteAllHelp": "Permanently deletes the whole event log.",
+      "eventsTitle": "Events",
+      "eventsCount_one": "{{count}} entry shown",
+      "eventsCount_other": "{{count}} entries shown"
+    }
   },
   "mcp": {
     "title": "MCP server",
@@ -514,7 +562,11 @@
       "deleteSuccess": "Token permanently deleted",
       "deleteError": "Error while deleting the token",
       "showToken": "Show token",
-      "hideToken": "Hide token"
+      "hideToken": "Hide token",
+      "nameLabel": "Token name",
+      "scopeLabel": "Permissions",
+      "expiryTitle": "Validity",
+      "unitDays": "days"
     },
     "audit": {
       "title": "MCP action audit log",
@@ -694,7 +746,8 @@
       "publishError": "Publish error",
       "testConnection": "Test connection",
       "publishNow": "Publish now",
-      "save": "Save"
+      "save": "Save",
+      "connectionTitle": "Broker connection"
     }
   },
   "database": {
@@ -789,12 +842,11 @@
       "sqliteManualSub": "manual backup",
       "sqliteManualDesc": "The main SQLite file holds all persistent configuration (users, settings, parsed logs). Copy it regularly to guarantee a full restore.",
       "dockerVolume": "(Docker volume)"
-    }
+    },
+    "tablesTitle": "Tables used"
   },
   "analysis": {
     "title": "Log Analysis",
-    "errorSummarySection": "Analysis page",
-    "errorSummaryDesc": "These settings control the \"Analysis\" page (shield icon at the bottom left, next to Log stats).",
     "currentSearchWhatIsSearched": "Current search: for Apache, Nginx and NPM both error and access log files are scanned. Counted: [error]/[warn] and HTTP status codes 3xx, 4xx, 5xx.",
     "enableErrorSummary": "Enable error log analysis",
     "enableErrorSummaryDesc": "Shows the Analysis icon in the footer and allows the log scan. Off by default. Options below are kept if you re-enable.",
@@ -825,11 +877,17 @@
     "depthNormal": "Normal (1000 lines)",
     "depthDeep": "Deep (2000 lines)",
     "systemLogsLater": "For system log plugins (host-system), to be handled later.",
-    "save": "Save",
     "saving": "Saving…",
-    "saved": "Configuration saved",
     "savedNextScan": "Configuration saved. The next visit to the Analysis page runs a new scan.",
-    "pluginsMustBeEnabled": "For Apache and Nginx: the plugin must be enabled in Settings > Plugins and the base path must contain error log files (e.g. error.log)."
+    "pluginsMustBeEnabled": "For Apache and Nginx: the plugin must be enabled in Settings > Plugins and the base path must contain error log files (e.g. error.log).",
+    "loadFailed": "Could not load the analysis settings",
+    "saveFailed": "Save failed",
+    "autoSave": "Saved automatically",
+    "whenScanRuns": "When does the scan run? Only when the Analysis page is opened and with the \"Run a new scan\" button. The result is kept 5 min; no scan runs in the background.",
+    "cardScanTitle": "Scanned files",
+    "unitFiles": "files",
+    "unitMb": "MB",
+    "unitAttempts": "tries"
   },
   "notifications": {
     "title": "Notifications",
@@ -881,7 +939,8 @@
       "genericUrl": "Endpoint URL",
       "discordUrlHelp": "Server Settings → Integrations → Webhooks in Discord.",
       "botToken": "Bot Token",
-      "chatId": "Chat ID"
+      "chatId": "Chat ID",
+      "connectionTitle": "Connection"
     },
     "events": {
       "title": "Trigger events",
@@ -912,7 +971,9 @@
       "activeHours": "Active hours window",
       "from": "From",
       "to": "to",
-      "serverTime": "(server time)"
+      "serverTime": "(server time)",
+      "fromHour": "Start",
+      "toHour": "End"
     },
     "discordOpts": {
       "title": "Discord options",
@@ -969,6 +1030,11 @@
       "sendTest": "Send a test",
       "save": "Save",
       "add": "Add"
+    },
+    "units": {
+      "events": "events",
+      "failures": "failures",
+      "perHour": "/ hour"
     }
   },
   "debug": {
@@ -1040,7 +1106,10 @@
     "changelogLoading": "Loading changelog…",
     "versionLabel": "Version {{version}}",
     "changelogNotAvailable": "Changelog not available.",
-    "changelogHistoryTitle": "Version history"
+    "changelogHistoryTitle": "Version history",
+    "stars": "Stars",
+    "forks": "Forks",
+    "openIssues": "Open issues"
   },
   "logAnalytics": {
     "title": "Log Stats",
@@ -1722,6 +1791,38 @@
         "name": "Full animation",
         "description": "Animated background with choice of animation (stars, circuit, ribbons, waves)"
       }
+    },
+    "tabs": {
+      "themes": "Themes",
+      "colors": "Colors and display",
+      "animation": "Animation"
+    },
+    "currentTheme": "Current theme",
+    "customColorsCount_one": "{{count}} custom color",
+    "customColorsCount_other": "{{count}} custom colors",
+    "noCustomColors": "Theme default colors",
+    "unsavedLive": "Live preview, remember to save",
+    "animationParamsLive": "Changes apply immediately",
+    "animationParamsCount_one": "{{count}} adjustable parameter",
+    "animationParamsCount_other": "{{count}} adjustable parameters",
+    "animationParamsUnavailable": "Pick an animation with a Black or Animation theme to adjust the speed and parameters.",
+    "colorGroups": {
+      "backgrounds": "Backgrounds",
+      "text": "Text colors",
+      "borders": "Border colors",
+      "buttons": "Button colors"
+    },
+    "colorFields": {
+      "bgPrimary": "Main background",
+      "textPrimary": "Main text",
+      "textSecondary": "Secondary text",
+      "borderColor": "Border",
+      "borderColorLight": "Border (light)",
+      "buttonBg": "Button background",
+      "buttonText": "Button text",
+      "buttonActiveBg": "Button background (active)",
+      "buttonActiveText": "Button text (active)",
+      "buttonBorder": "Button border"
     }
   },
   "common": {
@@ -3917,7 +4018,16 @@
     "filesBadge_one": "{{count}} file not accessible",
     "filesBadge_other": "{{count}} files not accessible",
     "dirOk": "Folder readable",
-    "checking": "Checking..."
+    "checking": "Checking...",
+    "short": {
+      "missing": "Not found",
+      "folderBlocked": "Folder blocked",
+      "unreadable": "Not readable (permissions)",
+      "notAFile": "Not a file",
+      "notAFolder": "Not a folder",
+      "outside": "Outside allowed folders",
+      "ok": "Readable"
+    }
   },
   "logTypes": {
     "access": "Access",

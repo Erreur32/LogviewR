@@ -8,7 +8,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { History, FileText, ChevronDown, ChevronUp, Star } from 'lucide-react';
+import { History, FileText, Star } from 'lucide-react';
+import { CollapsibleCard, SubTabBar } from '../settings/SettingsUi';
 import { LOGFILE_HISTORY_KEY, type LogFileHistoryEntry } from '../modals/LogFileHistoryModal';
 import { getPluginIcon, getPluginName } from '../../utils/pluginIcons';
 import { useFavoritesStore } from '../../stores/favoritesStore';
@@ -85,95 +86,73 @@ export const LogHistoryCard: React.FC<LogHistoryCardProps> = ({ onOpenLog, osTyp
             viewCount: h.viewCount ?? 1,
         }));
 
-    const tabButton = (id: QuickTab, icon: React.ReactNode, label: string, count: number) => (
-        <button
-            type="button"
-            onClick={() => setTab(id)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg transition-colors ${
-                activeTab === id ? 'bg-amber-500/20 text-amber-300' : 'text-gray-400 hover:bg-theme-secondary'
-            }`}
-        >
-            {icon}
-            {label}
-            <span className="text-xs opacity-70">{count}</span>
-        </button>
-    );
-
     const emptyText = activeTab === 'favorites'
         ? [t('favorites.empty'), t('favorites.emptyHint')]
         : [t('dashboard.noFilesInHistory'), t('dashboard.filesWillAppearHere')];
 
     return (
-        <div className="bg-theme-tertiary rounded-xl border border-theme-border overflow-hidden">
-            <button
-                type="button"
-                onClick={() => setIsExpanded(prev => !prev)}
-                className="w-full flex items-center justify-between p-4 hover:bg-theme-secondary transition-colors"
-            >
-                <div className="flex items-center gap-3">
-                    <div className="p-2 bg-amber-500/20 rounded-lg">
-                        <Star size={22} className="text-amber-400" />
+        <CollapsibleCard
+            icon={Star}
+            color="bg-amber-500/15 text-amber-400"
+            title={t('dashboard.quickAccessTitle')}
+            description={t('dashboard.quickAccessSubtitle')}
+            expanded={isExpanded}
+            onToggle={() => setIsExpanded(prev => !prev)}
+        >
+            <div className="py-3.5">
+                <SubTabBar<QuickTab>
+                    tabs={[
+                        { id: 'favorites', label: t('favorites.tab'), icon: Star, count: favorites.length, countClass: 'bg-gray-700 text-gray-200' },
+                        { id: 'recent', label: t('favorites.recentTab'), icon: History, count: history.length, countClass: 'bg-gray-700 text-gray-200' },
+                    ]}
+                    active={activeTab}
+                    onChange={setTab}
+                    activeClass="bg-amber-500/15 border-amber-500/40 text-amber-300"
+                    ariaLabel={t('dashboard.quickAccessTitle')}
+                />
+            </div>
+            <div className="py-3.5">
+                {entries.length === 0 ? (
+                    <div className="text-center py-6 text-gray-500">
+                        <FileText size={32} className="mx-auto mb-3 text-gray-600" />
+                        <p className="text-sm">{emptyText[0]}</p>
+                        <p className="text-xs mt-1">{emptyText[1]}</p>
                     </div>
-                    <div className="text-left">
-                        <h3 className="font-semibold text-theme-primary">{t('dashboard.quickAccessTitle')}</h3>
-                        <p className="text-xs text-gray-500">{t('dashboard.quickAccessSubtitle')}</p>
-                    </div>
-                </div>
-                {isExpanded ? (
-                    <ChevronUp size={18} className="text-gray-400" />
                 ) : (
-                    <ChevronDown size={18} className="text-gray-400" />
-                )}
-            </button>
-
-            {isExpanded && (
-                <div className="px-4 pb-4 min-h-0">
-                    <div className="flex gap-2 mb-3">
-                        {tabButton('favorites', <Star size={14} />, t('favorites.tab'), favorites.length)}
-                        {tabButton('recent', <History size={14} />, t('favorites.recentTab'), history.length)}
-                    </div>
-                    {entries.length === 0 ? (
-                        <div className="text-center py-8 text-gray-500">
-                            <FileText size={40} className="mx-auto mb-3 text-gray-600" />
-                            <p className="text-sm">{emptyText[0]}</p>
-                            <p className="text-xs mt-1">{emptyText[1]}</p>
-                        </div>
-                    ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                            {entries.map((entry, index) => (
-                                <div
-                                    key={`${entry.pluginId}-${entry.filePath}-${index}`}
-                                    className="flex items-center gap-2 px-3 py-2.5 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg transition-colors"
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
+                        {entries.map((entry, index) => (
+                            <div
+                                key={`${entry.pluginId}-${entry.filePath}-${index}`}
+                                className="flex items-center gap-2 px-3 py-2.5 rounded-lg border lv-border lv-inset hover:border-gray-700 hover:bg-white/[0.03] transition-colors"
+                            >
+                                <button
+                                    type="button"
+                                    onClick={() => onOpenLog(entry)}
+                                    className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
                                 >
-                                    <button
-                                        type="button"
-                                        onClick={() => onOpenLog(entry)}
-                                        className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
-                                    >
-                                        <img
-                                            src={getPluginIcon(entry.pluginId, entry.pluginId === 'host-system' ? osType : undefined)}
-                                            alt=""
-                                            className="w-5 h-5 flex-shrink-0 opacity-80"
-                                        />
-                                        <div className="flex-1 min-w-0">
-                                            <p className="text-sm font-medium text-theme-primary truncate flex items-center gap-2" title={entry.filePath}>
-                                                <span className="truncate">{displayName(entry.filePath)}</span>
-                                                {entry.viewCount !== undefined && (
-                                                    <span className="flex-shrink-0 text-xs font-normal text-amber-400/90 bg-amber-500/10 px-1.5 py-0.5 rounded" title={t('favorites.viewCount')}>
-                                                        ×{entry.viewCount}
-                                                    </span>
-                                                )}
-                                            </p>
-                                            <p className="text-xs text-gray-500 truncate">{entry.subtitle}</p>
-                                        </div>
-                                    </button>
-                                    <FavoriteStar pluginId={entry.pluginId} filePath={entry.filePath} logType={entry.logType} size={16} />
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </div>
-            )}
-        </div>
+                                    <img
+                                        src={getPluginIcon(entry.pluginId, entry.pluginId === 'host-system' ? osType : undefined)}
+                                        alt=""
+                                        className="w-4 h-4 flex-shrink-0 opacity-80"
+                                    />
+                                    <div className="flex-1 min-w-0">
+                                        <p className="text-sm font-medium text-gray-100 truncate flex items-center gap-2" title={entry.filePath}>
+                                            <span className="truncate">{displayName(entry.filePath)}</span>
+                                            {entry.viewCount !== undefined && (
+                                                <span className="flex-shrink-0 text-[10px] font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded-full" title={t('favorites.viewCount')}>
+                                                    ×{entry.viewCount}
+                                                </span>
+                                            )}
+                                        </p>
+                                        <p className="text-xs text-gray-500 truncate">{entry.subtitle}</p>
+                                    </div>
+                                </button>
+                                <FavoriteStar pluginId={entry.pluginId} filePath={entry.filePath} logType={entry.logType} size={16} />
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </div>
+        </CollapsibleCard>
     );
 };

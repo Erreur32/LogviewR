@@ -1,13 +1,15 @@
 /**
  * Plugins Management Section
  * 
- * Component for managing plugins within Administration settings
+ * Component for managing plugins within Administration settings (/settings/plugins).
+ * Layout: a grid of plugin cards (state, .gz reading, on/off switch); clicking a card opens
+ * its configuration panel below the grid.
  */
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Settings, CheckCircle, XCircle, AlertCircle, Archive, Loader2, ArrowRightLeft, ChevronUp } from 'lucide-react';
-import { usePluginStore, type Plugin } from '../stores/pluginStore';
+import { Settings, XCircle, AlertCircle, Archive, Loader2, ArrowRightLeft, ChevronDown, X } from 'lucide-react';
+import { usePluginStore } from '../stores/pluginStore';
 import { Section } from './SettingsSection';
 import { PluginOptionsPanel } from './PluginOptionsPanel';
 import { getPluginIcon } from '../utils/pluginIcons';
@@ -16,6 +18,7 @@ import { Tooltip } from './ui/Tooltip';
 import { useNotificationStore } from '../stores/notificationStore';
 import { useBanviewrMigrationStore } from '../stores/banviewrStore';
 import { BanviewrSection } from './BanviewrSection';
+import { Switch, SettingsModal } from './settings/SettingsUi';
 
 interface F2bWarnState {
     errors: { label: string; fix: string | null }[];
@@ -129,13 +132,13 @@ export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | n
                             .map(([key, c]) => ({ label: CHECK_LABELS[key] ?? key, fix: c.fix ?? null }));
                         setTogglingId(null);
                         setF2bWarn({ errors });
-                        return; // Block — modal shown
+                        return; // Block, modal shown
                     }
                 }
-            } catch { /* ignore network errors — fall through to connection test */ }
+            } catch { /* ignore network errors, fall through to connection test */ }
         }
 
-        // Test connection before enabling — blocks activation on failure
+        // Test connection before enabling, blocks activation on failure
         try {
             const result = await testPluginConnection(pluginId);
             if (!result?.connected) {
@@ -275,32 +278,29 @@ export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | n
                   </span>
                 }
             >
-                <div className="flex flex-wrap gap-3">
-                    {sortedPlugins.map((plugin) => (
-                        <div key={plugin.id} className="flex-1 min-w-[200px]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {sortedPlugins.map((plugin) => {
+                        const expanded = expandedPluginId === plugin.id;
+                        const iconTint = plugin.enabled && plugin.connectionStatus
+                            ? 'border-emerald-500/30 bg-emerald-500/10'
+                            : plugin.enabled ? 'border-yellow-500/30 bg-yellow-500/10' : 'lv-border lv-muted';
+                        return (
                             <div
-                                className={`rounded-lg px-4 py-3 border transition-all hover:shadow-lg flex items-center gap-3 cursor-pointer ${
-                                    plugin.enabled && plugin.connectionStatus
-                                        ? 'bg-emerald-500/10 border-emerald-500/30 hover:border-emerald-500/50 hover:shadow-emerald-500/20'
-                                        : plugin.enabled
-                                            ? 'bg-yellow-500/10 border-yellow-500/30 hover:border-yellow-500/50 hover:shadow-yellow-500/20'
-                                            : 'bg-gray-500/10 border-gray-500/30 hover:border-gray-500/50 hover:shadow-gray-500/20'
-                                } ${expandedPluginId === plugin.id ? 'border-blue-500/50 ring-1 ring-blue-500/30' : ''}`}
+                                key={plugin.id}
+                                className={`flex items-center gap-3 rounded-xl border lv-card px-4 py-3 cursor-pointer transition-colors ${
+                                    expanded ? 'border-cyan-500/50 ring-1 ring-cyan-500/30' : 'lv-border hover:border-gray-700'
+                                }`}
                                 role="button"
                                 tabIndex={0}
+                                aria-expanded={expanded}
+                                title={expanded ? t('admin.pluginsSection.tooltipOptionsClose') : t('admin.pluginsSection.tooltipOptionsOpen')}
                                 onClick={() => handleToggleOptions(plugin.id)}
                                 onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleToggleOptions(plugin.id); } }}
                             >
-                                {/* Icon */}
-                                <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden ${
-                                    plugin.enabled && plugin.connectionStatus
-                                        ? 'bg-emerald-500/20 border border-emerald-500/30'
-                                        : plugin.enabled
-                                            ? 'bg-yellow-500/20 border border-yellow-500/30'
-                                            : 'bg-gray-500/20 border border-gray-500/30'
-                                }`}>
+                                {/* Icon, tinted by state */}
+                                <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden border ${iconTint}`}>
                                     {ICON_PLUGINS.has(plugin.id) ? (
-                                        <img src={getPluginIcon(plugin.id, plugin.id === 'host-system' ? osType : undefined)} alt={plugin.name} className="w-6 h-6 object-contain" />
+                                        <img src={getPluginIcon(plugin.id, plugin.id === 'host-system' ? osType : undefined)} alt={plugin.name} className={`w-6 h-6 object-contain ${plugin.enabled ? '' : 'opacity-60 grayscale'}`} />
                                     ) : (
                                         <Settings size={16} className={plugin.enabled && plugin.connectionStatus ? 'text-emerald-400' : plugin.enabled ? 'text-yellow-400' : 'text-gray-400'} />
                                     )}
@@ -309,28 +309,28 @@ export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | n
                                 {/* Name + status */}
                                 <div className="flex-1 min-w-0">
                                     <div className="flex items-center gap-1.5 min-w-0">
-                                        <span className="font-semibold text-theme-primary text-sm truncate">{plugin.name}</span>
+                                        <span className="font-semibold text-white text-sm truncate">{plugin.name}</span>
                                         {plugin.id === 'fail2ban' && (
                                             <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30 flex-shrink-0">
                                                 {t('banviewr.migration.deprecatedBadge')}
                                             </span>
                                         )}
                                     </div>
-                                    <div className="flex items-center gap-1.5 mt-0.5">
+                                    <div className="flex items-center gap-1.5 mt-0.5 text-xs">
                                         {notConfiguredId === plugin.id ? (
-                                            <span className="inline-flex items-center gap-1 text-orange-400 text-[10px]"><AlertCircle size={10} />{t('admin.pluginsSection.notConfiguredBadge')}</span>
+                                            <span className="inline-flex items-center gap-1 text-orange-400"><AlertCircle size={11} />{t('admin.pluginsSection.notConfiguredBadge')}</span>
                                         ) : plugin.connectionStatus ? (
-                                            <span className="inline-flex items-center gap-1 text-emerald-400 text-[10px]"><CheckCircle size={10} />{t('admin.pluginsSection.connected')}</span>
+                                            <span className="inline-flex items-center gap-1.5 text-emerald-400"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />{t('admin.pluginsSection.connected')}</span>
                                         ) : plugin.enabled ? (
-                                            <span className="inline-flex items-center gap-1 text-yellow-400 text-[10px]"><AlertCircle size={10} />{t('admin.pluginsSection.notConnected')}</span>
+                                            <span className="inline-flex items-center gap-1.5 text-yellow-400"><span className="h-1.5 w-1.5 rounded-full bg-yellow-400" />{t('admin.pluginsSection.notConnected')}</span>
                                         ) : (
-                                            <span className="inline-flex items-center gap-1 text-gray-500 text-[10px]"><XCircle size={10} />{t('admin.pluginsSection.disabled')}</span>
+                                            <span className="inline-flex items-center gap-1.5 text-gray-500"><span className="h-1.5 w-1.5 rounded-full bg-gray-600" />{t('admin.pluginsSection.disabled')}</span>
                                         )}
                                     </div>
                                 </div>
 
-                                {/* Actions */}
-                                <div className="flex items-center gap-1.5 flex-shrink-0" role="button" tabIndex={0} onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); } }}>
+                                {/* Actions (never open the panel) */}
+                                <div className="flex items-center gap-2 flex-shrink-0" role="button" tabIndex={0} onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); } }}>
                                     {plugin.id === 'fail2ban' && !migrated && (
                                         <Tooltip content={t('banviewr.migration.cardTooltip')}>
                                             <button
@@ -346,11 +346,12 @@ export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | n
                                     {['host-system', 'apache', 'nginx', 'npm'].includes(plugin.id) && (
                                         <Tooltip content={(plugin.settings?.readCompressed as boolean) ? t('admin.pluginsSection.tooltipCompressedOn') : t('admin.pluginsSection.tooltipCompressedOff')}>
                                             <button
+                                                type="button"
                                                 onClick={(e) => handleToggleCompressed(plugin.id, e)}
-                                                className={`p-1.5 rounded-lg transition-colors ${
+                                                className={`p-1.5 rounded-lg border transition-colors ${
                                                     (plugin.settings?.readCompressed as boolean)
-                                                        ? 'bg-cyan-500/20 border border-cyan-500/50 text-cyan-400'
-                                                        : 'bg-theme-secondary border border-theme text-theme-tertiary hover:text-theme-primary'
+                                                        ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                                                        : 'lv-muted border-gray-700 text-gray-500 hover:text-gray-200'
                                                 }`}
                                             >
                                                 <Archive size={12} />
@@ -358,40 +359,42 @@ export const PluginsManagementSection: React.FC<{ initialExpandedId?: string | n
                                         </Tooltip>
                                     )}
                                     <Tooltip content={plugin.configured ? (plugin.enabled ? t('admin.pluginsSection.tooltipDisable') : t('admin.pluginsSection.tooltipEnable')) : t('admin.pluginsSection.tooltipConfigureFirst')}>
-                                        <button
-                                            onClick={() => handleToggle(plugin.id, !plugin.enabled)}
-                                            disabled={togglingId === plugin.id}
-                                            className={`relative w-9 h-5 rounded-full transition-all flex-shrink-0 disabled:opacity-70 ${plugin.enabled ? 'bg-emerald-500 shadow-emerald-500/30' : plugin.configured ? 'bg-gray-600' : 'bg-gray-700 opacity-60'}`}
-                                        >
-                                            {togglingId === plugin.id
-                                                ? <Loader2 size={12} className="absolute inset-0 m-auto animate-spin text-white" />
-                                                : <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform shadow-md ${plugin.enabled ? 'translate-x-4' : 'translate-x-0'}`} />
-                                            }
-                                        </button>
+                                        {togglingId === plugin.id ? (
+                                            <span className="inline-flex h-6 w-11 items-center justify-center rounded-full bg-gray-700">
+                                                <Loader2 size={13} className="animate-spin text-white" />
+                                            </span>
+                                        ) : (
+                                            <span className={`inline-flex ${!plugin.configured && !plugin.enabled ? 'opacity-60' : ''}`}>
+                                                <Switch enabled={plugin.enabled} onChange={(v) => handleToggle(plugin.id, v)} label={plugin.name} />
+                                            </span>
+                                        )}
                                     </Tooltip>
+                                    <ChevronDown size={16} className={`text-gray-500 transition-transform ${expanded ? 'rotate-180' : ''}`} />
                                 </div>
                             </div>
-                        
-                    </div>
-                    ))}
+                        );
+                    })}
                 </div>
 
                 {/* Options panel, below the card row. BanviewR has its own (token never in plugin settings). */}
+                {/* Options in a window over the grid. BanviewR has its own (token never in plugin settings). */}
                 {expandedPluginId === 'banviewr' && (
-                    <div className="mt-4 rounded-lg border border-blue-500/30 p-3">
+                    <SettingsModal label="BanviewR" onClose={handleOptionsClose}>
                         <div className="flex justify-end mb-2">
-                            <button type="button" onClick={handleOptionsClose} className="p-1.5 rounded-lg hover:bg-theme-tertiary text-theme-secondary" title={t('banviewr.close')}>
-                                <ChevronUp size={18} />
+                            <button type="button" onClick={handleOptionsClose} className="p-1.5 rounded-lg border lv-border text-gray-400 hover:text-white transition-colors" title={t('banviewr.close')} aria-label={t('banviewr.close')}>
+                                <X size={16} />
                             </button>
                         </div>
                         <BanviewrSection />
-                    </div>
+                    </SettingsModal>
                 )}
                 {expandedPluginId && expandedPluginId !== 'banviewr' && (
-                    <PluginOptionsPanel
-                        pluginId={expandedPluginId}
-                        onClose={handleOptionsClose}
-                    />
+                    <SettingsModal label={plugins.find(p => p.id === expandedPluginId)?.name ?? expandedPluginId} onClose={handleOptionsClose}>
+                        <PluginOptionsPanel
+                            pluginId={expandedPluginId}
+                            onClose={handleOptionsClose}
+                        />
+                    </SettingsModal>
                 )}
             </Section>
 

@@ -181,14 +181,16 @@ router.post('/stats-ui', requireAuth, asyncHandler(async (req: AuthenticatedRequ
 
 /**
  * GET /api/settings/analysis
- * Get error analysis config (dashboard "Files with errors" + security check options)
+ * Error analysis config (Analysis page + security check options).
+ * Admins get the whole config; other users only whether the analysis is enabled (footer
+ * icon, Analysis page): the excluded IPs and detection settings stay admin-only.
  */
 router.get('/analysis', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
     try {
         const config = getErrorAnalysisConfig();
         res.json({
             success: true,
-            result: config
+            result: req.user?.role === 'admin' ? config : { errorSummaryEnabled: config.errorSummaryEnabled }
         });
     } catch (error) {
         logger.error('Settings', 'Failed to get analysis config:', error);

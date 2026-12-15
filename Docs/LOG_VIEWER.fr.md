@@ -144,7 +144,7 @@ Le générateur découpe la ligne en morceaux et reconnaît les horodatages entr
 
 Page **Analyse** (`/analysis`, icône bouclier en bas à gauche du pied de page, à côté de l'icône Stats Logs ; visible seulement si l'analyse est activée). Jusqu'à la v0.18.7 c'était une carte du tableau de bord. Le scan part à l'ouverture de la page, jamais sur le tableau de bord. Elle parcourt les fichiers de logs des plugins choisis et compte, par fichier, les marqueurs `[error]` / `[warn]` et, pour Apache, Nginx et NPM, les codes HTTP 3xx, 4xx et 5xx. Une ligne par fichier (taille, nom, domaine avec favicon ou nom de la machine, nombre d'erreurs) ; un clic sur une ligne ouvre une fenêtre avec les messages uniques par gravité, les erreurs les plus fréquentes et les entrées suspectes (403/401, motifs d'injection, brute force).
 
-- Les résultats sont mis en cache 60 s ; le bouton actualiser (**Relancer le scan (actualiser les résultats)**) force un nouveau scan.
+- Les résultats sont mis en cache 5 min (heure du dernier scan affichée) ; le bouton actualiser (**Relancer le scan (actualiser les résultats)**) force un nouveau scan.
 - Les fichiers `.gz`, `.tgz` et les rotations `.log.N` sont ignorés.
 - Les fichiers au-dessus de la taille limite apparaissent sous **Fichiers non analysés (trop volumineux)**, avec **Analyser** (un fichier) et **Analyser tous les gros fichiers**. Ces boutons lisent le fichier en entier.
 
@@ -219,7 +219,7 @@ Les routes `/api/log-viewer` demandent un JWT et sont limitées à 150 requêtes
 | POST | `/plugins/:pluginId/read-raw` | Lire les lignes brutes (répertoires autorisés seulement, sinon 403) |
 | POST | `/search-all` | Recherche dans tous les logs |
 | GET | `/domains?q=` | Domaines contenant `q` (cadre de recherche du tableau de bord) |
-| GET | `/error-summary` | Résumé des erreurs (cache 60 s) |
+| GET | `/error-summary` | Résumé des erreurs (cache 5 min) |
 | POST | `/error-summary/invalidate` | Vider le cache |
 | POST | `/error-summary/analyze-file` | Analyser un gros fichier (répertoires autorisés seulement, sinon 403) |
 | GET | `/plugins/:pluginId/regex-config` | Regex personnalisée d'un fichier |

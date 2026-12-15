@@ -23,6 +23,12 @@ export function logAccessMessage(t: TFunction, status: LogAccessStatus): string 
     return status === 'folder-blocked' || status === 'unreadable' ? `${cause} ${t('logAccess.hint')}` : cause;
 }
 
+/** Short label shown on a file row (the full cause stays in the tooltip). */
+export function logAccessShortLabel(t: TFunction, status: LogAccessStatus): string {
+    const key = status === 'folder-blocked' ? 'folderBlocked' : status === 'not-a-file' ? 'notAFile' : status === 'not-a-folder' ? 'notAFolder' : status;
+    return t(`logAccess.short.${key}`);
+}
+
 /** Tooltip of a greyed file in the log menu: the cause, or "empty" for a readable empty file. */
 export function lockedFileTooltip(t: TFunction, file: { readable?: boolean; size: number; access?: LogAccessStatus }): string {
     if (file.access && file.access !== 'ok') return logAccessMessage(t, file.access);

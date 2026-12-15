@@ -7,14 +7,32 @@
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Settings, CheckCircle, XCircle, RefreshCw, AlertCircle, Save, Eye, EyeOff, Plus, Trash2, FileText, Code, ChevronUp, ChevronDown, RotateCw, Shield, ShieldAlert, Terminal, Database, Cpu, Layers, Network, Search } from 'lucide-react';
+import { Settings, CheckCircle, XCircle, RefreshCw, AlertCircle, Save, Plus, Trash2, FileText, Code, ChevronDown, X, RotateCw, Shield, ShieldAlert, Terminal, Database, Cpu, Layers, Network, Search, FolderOpen, SlidersHorizontal, Filter, ScanSearch } from 'lucide-react';
 import { Fail2banPathConfig } from '../pages/fail2ban/Fail2banPathConfig';
-import { usePluginStore, type Plugin } from '../stores/pluginStore';
-import { Button } from './ui/Button';
+import { usePluginStore } from '../stores/pluginStore';
 import { api } from '../api/client';
 import { usePathAccess } from '../hooks/usePathAccess';
 import { PathAccessBadge } from './log-viewer/PathAccessBadge';
 import { useNotificationStore } from '../stores/notificationStore';
+import { Switch, NumberField, SettingRow, SettingBlock, SettingsCard, SaveStatus as SaveStatusBadge, MasterBar, FIELD_CLASS, type SaveState } from './settings/SettingsUi';
+import { FoldableCard, SubFold, SMALL_BUTTON } from './plugins/PluginPanelUi';
+
+/** A log file found under the base path, with the regex used to parse it */
+interface DetectedFile {
+    path: string;
+    type: string;
+    size: number;
+    modified: string;
+    regex: string;
+    isCustom: boolean;
+    isDefaultOverride: boolean;
+    defaultRegex: string;
+}
+
+// Rows of the log file lists
+const FILE_ROW_CLASS = 'flex items-center gap-2 px-2.5 py-1.5 rounded-lg border lv-border lv-inset';
+const CHECKBOX_CLASS = 'w-3.5 h-3.5 shrink-0 rounded accent-cyan-500 disabled:cursor-not-allowed';
+const TYPE_CHIP_CLASS = 'text-[11px] text-gray-400 px-1.5 py-0.5 bg-gray-800 rounded flex-shrink-0';
 
 interface PluginOptionsPanelProps {
     pluginId: string;
@@ -201,7 +219,6 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         isLogSourcePlugin && formData.basePath ? [String(formData.basePath).trim()] : [],
         isLogSourcePlugin
     );
-    const blockedFileCount = enabledLogFilePaths.filter(p => (pathAccess.files[p] ?? 'ok') !== 'ok').length;
 
     // Initialize form with plugin settings or defaults, once per plugin: afterwards the form is
     // the source of truth, so the store refresh after an auto-save never overwrites what is being typed
@@ -381,20 +398,21 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
 
     /** One configured log file: enable box, path, access warning, type, delete button */
     const renderConfiguredFileRow = (file: { path: string; type: string; enabled: boolean }, idx: number) => (
-        <div key={idx} className="flex items-center gap-2 p-1.5 bg-[#1a1a1a] rounded border border-gray-700">
+        <div key={idx} className={FILE_ROW_CLASS}>
             <input
                 type="checkbox"
+                aria-label={file.path}
                 checked={file.enabled}
                 onChange={(e) => toggleLogFile(file.path, e.currentTarget.closest('div'))}
-                className="w-3.5 h-3.5 rounded border-gray-600 bg-[#1a1a1a] text-cyan-500 focus:ring-cyan-500"
+                className={CHECKBOX_CLASS}
             />
-            <span className={`flex-1 text-xs ${file.enabled ? 'text-white' : 'text-gray-500'} truncate`}>{file.path}</span>
-            <PathAccessBadge status={pathAccess.files[file.path]} />
-            <span className="text-xs text-gray-500 px-1.5 py-0.5 bg-gray-800 rounded">{file.type}</span>
+            <span className={`flex-1 font-mono text-xs ${file.enabled ? 'text-gray-200' : 'text-gray-500'} truncate`}>{file.path}</span>
+            <PathAccessBadge status={pathAccess.files[file.path]} short />
+            <span className={TYPE_CHIP_CLASS}>{file.type}</span>
             <button
                 type="button"
                 onClick={(e) => removeLogFile(file.path, e.currentTarget.closest('div'))}
-                className="text-xs px-1.5 py-1 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded transition-colors"
+                className="p-1 rounded-md bg-red-500/10 hover:bg-red-500/20 text-red-400 transition-colors flex-shrink-0"
             >
                 <Trash2 size={12} />
             </button>
@@ -699,8 +717,8 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
 
                 addAction(
                     fail2banUpdated
-                        ? 'NPM détecté — basePath + fail2ban.npmDataPath mis à jour.'
-                        : 'NPM détecté — basePath mis à jour.',
+                        ? 'NPM détecté : basePath + fail2ban.npmDataPath mis à jour.'
+                        : 'NPM détecté : basePath mis à jour.',
                     true,
                 );
             } else if (result) {
@@ -773,20 +791,13 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
     const showInlineNotification = (message: string, elementRef?: HTMLElement | null) => {
         let position: { top: number; left: number } | undefined;
         
+        // The bubble is position: fixed, so viewport coordinates (no scroll offset): it stays
+        // next to the control in the plugin window, which scrolls on its own.
         if (elementRef) {
             const rect = elementRef.getBoundingClientRect();
-            const scrollY = window.scrollY || window.pageYOffset;
-            const scrollX = window.scrollX || window.pageXOffset;
-            position = {
-                top: rect.bottom + scrollY + 10,
-                left: rect.left + scrollX + (rect.width / 2) - 100 // Center relative to element
-            };
+            position = { top: rect.bottom + 10, left: rect.left + rect.width / 2 };
         } else {
-            // Fallback: use current viewport center
-            position = {
-                top: window.scrollY + window.innerHeight / 2,
-                left: window.scrollX + window.innerWidth / 2 - 150
-            };
+            position = { top: window.innerHeight / 2, left: window.innerWidth / 2 };
         }
         
         const notificationId = `notification-${Date.now()}`;
@@ -884,7 +895,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         if (!ok) {
             setSaveStatus('error');
             setTestResult({ success: false, message: 'Erreur lors de l\'enregistrement de la configuration' });
-            addAction(`${pluginId} — erreur de sauvegarde`, false);
+            addAction(`${pluginId} : erreur de sauvegarde`, false);
             return false;
         }
         if (editVersionRef.current === version) setSaveStatus('saved');
@@ -902,7 +913,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
     const handleSave = async () => {
         if (await saveNow()) {
             showInlineNotification('Configuration enregistrée avec succès');
-            addAction(`${pluginId} — configuration sauvegardée`, true);
+            addAction(`${pluginId} : configuration sauvegardée`, true);
         }
     };
 
@@ -921,7 +932,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         }
 
         try {
-            // Build config to test from current form values (no pre-save — avoids store refresh)
+            // Build config to test from current form values (no pre-save, avoids store refresh)
             let configToTest: Record<string, any> = {};
 
             if (isLogSourcePlugin) {
@@ -952,18 +963,18 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                     const msg = 'Test réussi ! Connexion OK.';
                     setTestResult({ success: true, message: msg });
                     showToast(msg, true);
-                    addAction(`${pluginId} — connexion OK`, true);
+                    addAction(`${pluginId} : connexion OK`, true);
                 } else {
                     const msg = result.message || 'Échec du test. Vérifiez le chemin et les permissions.';
                     setTestResult({ success: false, message: msg });
                     showToast(msg, false);
-                    addAction(`${pluginId} — ${msg}`, false);
+                    addAction(`${pluginId} : ${msg}`, false);
                 }
             } else {
                 const msg = 'Test de connexion impossible (voir logs backend)';
                 setTestResult({ success: false, message: msg });
                 showToast(msg, false);
-                addAction(`${pluginId} — test impossible`, false);
+                addAction(`${pluginId} : test impossible`, false);
             }
         } catch (error) {
             const msg = error instanceof Error ? error.message : 'Erreur lors du test de connexion';
@@ -975,1320 +986,277 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         }
     };
 
-    const getPluginColor = () => {
-        switch (pluginId) {
-            case 'host-system':
-                return 'cyan';
-            case 'nginx':
-                return 'green';
-            case 'apache':
-                return 'orange';
-            case 'npm':
-                return 'blue';
-            default:
-                return 'gray';
+    // Regex of one detected file: explicit save / reset (not auto-saved)
+    const saveRegex = async (file: DetectedFile, regex: string) => {
+        try {
+            await api.put(`/api/log-viewer/plugins/${pluginId}/regex-config`, {
+                filePath: file.path,
+                regex,
+                logType: file.type
+            });
+            setEditingRegex(null);
+            await loadDetectedFiles();
+            await loadCustomRegexes();
+        } catch (error) {
+            console.error('Failed to save regex:', error);
+        }
+    };
+    const resetRegex = async (file: DetectedFile) => {
+        try {
+            await api.delete(`/api/log-viewer/plugins/${pluginId}/regex-config?filePath=${encodeURIComponent(file.path)}`);
+            setEditingRegex(null);
+            await loadDetectedFiles();
+            await loadCustomRegexes();
+        } catch (error) {
+            console.error('Failed to delete regex:', error);
         }
     };
 
-    const colorClass = getPluginColor();
-    const colorBg = colorClass === 'cyan' ? 'bg-cyan-500/20' : colorClass === 'green' ? 'bg-green-500/20' : colorClass === 'orange' ? 'bg-orange-500/20' : colorClass === 'blue' ? 'bg-blue-500/20' : 'bg-gray-500/20';
-    const colorText = colorClass === 'cyan' ? 'text-cyan-400' : colorClass === 'green' ? 'text-green-400' : colorClass === 'orange' ? 'text-orange-400' : colorClass === 'blue' ? 'text-blue-400' : 'text-gray-400';
-    const colorBorder = colorClass === 'cyan' ? 'border-cyan-700' : colorClass === 'green' ? 'border-green-700' : colorClass === 'orange' ? 'border-orange-700' : colorClass === 'blue' ? 'border-blue-700' : 'border-gray-700';
-
-    return (
-        <div className="mt-3 p-4 bg-[#0f0f0f] border border-gray-800 rounded-lg animate-in slide-in-from-top-2 duration-200">
-            {/* Header */}
-            <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-800">
-                <div className="flex items-center gap-2">
-                    <div className={`p-1.5 ${colorBg} rounded-lg`}>
-                        <Settings size={18} className={colorText} />
+    /** One detected file with its regex (view / edit). `rotation` = host-system logrotate info. */
+    const renderFileCard = (file: DetectedFile, idx: number, rotation?: { inConfig: boolean; pattern?: string }) => {
+        const isEditing = editingRegex?.filePath === file.path;
+        const currentRegex = isEditing ? editingRegex.regex : file.regex;
+        return (
+            <div key={idx} className={`p-3 rounded-lg border lv-inset ${rotation?.inConfig ? 'border-yellow-500/40' : 'lv-border'}`}>
+                <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                            <span className="text-sm font-medium text-white break-all" title={file.path}>{file.path.split('/').pop()}</span>
+                            {rotation?.inConfig && (
+                                <span className="text-[11px] px-1.5 py-0.5 bg-yellow-500/15 text-yellow-400 rounded border border-yellow-500/30" title="Configuré dans logrotate">
+                                    Rotation
+                                </span>
+                            )}
+                        </div>
+                        <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-2">
+                            <span>Type: {file.type}</span>
+                            <span className="text-gray-700">•</span>
+                            <span className="text-gray-400 tabular-nums">{(file.size / 1024).toFixed(1)} KB</span>
+                            {rotation?.pattern && (
+                                <>
+                                    <span className="text-gray-700">•</span>
+                                    <span className="text-blue-400">{rotation.pattern}</span>
+                                </>
+                            )}
+                        </div>
                     </div>
-                    <div>
-                        <h3 className="text-base font-semibold text-white">Configuration {plugin.name}</h3>
-                        <p className="text-xs text-gray-500">{t('pluginConfig.subtitle')}</p>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                        {file.isCustom && (
+                            <span className="text-[11px] px-1.5 py-0.5 bg-purple-500/15 text-purple-400 rounded border border-purple-500/30">Custom</span>
+                        )}
+                        {file.isDefaultOverride && (
+                            <span className="text-[11px] px-1.5 py-0.5 bg-orange-500/15 text-orange-400 rounded border border-orange-500/30">Override</span>
+                        )}
                     </div>
                 </div>
-                {onClose && (
-                    <button
-                        onClick={onClose}
-                        className="p-1.5 hover:bg-gray-800 rounded-lg text-gray-400 hover:text-white transition-colors"
-                        title="Fermer"
-                    >
-                        <ChevronUp size={18} />
-                    </button>
-                )}
-            </div>
 
-            {/* Form */}
-            <form onSubmit={(e) => { e.preventDefault(); handleTest(); }} className="space-y-4">
-                {/* Fail2ban Plugin Configuration */}
-                {pluginId === 'fail2ban' && (
-                    <Fail2banConfigPanel
-                        sqliteDbPath={String(formData.sqliteDbPath ?? '')}
-                        onSqliteDbPathChange={(v) => handleInputChange('sqliteDbPath', v)}
-                    />
-                )}
-
-                {/* Log Source Plugin Configuration */}
-                {isLogSourcePlugin && (
-                    <div>
-                        {/* Grid Layout: 2 columns for better organization */}
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                            {/* Column 1: Basic Configuration */}
-                            <div className="bg-gradient-to-r from-cyan-500/10 to-blue-500/10 rounded-lg border border-cyan-500/30 p-4 space-y-4">
-                                <h4 className="text-base font-bold text-white flex items-center gap-2 pb-3 mb-4 border-b border-cyan-500/20">
-                                    <Settings size={18} className="text-cyan-400 flex-shrink-0" />
-                                    {t('pluginConfig.baseConfiguration')}
-                                </h4>
-
-                                {/* NPM root auto-discover */}
-                                {pluginId === 'npm' && (
-                                    <div className="rounded-lg border border-dashed border-cyan-500/30 bg-cyan-500/5 p-3">
-                                        <label htmlFor="npm-root-input" className="block text-sm font-medium text-cyan-200 mb-1">
-                                            Chemin racine NPM
-                                        </label>
-                                        <p className="text-xs text-gray-400 mb-2">
-                                            Dossier racine NPM contenant <code className="text-cyan-300">data/</code> (ex. <code className="text-cyan-300">/home/docker/nginx_proxy</code>). « Découvrir » auto-remplit le chemin des logs et la DB.
-                                        </p>
-                                        <div className="flex gap-2 flex-wrap">
-                                            <input
-                                                id="npm-root-input"
-                                                type="text"
-                                                value={npmRootInput}
-                                                onChange={(e) => setNpmRootInput(e.target.value)}
-                                                placeholder="/home/docker/nginx_proxy"
-                                                className="flex-1 min-w-[220px] px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-sm"
-                                            />
-                                            <button type="button"
-                                                onClick={() => discoverNpmLayout()}
-                                                disabled={npmLayoutDetecting || !npmRootInput.trim()}
-                                                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-cyan-500/60 bg-cyan-500/20 text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-40 transition-colors">
-                                                {npmLayoutDetecting
-                                                    ? <RefreshCw size={12} className="animate-spin" />
-                                                    : <Search size={12} />}
-                                                Découvrir
-                                            </button>
-                                        </div>
-                                        {npmLayoutDetect && (
-                                            <div className="mt-2 space-y-1 text-xs font-mono">
-                                                <div className={`flex items-center gap-1.5 ${npmLayoutDetect.logsFound ? 'text-emerald-400' : 'text-gray-500'}`}>
-                                                    {npmLayoutDetect.logsFound ? <CheckCircle size={10} /> : <XCircle size={10} />}
-                                                    <span>logs :</span>
-                                                    <code>{npmLayoutDetect.logsPath ?? '—'}</code>
-                                                </div>
-                                                <div className={`flex items-center gap-1.5 ${npmLayoutDetect.dbFound ? 'text-emerald-400' : 'text-gray-500'}`}>
-                                                    {npmLayoutDetect.dbFound ? <CheckCircle size={10} /> : <XCircle size={10} />}
-                                                    <span>DB :</span>
-                                                    <code>{npmLayoutDetect.dbPath ?? '—'}</code>
-                                                </div>
-                                                {!npmLayoutDetect.dbFound && (
-                                                    <div className={`flex items-center gap-1.5 ${npmLayoutDetect.confFound ? 'text-emerald-400' : 'text-gray-500'}`}>
-                                                        {npmLayoutDetect.confFound ? <CheckCircle size={10} /> : <XCircle size={10} />}
-                                                        <span>proxy_host :</span>
-                                                        <code>{npmLayoutDetect.confPath ?? '—'}</code>
-                                                        {npmLayoutDetect.confFound && <span className="font-sans text-gray-400">({t('pluginConfig.npmConfSourceHint')})</span>}
-                                                    </div>
-                                                )}
-                                                {!npmLayoutDetect.found && npmLayoutDetect.message && (
-                                                    <div className="flex items-center gap-1.5 text-amber-400 mt-1">
-                                                        <AlertCircle size={10} />
-                                                        <span className="font-sans">{npmLayoutDetect.message}</span>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-
-                                {/* Base Path */}
-                                <div>
-                                    <label htmlFor={`base-path-${pluginId}`} className="block text-sm font-medium text-gray-300 mb-2">
-                                        {t('pluginConfig.basePath')} <span className="text-red-500">*</span>
-                                    </label>
-                                    <input
-                                        id={`base-path-${pluginId}`}
-                                        type="text"
-                                        value={String(formData.basePath || '')}
-                                        onChange={(e) => handleInputChange('basePath', e.target.value, e.currentTarget)}
-                                        placeholder={pluginId === 'host-system' ? '/var/log' : pluginId === 'npm' ? '/data/logs' : pluginId === 'nginx' ? '/var/log/nginx' : '/var/log/apache2'}
-                                        className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
-                                        required
-                                    />
-                                    <p className="text-xs text-gray-500 mt-1">
-                                        {t('pluginConfig.basePathHelp')}
-                                    </p>
-                                    <div className="mt-1 space-y-0.5">
-                                        <PathAccessBadge status={pathAccess.dirs[String(formData.basePath || '').trim()]} withText />
-                                        {blockedFileCount > 0 && (
-                                            <span className="flex items-center gap-1 text-xs text-amber-400">
-                                                {t('logAccess.filesBadge', { count: blockedFileCount })}
-                                            </span>
-                                        )}
-                                    </div>
-                                    {/* NPM: domain source auto-detect (database.sqlite or nginx/proxy_host) */}
-                                    {pluginId === 'npm' && (
-                                        <div className="mt-2 flex items-center gap-2 flex-wrap">
-                                            <button type="button"
-                                                onClick={() => detectNpmDb()}
-                                                disabled={npmDbDetecting || !String(formData.basePath ?? '').trim()}
-                                                className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs border border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-40 transition-colors">
-                                                {npmDbDetecting
-                                                    ? <RefreshCw size={10} className="animate-spin" />
-                                                    : <Database size={10} />}
-                                                {t('pluginConfig.npmDetectSource')}
-                                            </button>
-                                            {npmDbDetect?.found && (
-                                                <span className="flex items-center gap-1 text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded px-2 py-0.5">
-                                                    <CheckCircle size={10} /> {npmDbDetect.source === 'conf' ? t('pluginConfig.npmSourceConf') : t('pluginConfig.npmSourceSqlite')} : <code className="font-mono text-emerald-300">{npmDbDetect.path}</code>
-                                                </span>
-                                            )}
-                                            {npmDbDetect && !npmDbDetect.found && (
-                                                <span className="flex items-center gap-1 text-xs text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-0.5">
-                                                    <XCircle size={10} /> {t('pluginConfig.npmSourceNone')}
-                                                </span>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-
-                                {/* Access Log Pattern */}
-                                {(pluginId === 'nginx' || pluginId === 'apache' || pluginId === 'npm') && (
-                                    <div>
-                                        <label htmlFor={`access-pattern-${pluginId}`} className="block text-sm font-medium text-gray-300 mb-2">
-                                            {t('pluginConfig.accessPattern')} <span className="text-red-500">*</span>
-                                        </label>
-                                        <input
-                                            id={`access-pattern-${pluginId}`}
-                                            type="text"
-                                            value={String(formData.accessLogPattern || '')}
-                                            onChange={(e) => handleInputChange('accessLogPattern', e.target.value, e.currentTarget)}
-                                            placeholder={getDefaultValues().accessLogPattern || ''}
-                                            className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
-                                            required
-                                        />
-                                        <p className="text-xs text-gray-500 mt-1">
-                                            {t('pluginConfig.accessPatternHelp')}
-                                        </p>
-                                    </div>
-                                )}
-
-                                {/* Error Log Pattern */}
-                                {(pluginId === 'nginx' || pluginId === 'apache') && (
-                                    <div>
-                                        <label htmlFor={`error-pattern-${pluginId}`} className="block text-sm font-medium text-gray-300 mb-2">
-                                            {t('pluginConfig.errorPattern')} <span className="text-red-500">*</span>
-                                        </label>
-                                        <input
-                                            id={`error-pattern-${pluginId}`}
-                                            type="text"
-                                            value={String(formData.errorLogPattern || '')}
-                                            onChange={(e) => handleInputChange('errorLogPattern', e.target.value, e.currentTarget)}
-                                            placeholder={getDefaultValues().errorLogPattern || ''}
-                                            className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
-                                            required
-                                        />
-                                        <p className="text-xs text-gray-500 mt-1">
-                                            {t('pluginConfig.errorPatternHelp')}
-                                        </p>
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Column 2: Advanced Options */}
-                            <div className="bg-gradient-to-r from-orange-500/10 to-purple-500/10 rounded-lg border border-orange-500/30 p-4 space-y-4">
-                                <h4 className="text-base font-bold text-white flex items-center gap-2 pb-2 mb-4 border-b border-orange-500/20">
-                                    <AlertCircle size={18} className="text-orange-400 flex-shrink-0" />
-                                    {t('pluginOptions.advancedOptions')}
-                                </h4>
-
-                                {/* Read Compressed Files */}
-                                <div>
-                                    <label className="flex items-center gap-2 cursor-pointer">
-                                        <input
-                                            type="checkbox"
-                                            checked={Boolean(formData.readCompressed)}
-                                            onChange={(e) => {
-                                                handleInputChange('readCompressed', e.target.checked, e.currentTarget);
-                                            }}
-                                            className="w-4 h-4 rounded border-gray-600 bg-[#1a1a1a] text-purple-500 focus:ring-purple-500"
-                                        />
-                                        <span className="text-sm text-gray-300">{t('pluginOptions.readCompressedLabel')}</span>
-                                    </label>
-                                    <p className="text-xs text-gray-500 mt-1 ml-6">
-                                        {t('pluginOptions.readCompressedHelp')}
-                                    </p>
-                                </div>
-
-                                {/* Max Lines */}
-                                <div>
-                                    <div className="flex items-center justify-between mb-2">
-                                        <label htmlFor={`max-lines-${pluginId}`} className="block text-sm font-medium text-gray-300">
-                                            {t('pluginOptions.maxLinesLabel')}
-                                        </label>
-                                        <label className="flex items-center gap-2 cursor-pointer">
-                                            <input
-                                                type="checkbox"
-                                                checked={Number(formData.maxLines ?? 0) > 0}
-                                                onChange={(e) => {
-                                                    const newValue = e.target.checked ? 10000 : 0; // Default to 10000 when enabled, 0 when disabled
-                                                    handleInputChange('maxLines', newValue, e.currentTarget);
-                                                }}
-                                                className="w-4 h-4 rounded border-gray-600 bg-[#1a1a1a] text-purple-500 focus:ring-purple-500"
-                                            />
-                                            <span className="text-xs text-gray-400">
-                                                {Number(formData.maxLines ?? 0) > 0 ? t('pluginOptions.maxLinesEnabled') : t('pluginOptions.maxLinesDisabled')}
-                                            </span>
-                                        </label>
-                                    </div>
-                                    {Number(formData.maxLines ?? 0) > 0 ? (
-                                        <>
-                                            <input
-                                                id={`max-lines-${pluginId}`}
-                                                type="number"
-                                                min="1"
-                                                value={Number(formData.maxLines ?? 0)}
-                                                onChange={(e) => handleInputChange('maxLines', Number.parseInt(e.target.value, 10) || 0, e.currentTarget)}
-                                                className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
-                                            />
-                                            <p className="text-xs text-gray-500 mt-1">
-                                                {t('pluginConfig.maxLinesHelp')}
-                                            </p>
-                                        </>
-                                    ) : (
-                                        <div className="px-3 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-sm text-gray-500">
-                                            {t('pluginOptions.noLimit')}
-                                        </div>
-                                    )}
-                                </div>
-
-                                {(pluginId === 'nginx' || pluginId === 'apache' || pluginId === 'npm') && (
-                                    <div>
-                                        <label htmlFor={`excluded-ips-${pluginId}`} className="block text-sm font-medium text-gray-300 mb-2">
-                                            {t('pluginConfig.excludedIpsLabel')}
-                                        </label>
-                                        <textarea
-                                            id={`excluded-ips-${pluginId}`}
-                                            rows={3}
-                                            value={String(formData.excludedIps ?? '')}
-                                            onChange={(e) => handleInputChange('excludedIps', e.target.value, e.currentTarget)}
-                                            placeholder={t('pluginConfig.excludedIpsPlaceholder')}
-                                            className="w-full px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500 font-mono text-sm"
-                                        />
-                                        <p className="text-xs text-gray-500 mt-1">
-                                            {t('pluginConfig.excludedIpsHelp')}
-                                        </p>
-                                        <div className="mt-2 flex items-start gap-2 text-xs text-cyan-300/90 bg-cyan-500/5 border border-cyan-500/20 rounded px-2.5 py-1.5">
-                                            <AlertCircle size={12} className="flex-shrink-0 mt-0.5" />
-                                            <span>{t('pluginConfig.excludedIpsSeparators')}</span>
-                                        </div>
-                                    </div>
+                <div className="mt-2.5">
+                    <p className="text-xs font-medium text-gray-400 mb-1">
+                        Regex {file.isCustom && <span className="text-purple-400">(Custom)</span>}
+                    </p>
+                    {isEditing ? (
+                        <div className="space-y-2">
+                            <textarea
+                                value={currentRegex}
+                                onChange={(e) => setEditingRegex({ filePath: file.path, regex: e.target.value })}
+                                aria-label={`Regex ${file.path}`}
+                                className={`w-full font-mono text-xs break-all ${FIELD_CLASS}`}
+                                rows={3}
+                            />
+                            <div className="flex items-center gap-2">
+                                <button type="button" onClick={() => saveRegex(file, currentRegex)} className={`${SMALL_BUTTON} !border-emerald-500/40 !text-emerald-300`}>
+                                    <Save size={12} />
+                                    Sauvegarder
+                                </button>
+                                <button type="button" onClick={() => setEditingRegex(null)} className={SMALL_BUTTON}>
+                                    Annuler
+                                </button>
+                                {(file.isCustom || file.regex !== file.defaultRegex) && (
+                                    <button type="button" onClick={() => resetRegex(file)} className={`${SMALL_BUTTON} !border-red-500/40 !text-red-300`}>
+                                        Réinitialiser
+                                    </button>
                                 )}
                             </div>
                         </div>
-
-                        {/* Exclusion Filters - Collapsible */}
-                        {isLogSourcePlugin && (
-                            <div className="mt-4 pt-4 border-t border-gray-800">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsExclusionFiltersExpanded(!isExclusionFiltersExpanded)}
-                                    className="w-full flex items-center justify-between p-3 bg-[#1a1a1a] rounded border border-gray-700 hover:bg-[#252525] transition-colors mb-3"
-                                >
-                                    <h4 className="text-base font-bold text-white flex items-center gap-2">
-                                        <AlertCircle size={18} className="text-orange-400 flex-shrink-0" />
-                                        {t('pluginOptions.exclusionFilters')}
-                                    </h4>
-                                    {isExclusionFiltersExpanded ? (
-                                        <ChevronUp size={18} className="text-gray-400" />
-                                    ) : (
-                                        <ChevronDown size={18} className="text-gray-400" />
-                                    )}
-                                </button>
-                                
-                                {isExclusionFiltersExpanded && (
-                                    <div className="bg-[#0f0f0f] rounded-lg border border-gray-800 p-4">
-                                        <p className="text-xs text-gray-400 mb-4">
-                                            {t('pluginOptions.exclusionFiltersHelp')}
-                                        </p>
-                                        
-                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                            {/* Exclude Files */}
-                                            <div>
-                                                <label className="block text-xs font-medium text-gray-400 mb-2">
-                                                    {t('pluginOptions.excludeFiles')}
-                                                </label>
-                                                <div className="space-y-2">
-                                            {(excludeFilters.files || []).map((pattern, idx) => (
-                                                <div key={idx} className="flex items-center gap-2">
-                                                    <input
-                                                        type="text"
-                                                        value={pattern}
-                                                        onChange={(e) => {
-                                                            const newFiles = [...(excludeFilters.files || [])];
-                                                            newFiles[idx] = e.target.value;
-                                                            const newFilters = { ...excludeFilters, files: newFiles };
-                                                            setExcludeFilters(newFilters);
-                                                            autoSaveExcludeFilters(newFilters);
-                                                        }}
-                                                        placeholder="*.tmp"
-                                                        className="flex-1 px-2 py-1.5 bg-[#1a1a1a] border border-gray-700 rounded text-white text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
-                                                    />
-                                                    <button
-                                                        type="button"
-                                                        onClick={(e) => {
-                                                            const newFiles = [...(excludeFilters.files || [])];
-                                                            newFiles.splice(idx, 1);
-                                                            const newFilters = { ...excludeFilters, files: newFiles };
-                                                            setExcludeFilters(newFilters);
-                                                            autoSaveExcludeFilters(newFilters);
-                                                            showInlineNotification(t('pluginOptions.filterFileRemoved'), e.currentTarget);
-                                                        }}
-                                                        className="px-2 py-1 bg-red-900/30 hover:bg-red-900/50 text-red-400 rounded text-xs"
-                                                    >
-                                                        ×
-                                                    </button>
-                                                </div>
-                                            ))}
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    const newFilters = {
-                                                        ...excludeFilters,
-                                                        files: [...(excludeFilters.files || []), '']
-                                                    };
-                                                    setExcludeFilters(newFilters);
-                                                    // Don't auto-save empty pattern
-                                                }}
-                                                className="w-full px-2 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded text-xs flex items-center justify-center gap-1"
-                                            >
-                                                {t('pluginOptions.addButton')}
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {/* Exclude Directories */}
-                                    <div>
-                                        <label className="block text-xs font-medium text-gray-400 mb-2">
-                                            {t('pluginOptions.excludeDirs')}
-                                        </label>
-                                        <div className="space-y-2">
-                                            {(excludeFilters.directories || []).map((pattern, idx) => (
-                                                <div key={idx} className="flex items-center gap-2">
-                                                    <input
-                                                        type="text"
-                                                        value={pattern}
-                                                        onChange={(e) => {
-                                                            const newDirs = [...(excludeFilters.directories || [])];
-                                                            newDirs[idx] = e.target.value;
-                                                            const newFilters = { ...excludeFilters, directories: newDirs };
-                                                            setExcludeFilters(newFilters);
-                                                            autoSaveExcludeFilters(newFilters);
-                                                            showInlineNotification(t('pluginOptions.filterDirSaved'), e.currentTarget);
-                                                        }}
-                                                        placeholder="node_modules"
-                                                        className="flex-1 px-2 py-1.5 bg-[#1a1a1a] border border-gray-700 rounded text-white text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
-                                                    />
-                                                    <button
-                                                        type="button"
-                                                        onClick={(e) => {
-                                                            const newDirs = [...(excludeFilters.directories || [])];
-                                                            newDirs.splice(idx, 1);
-                                                            const newFilters = { ...excludeFilters, directories: newDirs };
-                                                            setExcludeFilters(newFilters);
-                                                            autoSaveExcludeFilters(newFilters);
-                                                            showInlineNotification(t('pluginOptions.filterDirRemoved'), e.currentTarget);
-                                                        }}
-                                                        className="px-2 py-1 bg-red-900/30 hover:bg-red-900/50 text-red-400 rounded text-xs"
-                                                    >
-                                                        ×
-                                                    </button>
-                                                </div>
-                                            ))}
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            const newFilters = {
-                                                                ...excludeFilters,
-                                                                directories: [...(excludeFilters.directories || []), '']
-                                                            };
-                                                            setExcludeFilters(newFilters);
-                                                            // Don't auto-save empty pattern
-                                                        }}
-                                                        className="w-full px-2 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded text-xs flex items-center justify-center gap-1"
-                                                    >
-                                                        {t('pluginOptions.addButton')}
-                                                    </button>
-                                                </div>
-                                            </div>
-
-                                            {/* Exclude Paths */}
-                                            <div>
-                                                <label className="block text-xs font-medium text-gray-400 mb-2">
-                                                    {t('pluginOptions.excludePaths')}
-                                                </label>
-                                                <div className="space-y-2">
-                                            {(excludeFilters.paths || []).map((pattern, idx) => (
-                                                <div key={idx} className="flex items-center gap-2">
-                                                    <input
-                                                        type="text"
-                                                        value={pattern}
-                                                        onChange={(e) => {
-                                                            const newPaths = [...(excludeFilters.paths || [])];
-                                                            newPaths[idx] = e.target.value;
-                                                            const newFilters = { ...excludeFilters, paths: newPaths };
-                                                            setExcludeFilters(newFilters);
-                                                            autoSaveExcludeFilters(newFilters);
-                                                            showInlineNotification(t('pluginOptions.filterPathSaved'), e.currentTarget);
-                                                        }}
-                                                        placeholder="/var/log/old"
-                                                        className="flex-1 px-2 py-1.5 bg-[#1a1a1a] border border-gray-700 rounded text-white text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
-                                                    />
-                                                    <button
-                                                        type="button"
-                                                        onClick={(e) => {
-                                                            const newPaths = [...(excludeFilters.paths || [])];
-                                                            newPaths.splice(idx, 1);
-                                                            const newFilters = { ...excludeFilters, paths: newPaths };
-                                                            setExcludeFilters(newFilters);
-                                                            autoSaveExcludeFilters(newFilters);
-                                                            showInlineNotification(t('pluginOptions.filterPathRemoved'), e.currentTarget);
-                                                        }}
-                                                        className="px-2 py-1 bg-red-900/30 hover:bg-red-900/50 text-red-400 rounded text-xs"
-                                                    >
-                                                        ×
-                                                    </button>
-                                                </div>
-                                            ))}
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            const newFilters = {
-                                                                ...excludeFilters,
-                                                                paths: [...(excludeFilters.paths || []), '']
-                                                            };
-                                                            setExcludeFilters(newFilters);
-                                                            // Don't auto-save empty pattern
-                                                        }}
-                                                        className="w-full px-2 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded text-xs flex items-center justify-center gap-1"
-                                                    >
-                                                        {t('pluginOptions.addButton')}
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
+                    ) : (
+                        <div className="space-y-1.5">
+                            <div className="text-xs text-gray-500 font-mono break-all lv-muted px-2 py-1.5 rounded border lv-border" title={currentRegex}>
+                                {currentRegex || t('pluginOptions.noRegex')}
                             </div>
-                        )}
-
-                        {/* Log Files Management (host-system, apache, nginx, npm) - Collapsible */}
-                        {(pluginId === 'host-system' || pluginId === 'apache' || pluginId === 'nginx' || pluginId === 'npm') && (
-                            <div className="mt-4 pt-4 border-t border-gray-800">
-                                <div
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={toggleLogFiles}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter' || e.key === ' ') {
-                                            e.preventDefault();
-                                            toggleLogFiles();
-                                        }
-                                    }}
-                                    className="w-full flex items-center justify-between p-3 bg-[#1a1a1a] rounded border border-purple-500/30 hover:bg-[#252525] transition-colors mb-3 cursor-pointer"
-                                >
-                                    <h4 className="text-base font-bold text-white flex items-center gap-2">
-                                        <FileText size={18} className="text-purple-400 flex-shrink-0" />
-                                        {pluginId === 'host-system' ? t('pluginOptions.logFilesSystem') : t('pluginOptions.logFilesCustom')}
-                                    </h4>
-                                    <div className="flex items-center gap-2">
-                                    {pluginId === 'host-system' && (
-                                        <button
-                                            type="button"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    loadLogFiles(true);
-                                                }}
-                                                className="text-xs px-2 py-1 bg-purple-500/20 hover:bg-purple-500/30 text-purple-400 rounded transition-colors flex items-center gap-1"
-                                                title={t('pluginOptions.refreshScanServices')}
-                                        >
-                                            <RefreshCw size={12} />
-                                            {t('pluginOptions.refresh')}
-                                        </button>
-                                    )}
-                                        {isLogFilesExpanded ? (
-                                            <ChevronUp size={18} className="text-gray-400" />
-                                        ) : (
-                                            <ChevronDown size={18} className="text-gray-400" />
-                                    )}
-                                </div>
-                                </div>
-
-                                {isLogFilesExpanded && (
-                                    <div className="bg-[#0f0f0f] rounded-lg border border-gray-800 p-4">
-                                {isLoadingLogFiles && pluginId === 'host-system' ? (
-                                    <div className="text-center py-4 text-gray-500 text-xs">{t('pluginOptions.loading')}</div>
-                                ) : (
-                                    <>
-                                        {pluginId === 'host-system' ? (
-                                            /* Host System: 2 columns layout */
-                                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                                                {/* Default Log Files - Collapsible */}
-                                                {defaultLogFiles.length > 0 && (
-                                                    <div>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setIsDefaultLogFilesExpanded(!isDefaultLogFilesExpanded)}
-                                                            className="w-full flex items-center justify-between p-2 bg-[#1a1a1a] rounded border border-gray-700 hover:bg-[#252525] transition-colors mb-2"
-                                                        >
-                                                            <span className="text-xs font-medium text-gray-300">
-                                                                {t('pluginOptions.defaultFiles', { count: defaultLogFiles.length })}
-                                                            </span>
-                                                            {isDefaultLogFilesExpanded ? (
-                                                                <ChevronUp size={14} className="text-gray-400" />
-                                                            ) : (
-                                                                <ChevronDown size={14} className="text-gray-400" />
-                                                            )}
-                                                        </button>
-                                                        {isDefaultLogFilesExpanded && (
-                                                        <div className="space-y-1">
-                                                            {defaultLogFiles.map((file, idx) => {
-                                                                const isAdded = logFiles.find(f => f.path === file.path);
-                                                                const access = pathAccess.files[file.path];
-                                                                // Not on this host (journald only, service not installed): greyed out, cannot be added
-                                                                const isMissing = !isAdded && access === 'missing';
-                                                                return (
-                                                                    <div key={idx} className={`flex items-center gap-2 p-1.5 bg-[#0a0a0a] rounded border border-gray-800 ${isMissing ? 'opacity-50' : ''}`}>
-                                                                        <input
-                                                                            type="checkbox"
-                                                                            disabled={isMissing}
-                                                                            checked={isAdded ? logFiles.find(f => f.path === file.path)?.enabled || false : false}
-                                                                                onChange={(e) => isAdded ? toggleLogFile(file.path, e.currentTarget.closest('div')) : addFromDefault({ ...file, enabled: true }, e.currentTarget.closest('div'))}
-                                                                            className="w-3.5 h-3.5 rounded border-gray-600 bg-[#1a1a1a] text-cyan-500 focus:ring-cyan-500"
-                                                                        />
-                                                                        <span className={`flex-1 text-xs truncate ${isMissing ? 'text-gray-500' : 'text-gray-300'}`}>{file.path}</span>
-                                                                        {isMissing ? (
-                                                                            <span className="text-[10px] text-gray-500 italic flex-shrink-0">{t('pluginOptions.notOnThisSystem')}</span>
-                                                                        ) : (
-                                                                            <PathAccessBadge status={access} />
-                                                                        )}
-                                                                        <span className="text-xs text-gray-500 px-1.5 py-0.5 bg-gray-800 rounded">{file.type}</span>
-                                                                    </div>
-                                                                );
-                                                            })}
-                                                        </div>
-                                                        )}
-                                                    </div>
-                                                )}
-
-                                                {/* Files added by hand (not in the default list) - Collapsible */}
-                                                <div>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setIsManualLogFilesExpanded(!isManualLogFilesExpanded)}
-                                                        className="w-full flex items-center justify-between p-2 bg-[#1a1a1a] rounded border border-gray-700 hover:bg-[#252525] transition-colors mb-2"
-                                                    >
-                                                        <span className="text-xs font-medium text-gray-300">
-                                                        {t('pluginOptions.manualFiles', { count: manualLogFiles.length })}
-                                                        </span>
-                                                        {isManualLogFilesExpanded ? (
-                                                            <ChevronUp size={14} className="text-gray-400" />
-                                                        ) : (
-                                                            <ChevronDown size={14} className="text-gray-400" />
-                                                        )}
-                                                    </button>
-                                                    {isManualLogFilesExpanded && (
-                                                    <div className="space-y-1">
-                                                        {manualLogFiles.length === 0 ? (
-                                                            <div className="text-center py-2 text-gray-500 text-xs">{t('pluginOptions.noManualFiles')}</div>
-                                                        ) : (
-                                                            manualLogFiles.map(renderConfiguredFileRow)
-                                                        )}
-                                                    </div>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            /* Other plugins: single column */
-                                            <div>
-                                                <label className="block text-xs font-medium text-gray-400 mb-2">
-                                                    {t('pluginOptions.configuredFiles', { count: logFiles.length })}
-                                                </label>
-                                                <div className="space-y-1">
-                                                    {logFiles.length === 0 ? (
-                                                        <div className="text-center py-2 text-gray-500 text-xs">{t('pluginOptions.noFilesConfigured')}</div>
-                                                    ) : (
-                                                        logFiles.map(renderConfiguredFileRow)
-                                                    )}
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {/* Add Custom Log File */}
-                                        <div className="mt-3 pt-3 border-t border-gray-800">
-                                            <label className="block text-xs font-medium text-gray-400 mb-2">
-                                                {t('pluginOptions.addCustomFile')}
-                                            </label>
-                                            <div className="flex gap-2">
-                                                <input
-                                                    type="text"
-                                                    value={newLogFile.path}
-                                                    onChange={(e) => setNewLogFile({ ...newLogFile, path: e.target.value })}
-                                                    placeholder={pluginId === 'apache' ? '/var/log/apache2/custom.log' : pluginId === 'nginx' ? '/var/log/nginx/custom.log' : pluginId === 'npm' ? '/data/logs/custom.log' : '/var/log/custom.log'}
-                                                    className="flex-1 px-2 py-1.5 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-xs placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500"
-                                                />
-                                                <select
-                                                    value={newLogFile.type}
-                                                    onChange={(e) => setNewLogFile({ ...newLogFile, type: e.target.value })}
-                                                    className="px-2 py-1.5 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500"
-                                                >
-                                                    {pluginId === 'host-system' ? (
-                                                        <>
-                                                            <option value="syslog">Syslog</option>
-                                                            <option value="auth">Auth</option>
-                                                            <option value="kern">Kernel</option>
-                                                            <option value="daemon">Daemon</option>
-                                                            <option value="mail">Mail</option>
-                                                            <option value="custom">Custom</option>
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <option value="access">Access</option>
-                                                            <option value="error">Error</option>
-                                                            <option value="custom">Custom</option>
-                                                        </>
-                                                    )}
-                                                </select>
-                                                <button
-                                                    type="button"
-                                                    onClick={(e) => addLogFile({ ...newLogFile, enabled: true }, e.currentTarget)}
-                                                    className="px-2 py-1.5 bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-400 rounded transition-colors"
-                                                >
-                                                    <Plus size={14} />
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
-                        {/* Log Rotation Info Section - Host System Only - Collapsible */}
-                        {pluginId === 'host-system' && logRotationInfo && (
-                            <div className="mt-4 pt-4 border-t border-gray-800">
-                                <button
-                                    type="button"
-                                    onClick={toggleLogRotation}
-                                    className="w-full flex items-center justify-between p-3 bg-[#1a1a1a] rounded border border-yellow-500/30 hover:bg-[#252525] transition-colors mb-3"
-                                >
-                                    <h4 className="text-base font-bold text-white flex items-center gap-2">
-                                        <RotateCw size={18} className="text-yellow-400 flex-shrink-0" />
-                                        {t('pluginOptions.logRotation')}
-                                    </h4>
-                                    {isLogRotationExpanded ? (
-                                        <ChevronUp size={18} className="text-gray-400" />
-                                    ) : (
-                                        <ChevronDown size={18} className="text-gray-400" />
-                                    )}
-                                </button>
-                                
-                                {isLogRotationExpanded && (
-                                    <div className="bg-[#0f0f0f] rounded-lg border border-gray-800 p-4">
-                                        <div className="space-y-3">
-                                    {/* Rotation System Info - Multi-column layout */}
-                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                        {/* System Detected */}
-                                        <div className="p-3 bg-[#1a1a1a] rounded border border-gray-700">
-                                            <div className="text-xs font-medium text-gray-400 mb-2">{t('pluginOptions.detectedSystem')}</div>
-                                            <div className={`text-xs px-2 py-1 rounded inline-block ${
-                                                logRotationInfo.active 
-                                                    ? 'bg-green-500/20 text-green-400 border border-green-500/30' 
-                                                    : 'bg-gray-800 text-gray-400 border border-gray-700'
-                                            }`}>
-                                                {logRotationInfo.rotationSystem === 'logrotate' ? 'logrotate' :
-                                                 logRotationInfo.rotationSystem === 'systemd' ? 'systemd (journald)' :
-                                                 logRotationInfo.rotationSystem === 'none' ? t('pluginOptions.none') : t('pluginOptions.unknown')}
-                                            </div>
-                                        </div>
-                                        
-                                        {/* Config Path */}
-                                        {logRotationInfo.configPath && (
-                                            <div className="p-3 bg-[#1a1a1a] rounded border border-gray-700">
-                                                <div className="text-xs font-medium text-gray-400 mb-2">{t('pluginOptions.configFile')}</div>
-                                                <div className="text-xs text-gray-300 font-mono truncate" title={logRotationInfo.configPath}>
-                                                    {logRotationInfo.configPath}
-                                                </div>
-                                            </div>
-                                        )}
-                                        
-                                        {/* Config Files Count */}
-                                        {logRotationInfo.configFiles && logRotationInfo.configFiles.length > 0 && (
-                                            <div className="p-3 bg-[#1a1a1a] rounded border border-gray-700">
-                                                <div className="text-xs font-medium text-gray-400 mb-2">{t('pluginOptions.configFiles')}</div>
-                                                <div className="text-xs text-gray-300">{logRotationInfo.configFiles.length}</div>
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    {/* Configured Log Files - Collapsible */}
-                                    {logRotationInfo.configuredLogFiles.length > 0 && (
-                                        <div>
-                                            <button
-                                                type="button"
-                                                onClick={() => setIsRotationFilesExpanded(!isRotationFilesExpanded)}
-                                                className="w-full flex items-center justify-between p-2 bg-[#1a1a1a] rounded border border-gray-700 hover:bg-[#252525] transition-colors mb-2"
-                                            >
-                                                <span className="text-xs font-medium text-gray-300">
-                                                    {t('pluginOptions.configuredInLogrotate', { count: logRotationInfo.configuredLogFiles.length })}
-                                                </span>
-                                                {isRotationFilesExpanded ? (
-                                                    <ChevronUp size={16} className="text-gray-400" />
-                                                ) : (
-                                                    <ChevronDown size={16} className="text-gray-400" />
-                                                )}
-                                            </button>
-                                            
-                                            {isRotationFilesExpanded && (
-                                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                                                    {logRotationInfo.configuredLogFiles.map((file, idx) => (
-                                                        <div key={idx} className="p-2 bg-[#0a0a0a] rounded border border-gray-800">
-                                                            <div className="flex items-start justify-between mb-1 gap-2">
-                                                                <span className="text-xs text-white font-mono break-all flex-1" title={file.path}>
-                                                                    {file.path}
-                                                                </span>
-                                                                <span className="text-xs text-gray-500 px-1.5 py-0.5 bg-gray-800 rounded flex-shrink-0">
-                                                                    {file.type}
-                                                                </span>
-                                                            </div>
-                                                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-500 mt-1">
-                                                                {file.rotationPattern && (
-                                                                    <span className="px-1.5 py-0.5 bg-blue-500/20 text-blue-400 rounded">
-                                                                        {file.rotationPattern}
-                                                                    </span>
-                                                                )}
-                                                                {file.keepDays && (
-                                                                    <span className="px-1.5 py-0.5 bg-purple-500/20 text-purple-400 rounded">
-                                                                        {file.keepDays}j
-                                                                    </span>
-                                                                )}
-                                                                {file.compress && (
-                                                                    <span className="px-1.5 py-0.5 bg-orange-500/20 text-orange-400 rounded">
-                                                                        {t('pluginOptions.compress')}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-
-                                </div>
-                            </div>
-                        )}
+                            <button type="button" onClick={() => setEditingRegex({ filePath: file.path, regex: currentRegex })} className={`${SMALL_BUTTON} !border-cyan-500/40 !text-cyan-300`}>
+                                <Code size={12} />
+                                Éditer
+                            </button>
                         </div>
                     )}
+                </div>
+            </div>
+        );
+    };
 
-                        {/* Detected Files with Regex Section */}
-                        {(['apache', 'nginx', 'npm', 'host-system'].includes(pluginId)) && formData.basePath && (
-                            <div className="mt-4 pt-4 border-t border-gray-800">
-                                <div
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={toggleDetectedFiles}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter' || e.key === ' ') {
-                                            e.preventDefault();
-                                            toggleDetectedFiles();
-                                        }
-                                    }}
-                                    className="w-full flex items-center justify-between p-3 bg-[#1a1a1a] rounded border border-cyan-500/30 hover:bg-[#252525] transition-colors mb-3 cursor-pointer"
-                                >
-                                    <h4 className="text-base font-bold text-white flex items-center gap-2">
-                                        <FileText size={18} className="text-cyan-400 flex-shrink-0" />
-                                        {t('pluginOptions.detectedWithRegex')}
-                                    </h4>
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                loadDetectedFiles();
-                                            }}
-                                            className="text-xs px-2 py-1 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded transition-colors flex items-center gap-1"
-                                            title={t('pluginOptions.refreshList')}
-                                        >
-                                            <RefreshCw size={12} className={isLoadingDetectedFiles ? 'animate-spin' : ''} />
-                                            {t('pluginOptions.refresh')}
-                                        </button>
-                                        {isDetectedFilesExpanded ? (
-                                            <ChevronUp size={18} className="text-gray-400" />
-                                        ) : (
-                                            <ChevronDown size={18} className="text-gray-400" />
-                                        )}
-                                    </div>
-                                </div>
-                                
-                                {isDetectedFilesExpanded && (
-                                    <>
-                                {isLoadingDetectedFiles ? (
-                                    <div className="text-center py-4 text-gray-500 text-xs">
-                                        <RefreshCw size={16} className="animate-spin mx-auto mb-2" />
-                                        {t('pluginOptions.scanInProgress')}
-                                    </div>
-                                ) : (() => {
-                                    // Helper to check if a file is rotated or compressed
-                                    // These files inherit regex from the base file, so we don't show them
-                                    const isRotatedOrCompressed = (filePath: string): boolean => {
-                                        const filename = filePath.split('/').pop() || '';
-                                        // Check for compression extensions
-                                        if (filename.endsWith('.gz') || filename.endsWith('.bz2') || filename.endsWith('.xz')) {
-                                            return true;
-                                        }
-                                        // Check for rotation numbers (.1, .2, .20240101, etc.)
-                                        if (/\.\d+(\.(gz|bz2|xz))?$/.test(filename) || /\.\d{8}(\.(gz|bz2|xz))?$/.test(filename)) {
-                                            return true;
-                                        }
-                                        return false;
-                                    };
-                                    
-                                    // Filter out rotated and compressed files (they inherit regex from base file)
-                                    let baseFilesOnly = detectedFiles.filter(file => !isRotatedOrCompressed(file.path));
-                                    
-                                    // For host-system: categorize files into 3 groups
-                                    if (pluginId === 'host-system') {
-                                        const systemFilePaths = systemDetectedFiles.map(f => f.path);
-                                        const rotationFilePaths = logRotationInfo?.configuredLogFiles?.map(f => f.path) || [];
-                                        
-                                        // Normalize paths for comparison (remove trailing slashes, resolve relative paths)
-                                        const normalizePath = (path: string) => path.replace(/\/$/, '').trim();
-                                        const normalizedSystemPaths = systemFilePaths.map(normalizePath);
-                                        const normalizedRotationPaths = rotationFilePaths.map(normalizePath);
-                                        
-                                        // Standard system log file names (common system logs)
-                                        const standardSystemLogNames = [
-                                            'syslog', 'messages', 'auth.log', 'secure', 'kern.log', 'daemon.log', 
-                                            'mail.log', 'maillog', 'user.log', 'cron.log', 'boot.log'
-                                        ];
-                                        
-                                        // Helper to check if a file is a standard system log
-                                        const isStandardSystemLog = (filePath: string): boolean => {
-                                            const filename = filePath.split('/').pop()?.toLowerCase() || '';
-                                            return standardSystemLogNames.some(name => filename === name || filename.startsWith(name + '.'));
-                                        };
-                                        
-                                        // Categorize files - System files have priority
-                                        // 1. System: files detected by system OR standard system log files (even if also in rotation or manually added)
-                                        const systemFiles = baseFilesOnly.filter(file => {
-                                            const normalizedPath = normalizePath(file.path);
-                                            return normalizedSystemPaths.includes(normalizedPath) || isStandardSystemLog(file.path);
-                                        });
-                                        
-                                        // 2. Rotation: files in rotation config but NOT system files
-                                        const rotationFiles = baseFilesOnly.filter(file => {
-                                            const normalizedPath = normalizePath(file.path);
-                                            return normalizedRotationPaths.includes(normalizedPath) && 
-                                                   !normalizedSystemPaths.includes(normalizedPath);
-                                        });
-                                        
-                                        // 3. Supplementary: every other detected file (app logs, files added by hand).
-                                        // Before, only hand-added files landed here, so other detected files were hidden.
-                                        const systemPathSet = new Set(systemFiles.map(f => normalizePath(f.path)));
-                                        const rotationPathSet = new Set(rotationFiles.map(f => normalizePath(f.path)));
-                                        const supplementaryFiles = baseFilesOnly.filter(file => {
-                                            const normalizedPath = normalizePath(file.path);
-                                            return !systemPathSet.has(normalizedPath) && !rotationPathSet.has(normalizedPath);
-                                        });
-                                        
-                                        // Render function for a file card
-                                        const renderFileCard = (file: typeof baseFilesOnly[0], idx: number) => {
-                                            const isEditing = editingRegex?.filePath === file.path;
-                                            const currentRegex = isEditing ? editingRegex.regex : file.regex;
-                                            const isInRotationConfig = rotationFilePaths.includes(file.path);
-                                            const rotationConfig = logRotationInfo?.configuredLogFiles?.find(f => f.path === file.path);
-                                            
-                                            return (
-                                                <div key={idx} className={`p-3 bg-[#1a1a1a] rounded border ${
-                                                    isInRotationConfig ? 'border-yellow-500/50' : 'border-gray-700'
-                                                }`}>
-                                                    <div className="flex items-start justify-between gap-2 mb-2">
-                                                        <div className="flex-1 min-w-0">
-                                                            <div className="flex items-center gap-2">
-                                                            <div className="text-xs font-medium text-white break-all" title={file.path}>
-                                                                {file.path.split('/').pop()}
-                                                                </div>
-                                                                {isInRotationConfig && (
-                                                                    <span className="text-xs px-1.5 py-0.5 bg-yellow-500/20 text-yellow-400 rounded border border-yellow-500/30" title="Configuré dans logrotate">
-                                                                        Rotation
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                            <div className="text-xs text-gray-400 mt-0.5 flex items-center gap-2">
-                                                                <span>Type: {file.type}</span>
-                                                                <span className="text-gray-600">•</span>
-                                                                <span className="text-yellow-200">{(file.size / 1024).toFixed(1)} KB</span>
-                                                                {rotationConfig?.rotationPattern && (
-                                                                    <>
-                                                                        <span className="text-gray-600">•</span>
-                                                                        <span className="text-blue-400">{rotationConfig.rotationPattern}</span>
-                                                                    </>
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                        <div className="flex items-center gap-1 flex-shrink-0">
-                                                            {file.isCustom && (
-                                                                <span className="text-xs px-1.5 py-0.5 bg-purple-500/20 text-purple-400 rounded border border-purple-500/30">
-                                                                    Custom
-                                                                </span>
-                                                            )}
-                                                            {file.isDefaultOverride && (
-                                                                <span className="text-xs px-1.5 py-0.5 bg-orange-500/20 text-orange-400 rounded border border-orange-500/30">
-                                                                    Override
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                    
-                                                    <div className="mt-2">
-                                                        <label className="block text-xs font-medium text-gray-400 mb-1">
-                                                            Regex {file.isCustom && <span className="text-purple-400">(Custom)</span>}
-                                                        </label>
-                                                        {isEditing ? (
-                                                            <div className="space-y-2">
-                                                                <textarea
-                                                                    value={currentRegex}
-                                                                    onChange={(e) => setEditingRegex({ filePath: file.path, regex: e.target.value })}
-                                                                    className="w-full px-2 py-1.5 bg-[#0a0a0a] border border-gray-600 rounded text-white text-xs font-mono focus:outline-none focus:ring-2 focus:ring-cyan-500 break-all"
-                                                                    rows={3}
-                                                                />
-                                                                <div className="flex items-center gap-2">
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={async () => {
-                                                                            try {
-                                                                                await api.put(`/api/log-viewer/plugins/${pluginId}/regex-config`, {
-                                                                                    filePath: file.path,
-                                                                                    regex: currentRegex,
-                                                                                    logType: file.type
-                                                                                });
-                                                                                setEditingRegex(null);
-                                                                                await loadDetectedFiles();
-                                                                                await loadCustomRegexes();
-                                                                            } catch (error) {
-                                                                                console.error('Failed to save regex:', error);
-                                                                            }
-                                                                        }}
-                                                                        className="text-xs px-2 py-1 bg-green-500/20 hover:bg-green-500/30 text-green-400 rounded transition-colors"
-                                                                    >
-                                                                        <Save size={12} className="inline mr-1" />
-                                                                        Sauvegarder
-                                                                    </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => setEditingRegex(null)}
-                                                                        className="text-xs px-2 py-1 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded transition-colors"
-                                                                    >
-                                                                        Annuler
-                                                                    </button>
-                                                                    {(file.isCustom || file.regex !== file.defaultRegex) && (
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={async () => {
-                                                                                try {
-                                                                                    await api.delete(`/api/log-viewer/plugins/${pluginId}/regex-config?filePath=${encodeURIComponent(file.path)}`);
-                                                                                    setEditingRegex(null);
-                                                                                    await loadDetectedFiles();
-                                                                                    await loadCustomRegexes();
-                                                                                } catch (error) {
-                                                                                    console.error('Failed to delete regex:', error);
-                                                                                }
-                                                                            }}
-                                                                            className="text-xs px-2 py-1 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded transition-colors"
-                                                                        >
-                                                                            Réinitialiser
-                                                                        </button>
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                        ) : (
-                                                            <div className="space-y-1">
-                                                                <div className="text-xs text-gray-500 font-mono break-all bg-[#0a0a0a] px-2 py-1.5 rounded border border-gray-800" title={currentRegex}>
-                                                                    {currentRegex || t('pluginOptions.noRegex')}
-                                                                </div>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => setEditingRegex({ filePath: file.path, regex: currentRegex })}
-                                                                    className="text-xs px-2 py-1 bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-400 rounded transition-colors"
-                                                                >
-                                                                    <Code size={12} className="inline mr-1" />
-                                                                    Éditer
-                                                                </button>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            );
-                                        };
-                                        
-                                        // Render categorized sections
-                                        return (
-                                            <div className="space-y-4">
-                                                {/* System Files Category - Collapsible */}
-                                                {systemFiles.length > 0 && (
-                                                    <div>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setIsSystemFilesExpanded(!isSystemFilesExpanded)}
-                                                            className="w-full flex items-center justify-between p-2 bg-[#1a1a1a] rounded border border-gray-700 hover:bg-[#252525] transition-colors mb-2"
-                                                        >
-                                                            <div className="flex items-center gap-2">
-                                                                <FileText size={14} className="text-cyan-400" />
-                                                                <span className="text-xs font-semibold text-cyan-400">
-                                                                    Système ({systemFiles.length})
-                                                                </span>
-                                                                    </div>
-                                                            {isSystemFilesExpanded ? (
-                                                                <ChevronUp size={14} className="text-gray-400" />
-                                                            ) : (
-                                                                <ChevronDown size={14} className="text-gray-400" />
-                                                            )}
-                                                        </button>
-                                                        {isSystemFilesExpanded && (
-                                                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                                                                {systemFiles.map((file, idx) => renderFileCard(file, idx))}
-                                                                    </div>
-                                                        )}
-                                                    </div>
-                                                )}
-                                                
-                                                {/* Rotation Files Category - Collapsible */}
-                                                {rotationFiles.length > 0 && (
-                                                    <div>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setIsRotationDetectedFilesExpanded(!isRotationDetectedFilesExpanded)}
-                                                            className="w-full flex items-center justify-between p-2 bg-[#1a1a1a] rounded border border-gray-700 hover:bg-[#252525] transition-colors mb-2"
-                                                        >
-                                                            <div className="flex items-center gap-2">
-                                                                <RotateCw size={14} className="text-yellow-400" />
-                                                                <span className="text-xs font-semibold text-yellow-400">
-                                                                    Rotation ({rotationFiles.length})
-                                                                </span>
-                                                                    </div>
-                                                            {isRotationDetectedFilesExpanded ? (
-                                                                <ChevronUp size={14} className="text-gray-400" />
-                                                            ) : (
-                                                                <ChevronDown size={14} className="text-gray-400" />
-                                                            )}
-                                                        </button>
-                                                        {isRotationDetectedFilesExpanded && (
-                                                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                                                                {rotationFiles.map((file, idx) => renderFileCard(file, idx))}
-                                                                    </div>
-                                                        )}
-                                                    </div>
-                                                )}
-                                                
-                                                {/* Supplementary Files Category - Collapsible */}
-                                                {supplementaryFiles.length > 0 && (
-                                                    <div>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setIsSupplementaryFilesExpanded(!isSupplementaryFilesExpanded)}
-                                                            className="w-full flex items-center justify-between p-2 bg-[#1a1a1a] rounded border border-gray-700 hover:bg-[#252525] transition-colors mb-2"
-                                                        >
-                                                            <div className="flex items-center gap-2">
-                                                                <Plus size={14} className="text-green-400" />
-                                                                <span className="text-xs font-semibold text-green-400">
-                                                                    Supplémentaires ({supplementaryFiles.length})
-                                                                </span>
-                                                                    </div>
-                                                            {isSupplementaryFilesExpanded ? (
-                                                                <ChevronUp size={14} className="text-gray-400" />
-                                                            ) : (
-                                                                <ChevronDown size={14} className="text-gray-400" />
-                                                            )}
-                                                        </button>
-                                                        {isSupplementaryFilesExpanded && (
-                                                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                                                                {supplementaryFiles.map((file, idx) => renderFileCard(file, idx))}
-                                                    </div>
-                                                )}
-                                                    </div>
-                                                )}
-                                                
-                                                {systemFiles.length === 0 && rotationFiles.length === 0 && supplementaryFiles.length === 0 && (
-                                                    <div className="text-center py-4 text-gray-500 text-xs">
-                                                        {t('pluginOptions.noDetectedFiles')}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        );
-                                    } else {
-                                        // For other plugins (Apache, Nginx, NPM), use the grid display
-                                        return baseFilesOnly.length === 0 ? (
-                                            <div className="text-center py-4 text-gray-500 text-xs">
-                                                {t('pluginOptions.noDetectedFiles')}
-                                            </div>
-                                        ) : (
-                                            <div className="space-y-3">
-                                                {pluginId === 'apache' && (
-                                                    <p className="text-xs text-gray-400 bg-gray-800/50 border border-gray-700 rounded px-3 py-2">
-                                                        {t('pluginOptions.apacheRegexHint')}
-                                                    </p>
-                                                )}
-                                                {pluginId === 'npm' && (
-                                                    <p className="text-xs text-gray-400 bg-gray-800/50 border border-gray-700 rounded px-3 py-2">
-                                                        {t('pluginOptions.npmRegexHint')}
-                                                    </p>
-                                                )}
-                                                {pluginId === 'nginx' && (
-                                                    <p className="text-xs text-gray-400 bg-gray-800/50 border border-gray-700 rounded px-3 py-2">
-                                                        {t('pluginOptions.nginxRegexHint')}
-                                                    </p>
-                                                )}
-                                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                                                {baseFilesOnly.map((file, idx) => {
-                                                    const isEditing = editingRegex?.filePath === file.path;
-                                                    const currentRegex = isEditing ? editingRegex.regex : file.regex;
-                                        
-                                        return (
-                                                        <div key={idx} className="p-3 bg-[#1a1a1a] rounded border border-gray-700">
-                                                            <div className="flex items-start justify-between gap-2 mb-2">
-                                                                <div className="flex-1 min-w-0">
-                                                                    <div className="text-xs font-medium text-white break-all" title={file.path}>
-                                                                        {file.path.split('/').pop()}
-                                                                    </div>
-                                                                    <div className="text-xs text-gray-400 mt-0.5 flex items-center gap-2">
-                                                                        <span>Type: {file.type}</span>
-                                                                        <span className="text-gray-600">•</span>
-                                                                        <span className="text-yellow-200">{(file.size / 1024).toFixed(1)} KB</span>
-                                                                    </div>
-                                                                    </div>
-                                                                <div className="flex items-center gap-1 flex-shrink-0">
-                                                                    {file.isCustom && (
-                                                                        <span className="text-xs px-1.5 py-0.5 bg-purple-500/20 text-purple-400 rounded border border-purple-500/30">
-                                                                            Custom
-                                                                        </span>
-                                                                    )}
-                                                                    {file.isDefaultOverride && (
-                                                                        <span className="text-xs px-1.5 py-0.5 bg-orange-500/20 text-orange-400 rounded border border-orange-500/30">
-                                                                            Override
-                                                                        </span>
-                                                                    )}
-                                                                </div>
-                                                        </div>
-                                                            
-                                                            <div className="mt-2">
-                                                                <label className="block text-xs font-medium text-gray-400 mb-1">
-                                                                    Regex {file.isCustom && <span className="text-purple-400">(Custom)</span>}
-                                                        </label>
-                                                                {isEditing ? (
-                                                        <div className="space-y-2">
-                                                                        <textarea
-                                                                            value={currentRegex}
-                                                                            onChange={(e) => setEditingRegex({ filePath: file.path, regex: e.target.value })}
-                                                                            className="w-full px-2 py-1.5 bg-[#0a0a0a] border border-gray-600 rounded text-white text-xs font-mono focus:outline-none focus:ring-2 focus:ring-cyan-500 break-all"
-                                                                            rows={3}
-                                                                        />
-                                                                        <div className="flex items-center gap-2">
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={async () => {
-                                                                                    try {
-                                                                                        await api.put(`/api/log-viewer/plugins/${pluginId}/regex-config`, {
-                                                                                            filePath: file.path,
-                                                                                            regex: currentRegex,
-                                                                                            logType: file.type
-                                                                                        });
-                                                                                        setEditingRegex(null);
-                                                                                        await loadDetectedFiles();
-                                                                                        await loadCustomRegexes();
-                                                                                    } catch (error) {
-                                                                                        console.error('Failed to save regex:', error);
-                                                                                    }
-                                                                                }}
-                                                                                className="text-xs px-2 py-1 bg-green-500/20 hover:bg-green-500/30 text-green-400 rounded transition-colors"
-                                                                            >
-                                                                                <Save size={12} className="inline mr-1" />
-                                                                                Sauvegarder
-                                                                            </button>
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => setEditingRegex(null)}
-                                                                                className="text-xs px-2 py-1 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded transition-colors"
-                                                                            >
-                                                                                Annuler
-                                                                            </button>
-                                                                            {(file.isCustom || file.regex !== file.defaultRegex) && (
-                                                                                <button
-                                                                                    type="button"
-                                                                                    onClick={async () => {
-                                                                                        try {
-                                                                                            await api.delete(`/api/log-viewer/plugins/${pluginId}/regex-config?filePath=${encodeURIComponent(file.path)}`);
-                                                                                            setEditingRegex(null);
-                                                                                            await loadDetectedFiles();
-                                                                                            await loadCustomRegexes();
-                                                                                        } catch (error) {
-                                                                                            console.error('Failed to delete regex:', error);
-                                                                                        }
-                                                                                    }}
-                                                                                    className="text-xs px-2 py-1 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded transition-colors"
-                                                                                >
-                                                                                    Réinitialiser
-                                                                                </button>
-                                                                            )}
-                                                                    </div>
-                                                                    </div>
-                                                                ) : (
-                                                                    <div className="space-y-1">
-                                                                        <div className="text-xs text-gray-500 font-mono break-all bg-[#0a0a0a] px-2 py-1.5 rounded border border-gray-800" title={currentRegex}>
-                                                                            {currentRegex || t('pluginOptions.noRegex')}
-                                                                    </div>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => setEditingRegex({ filePath: file.path, regex: currentRegex })}
-                                                                            className="text-xs px-2 py-1 bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-400 rounded transition-colors"
-                                                                        >
-                                                                            <Code size={12} className="inline mr-1" />
-                                                                            Éditer
-                                                                        </button>
-                                                                </div>
-                                                                )}
-                                                        </div>
-                                                    </div>
-                                                    );
-                                                })}
-                                                </div>
-                                            </div>
-                                        );
-                                    }
-                                })()}
-                                    </>
-                                )}
-                            </div>
-                        )}
+    /** Content of "Detected files with regex": host-system files grouped in 3 categories, other plugins in one grid */
+    const renderDetectedFiles = () => {
+        if (isLoadingDetectedFiles) {
+            return (
+                <div className="py-6 text-center text-gray-500 text-xs">
+                    <RefreshCw size={16} className="animate-spin mx-auto mb-2" />
+                    {t('pluginOptions.scanInProgress')}
+                </div>
+            );
+        }
+        // Rotated and compressed files inherit the regex of their base file, so they are not shown
+        const isRotatedOrCompressed = (filePath: string): boolean => {
+            const filename = filePath.split('/').pop() || '';
+            if (filename.endsWith('.gz') || filename.endsWith('.bz2') || filename.endsWith('.xz')) return true;
+            return /\.\d+(\.(gz|bz2|xz))?$/.test(filename) || /\.\d{8}(\.(gz|bz2|xz))?$/.test(filename);
+        };
+        const baseFilesOnly = detectedFiles.filter(file => !isRotatedOrCompressed(file.path));
+        const empty = <p className="py-6 text-center text-gray-500 text-xs">{t('pluginOptions.noDetectedFiles')}</p>;
 
+        if (pluginId !== 'host-system') {
+            if (baseFilesOnly.length === 0) return empty;
+            const hintKey = pluginId === 'apache' ? 'pluginOptions.apacheRegexHint' : pluginId === 'npm' ? 'pluginOptions.npmRegexHint' : pluginId === 'nginx' ? 'pluginOptions.nginxRegexHint' : null;
+            return (
+                <div className="py-3.5 space-y-3">
+                    {hintKey && <p className="text-xs text-gray-500 leading-relaxed">{t(hintKey)}</p>}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                        {baseFilesOnly.map((file, idx) => renderFileCard(file, idx))}
                     </div>
-                )}
+                </div>
+            );
+        }
 
-                {/* Actions */}
-                <div className="flex flex-col items-center gap-3 pt-6 border-t border-gray-800">
-                    <div className="flex items-center justify-center gap-3">
+        // host-system: System files have priority, then Rotation, then everything else
+        const normalizePath = (path: string) => path.replace(/\/$/, '').trim();
+        const rotationFilePaths = logRotationInfo?.configuredLogFiles?.map(f => f.path) || [];
+        const normalizedSystemPaths = systemDetectedFiles.map(f => normalizePath(f.path));
+        const normalizedRotationPaths = rotationFilePaths.map(normalizePath);
+        const standardSystemLogNames = [
+            'syslog', 'messages', 'auth.log', 'secure', 'kern.log', 'daemon.log',
+            'mail.log', 'maillog', 'user.log', 'cron.log', 'boot.log'
+        ];
+        const isStandardSystemLog = (filePath: string): boolean => {
+            const filename = filePath.split('/').pop()?.toLowerCase() || '';
+            return standardSystemLogNames.some(name => filename === name || filename.startsWith(name + '.'));
+        };
+        // 1. System: detected by the logging service, or a standard system log name
+        const systemFiles = baseFilesOnly.filter(file => normalizedSystemPaths.includes(normalizePath(file.path)) || isStandardSystemLog(file.path));
+        // 2. Rotation: in the rotation config but not a system file
+        const rotationFiles = baseFilesOnly.filter(file => {
+            const p = normalizePath(file.path);
+            return normalizedRotationPaths.includes(p) && !normalizedSystemPaths.includes(p);
+        });
+        // 3. Supplementary: every other detected file (app logs, files added by hand)
+        const systemPathSet = new Set(systemFiles.map(f => normalizePath(f.path)));
+        const rotationPathSet = new Set(rotationFiles.map(f => normalizePath(f.path)));
+        const supplementaryFiles = baseFilesOnly.filter(file => {
+            const p = normalizePath(file.path);
+            return !systemPathSet.has(p) && !rotationPathSet.has(p);
+        });
+        if (systemFiles.length === 0 && rotationFiles.length === 0 && supplementaryFiles.length === 0) return empty;
+
+        const cardFor = (file: DetectedFile, idx: number) => renderFileCard(file, idx, {
+            inConfig: rotationFilePaths.includes(file.path),
+            pattern: logRotationInfo?.configuredLogFiles?.find(f => f.path === file.path)?.rotationPattern
+        });
+        const categories = [
+            { files: systemFiles, label: `Système (${systemFiles.length})`, icon: FileText, iconClass: 'text-cyan-400', open: isSystemFilesExpanded, toggle: () => setIsSystemFilesExpanded(!isSystemFilesExpanded) },
+            { files: rotationFiles, label: `Rotation (${rotationFiles.length})`, icon: RotateCw, iconClass: 'text-yellow-400', open: isRotationDetectedFilesExpanded, toggle: () => setIsRotationDetectedFilesExpanded(!isRotationDetectedFilesExpanded) },
+            { files: supplementaryFiles, label: `Supplémentaires (${supplementaryFiles.length})`, icon: Plus, iconClass: 'text-green-400', open: isSupplementaryFilesExpanded, toggle: () => setIsSupplementaryFilesExpanded(!isSupplementaryFilesExpanded) }
+        ];
+        return (
+            <>
+                {categories.filter(c => c.files.length > 0).map(c => (
+                    <SubFold key={c.label} label={c.label} icon={c.icon} iconClass={c.iconClass} open={c.open} onToggle={c.toggle}>
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                            {c.files.map(cardFor)}
+                        </div>
+                    </SubFold>
+                ))}
+            </>
+        );
+    };
+
+    /** One exclusion pattern list (files, directories or paths), auto-saved on each change */
+    const renderFilterList = (key: 'files' | 'directories' | 'paths', label: string, placeholder: string, removedMsg: string, savedMsg?: string) => (
+        <SettingBlock label={label}>
+            <div className="mt-2 space-y-2">
+                {(excludeFilters[key] || []).map((pattern, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                        <input
+                            type="text"
+                            value={pattern}
+                            aria-label={label}
+                            onChange={(e) => {
+                                const list = [...(excludeFilters[key] || [])];
+                                list[idx] = e.target.value;
+                                const newFilters = { ...excludeFilters, [key]: list };
+                                setExcludeFilters(newFilters);
+                                autoSaveExcludeFilters(newFilters);
+                                if (savedMsg) showInlineNotification(savedMsg, e.currentTarget);
+                            }}
+                            placeholder={placeholder}
+                            className={`flex-1 min-w-0 font-mono placeholder-gray-600 ${FIELD_CLASS}`}
+                        />
+                        <button
+                            type="button"
+                            aria-label={removedMsg}
+                            onClick={(e) => {
+                                const list = [...(excludeFilters[key] || [])];
+                                list.splice(idx, 1);
+                                const newFilters = { ...excludeFilters, [key]: list };
+                                setExcludeFilters(newFilters);
+                                autoSaveExcludeFilters(newFilters);
+                                showInlineNotification(removedMsg, e.currentTarget);
+                            }}
+                            className="p-1.5 rounded-lg border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+                        >
+                            <Trash2 size={13} />
+                        </button>
+                    </div>
+                ))}
+                <button
+                    type="button"
+                    // Don't auto-save an empty pattern
+                    onClick={() => setExcludeFilters({ ...excludeFilters, [key]: [...(excludeFilters[key] || []), ''] })}
+                    className={SMALL_BUTTON}
+                >
+                    {t('pluginOptions.addButton')}
+                </button>
+            </div>
+        </SettingBlock>
+    );
+
+    const isWebPlugin = pluginId === 'nginx' || pluginId === 'apache' || pluginId === 'npm';
+    const maxLinesOn = Number(formData.maxLines ?? 0) > 0;
+    const pathInputClass = `w-48 font-mono placeholder-gray-600 ${FIELD_CLASS}`;
+    const saveLabels: Record<SaveState, string> = {
+        saving: t('pluginConfig.autoSaving'),
+        saved: t('pluginConfig.autoSaved'),
+        error: t('pluginConfig.autoSaveError'),
+        idle: t('pluginConfig.autoSaveHint')
+    };
+
+    return (
+        <div className="space-y-5">
+            {/* Top bar: plugin name, auto-save state, manual save / test, close */}
+            <MasterBar
+                title={`Configuration ${plugin.name}`}
+                help={t('pluginConfig.subtitle')}
+                right={
+                    <div className="flex flex-wrap items-center justify-end gap-3">
                         {pluginId !== 'fail2ban' && (
-                            <AutoSaveStatus status={saveStatus} />
+                            <SaveStatusBadge state={saveStatus === 'pending' ? 'saving' : saveStatus} labels={saveLabels} />
                         )}
                         {/* Manual save only while a change is waiting (debounce) or failed */}
                         {pluginId !== 'fail2ban' && (saveStatus === 'pending' || saveStatus === 'error') && (
                             <button
                                 type="button"
                                 onClick={handleSave}
-                                className="px-6 py-3 rounded-lg font-semibold text-base transition-all duration-200 flex items-center gap-2 bg-gradient-to-r from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700 text-white shadow-lg hover:shadow-xl transform hover:scale-105 active:scale-95"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-purple-500/40 bg-purple-500/15 text-sm font-medium text-purple-200 hover:bg-purple-500/25 transition-colors"
                             >
-                                <Save size={18} />
-                                <span>{t('pluginConfig.saveButton')}</span>
+                                <Save size={14} />
+                                {t('pluginConfig.saveButton')}
                             </button>
                         )}
                         {(pluginId === 'host-system' || pluginId === 'fail2ban') && (
@@ -2296,45 +1264,461 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                 type="button"
                                 onClick={handleTest}
                                 disabled={isTesting}
-                                className={`px-8 py-3 rounded-lg font-semibold text-base transition-all duration-200 flex items-center gap-2 ${
-                                    isTesting
-                                        ? 'bg-gradient-to-r from-blue-600 to-blue-700 text-white cursor-not-allowed opacity-75'
-                                        : 'bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white shadow-lg hover:shadow-xl transform hover:scale-105 active:scale-95'
-                                }`}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-sm font-medium text-cyan-200 hover:bg-cyan-500/25 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                             >
-                                {isTesting ? (
-                                    <>
-                                        <RefreshCw size={18} className="animate-spin" />
-                                        <span>{t('pluginConfig.testRunning')}</span>
-                                    </>
-                                ) : (
-                                    <>
-                                        <RefreshCw size={18} />
-                                        <span>{t('pluginConfig.testButton')}</span>
-                                    </>
-                                )}
+                                <RefreshCw size={14} className={isTesting ? 'animate-spin' : ''} />
+                                {isTesting ? t('pluginConfig.testRunning') : t('pluginConfig.testButton')}
+                            </button>
+                        )}
+                        {onClose && (
+                            <button
+                                type="button"
+                                onClick={onClose}
+                                className="p-1.5 rounded-lg border border-gray-700 text-gray-400 hover:text-white hover:border-gray-600 transition-colors"
+                                title={t('common.close')}
+                                aria-label={t('common.close')}
+                            >
+                                <X size={16} />
                             </button>
                         )}
                     </div>
-                    {/* Test Result — shown directly below the button */}
-                    {testResult && (
-                        <div className={`w-full max-w-lg p-3 rounded-lg border-2 flex items-center gap-2 animate-in fade-in slide-in-from-top-1 duration-200 ${
-                            testResult.success
-                                ? 'border-green-600 bg-green-900/40 text-green-100'
-                                : 'border-red-600 bg-red-900/40 text-red-100'
-                        }`}>
-                            {testResult.success ? (
-                                <CheckCircle size={18} className="text-green-400 flex-shrink-0" />
-                            ) : (
-                                <XCircle size={18} className="text-red-400 flex-shrink-0" />
-                            )}
-                            <div className="flex-1 text-sm">{testResult.message}</div>
+                }
+            />
+
+            {/* Test / validation result */}
+            {testResult && (
+                <p className={`flex items-center gap-2 px-1 text-xs ${testResult.success ? 'text-emerald-400' : 'text-red-400'}`} aria-live="polite">
+                    {testResult.success ? <CheckCircle size={14} className="flex-shrink-0" /> : <XCircle size={14} className="flex-shrink-0" />}
+                    {testResult.message}
+                </p>
+            )}
+
+            {/* Form: Enter in a field runs the connection test */}
+            <form onSubmit={(e) => { e.preventDefault(); void handleTest(); }} className="space-y-5">
+                {pluginId === 'fail2ban' && (
+                    <Fail2banConfigPanel
+                        sqliteDbPath={String(formData.sqliteDbPath ?? '')}
+                        onSqliteDbPathChange={(v) => handleInputChange('sqliteDbPath', v)}
+                    />
+                )}
+
+                {isLogSourcePlugin && (
+                    <>
+                        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+                            {/* Where the logs are */}
+                            <SettingsCard icon={FolderOpen} color="bg-cyan-500/15 text-cyan-400" title={t('pluginConfig.baseConfiguration')}>
+                                {/* NPM root auto-discover */}
+                                {pluginId === 'npm' && (
+                                    <SettingBlock
+                                        label="Chemin racine NPM"
+                                        icon={Search}
+                                        help={<>Dossier racine NPM contenant <code className="text-cyan-300">data/</code> (ex. <code className="text-cyan-300">/home/docker/nginx_proxy</code>). « Découvrir » auto-remplit le chemin des logs et la DB.</>}
+                                    >
+                                        <div className="flex gap-2">
+                                            <input
+                                                id="npm-root-input"
+                                                type="text"
+                                                aria-label="Chemin racine NPM"
+                                                value={npmRootInput}
+                                                onChange={(e) => setNpmRootInput(e.target.value)}
+                                                placeholder="/home/docker/nginx_proxy"
+                                                className={`flex-1 min-w-0 font-mono placeholder-gray-600 ${FIELD_CLASS}`}
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={() => discoverNpmLayout()}
+                                                disabled={npmLayoutDetecting || !npmRootInput.trim()}
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                            >
+                                                {npmLayoutDetecting ? <RefreshCw size={12} className="animate-spin" /> : <Search size={12} />}
+                                                Découvrir
+                                            </button>
+                                        </div>
+                                        {npmLayoutDetect && (
+                                            <div className="mt-2 space-y-1 text-xs font-mono">
+                                                <div className={`flex items-center gap-1.5 ${npmLayoutDetect.logsFound ? 'text-emerald-400' : 'text-gray-500'}`}>
+                                                    {npmLayoutDetect.logsFound ? <CheckCircle size={11} /> : <XCircle size={11} />}
+                                                    <span>logs :</span>
+                                                    <code>{npmLayoutDetect.logsPath ?? '?'}</code>
+                                                </div>
+                                                <div className={`flex items-center gap-1.5 ${npmLayoutDetect.dbFound ? 'text-emerald-400' : 'text-gray-500'}`}>
+                                                    {npmLayoutDetect.dbFound ? <CheckCircle size={11} /> : <XCircle size={11} />}
+                                                    <span>DB :</span>
+                                                    <code>{npmLayoutDetect.dbPath ?? '?'}</code>
+                                                </div>
+                                                {!npmLayoutDetect.dbFound && (
+                                                    <div className={`flex items-center gap-1.5 ${npmLayoutDetect.confFound ? 'text-emerald-400' : 'text-gray-500'}`}>
+                                                        {npmLayoutDetect.confFound ? <CheckCircle size={11} /> : <XCircle size={11} />}
+                                                        <span>proxy_host :</span>
+                                                        <code>{npmLayoutDetect.confPath ?? '?'}</code>
+                                                        {npmLayoutDetect.confFound && <span className="font-sans text-gray-400">({t('pluginConfig.npmConfSourceHint')})</span>}
+                                                    </div>
+                                                )}
+                                                {!npmLayoutDetect.found && npmLayoutDetect.message && (
+                                                    <div className="flex items-center gap-1.5 text-amber-400 mt-1">
+                                                        <AlertCircle size={11} />
+                                                        <span className="font-sans">{npmLayoutDetect.message}</span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                    </SettingBlock>
+                                )}
+
+                                {/* Base path, with the access warning under its help */}
+                                <SettingRow
+                                    htmlFor={`base-path-${pluginId}`}
+                                    label={`${t('pluginConfig.basePath')} *`}
+                                    help={<>{t('pluginConfig.basePathHelp')}<span className="block mt-1"><PathAccessBadge status={pathAccess.dirs[String(formData.basePath || '').trim()]} withText /></span></>}
+                                >
+                                    <input
+                                        id={`base-path-${pluginId}`}
+                                        type="text"
+                                        value={String(formData.basePath || '')}
+                                        onChange={(e) => handleInputChange('basePath', e.target.value, e.currentTarget)}
+                                        placeholder={pluginId === 'host-system' ? '/var/log' : pluginId === 'npm' ? '/data/logs' : pluginId === 'nginx' ? '/var/log/nginx' : '/var/log/apache2'}
+                                        className={pathInputClass}
+                                        required
+                                    />
+                                </SettingRow>
+
+                                {/* NPM: domain source auto-detect (database.sqlite or nginx/proxy_host) */}
+                                {pluginId === 'npm' && (
+                                    <div className="py-3.5 sm:pl-5">
+                                        <div className="flex items-center gap-2 flex-wrap border-l-2 lv-border pl-3">
+                                            <button
+                                                type="button"
+                                                onClick={() => detectNpmDb()}
+                                                disabled={npmDbDetecting || !String(formData.basePath ?? '').trim()}
+                                                className={`${SMALL_BUTTON} !border-cyan-500/40 !text-cyan-300`}
+                                            >
+                                                {npmDbDetecting ? <RefreshCw size={12} className="animate-spin" /> : <Database size={12} />}
+                                                {t('pluginConfig.npmDetectSource')}
+                                            </button>
+                                            {npmDbDetect?.found && (
+                                                <span className="flex items-center gap-1 text-xs text-emerald-400">
+                                                    <CheckCircle size={11} /> {npmDbDetect.source === 'conf' ? t('pluginConfig.npmSourceConf') : t('pluginConfig.npmSourceSqlite')} : <code className="font-mono text-emerald-300 break-all">{npmDbDetect.path}</code>
+                                                </span>
+                                            )}
+                                            {npmDbDetect && !npmDbDetect.found && (
+                                                <span className="flex items-center gap-1 text-xs text-amber-400">
+                                                    <XCircle size={11} /> {t('pluginConfig.npmSourceNone')}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {isWebPlugin && (
+                                    <SettingRow htmlFor={`access-pattern-${pluginId}`} label={`${t('pluginConfig.accessPattern')} *`} help={t('pluginConfig.accessPatternHelp')}>
+                                        <input
+                                            id={`access-pattern-${pluginId}`}
+                                            type="text"
+                                            value={String(formData.accessLogPattern || '')}
+                                            onChange={(e) => handleInputChange('accessLogPattern', e.target.value, e.currentTarget)}
+                                            placeholder={getDefaultValues().accessLogPattern || ''}
+                                            className={pathInputClass}
+                                            required
+                                        />
+                                    </SettingRow>
+                                )}
+
+                                {(pluginId === 'nginx' || pluginId === 'apache') && (
+                                    <SettingRow htmlFor={`error-pattern-${pluginId}`} label={`${t('pluginConfig.errorPattern')} *`} help={t('pluginConfig.errorPatternHelp')}>
+                                        <input
+                                            id={`error-pattern-${pluginId}`}
+                                            type="text"
+                                            value={String(formData.errorLogPattern || '')}
+                                            onChange={(e) => handleInputChange('errorLogPattern', e.target.value, e.currentTarget)}
+                                            placeholder={getDefaultValues().errorLogPattern || ''}
+                                            className={pathInputClass}
+                                            required
+                                        />
+                                    </SettingRow>
+                                )}
+                            </SettingsCard>
+
+                            {/* How the logs are read */}
+                            <SettingsCard icon={SlidersHorizontal} color="bg-orange-500/15 text-orange-400" title={t('pluginOptions.advancedOptions')}>
+                                <SettingRow label={t('pluginOptions.readCompressedLabel')} help={t('pluginOptions.readCompressedHelp')}>
+                                    <span id={`read-compressed-${pluginId}`} className="inline-flex">
+                                        <Switch
+                                            enabled={Boolean(formData.readCompressed)}
+                                            onChange={(v) => handleInputChange('readCompressed', v, document.getElementById(`read-compressed-${pluginId}`))}
+                                            label={t('pluginOptions.readCompressedLabel')}
+                                        />
+                                    </span>
+                                </SettingRow>
+                                <SettingRow label={t('pluginOptions.maxLinesLabel')} help={maxLinesOn ? t('pluginOptions.maxLinesEnabled') : t('pluginOptions.maxLinesDisabled')}>
+                                    <span id={`max-lines-toggle-${pluginId}`} className="inline-flex">
+                                        <Switch
+                                            enabled={maxLinesOn}
+                                            // 10000 by default when enabled, 0 (no limit) when disabled
+                                            onChange={(v) => handleInputChange('maxLines', v ? 10000 : 0, document.getElementById(`max-lines-toggle-${pluginId}`))}
+                                            label={t('pluginOptions.maxLinesLabel')}
+                                        />
+                                    </span>
+                                </SettingRow>
+                                <SettingRow sub label={t('pluginConfig.maxLines')} help={maxLinesOn ? t('pluginConfig.maxLinesHelp') : t('pluginOptions.noLimit')} disabled={!maxLinesOn}>
+                                    <span id={`max-lines-${pluginId}`} className="inline-flex">
+                                        <NumberField
+                                            label={t('pluginConfig.maxLines')}
+                                            value={Number(formData.maxLines ?? 0)}
+                                            min={1}
+                                            max={10_000_000}
+                                            unit={t('admin.general.defaultPageSection.logViewerMaxLinesUnit')}
+                                            onChange={(v) => handleInputChange('maxLines', v, document.getElementById(`max-lines-${pluginId}`))}
+                                            disabled={!maxLinesOn}
+                                        />
+                                    </span>
+                                </SettingRow>
+
+                                {isWebPlugin && (
+                                    <SettingBlock label={t('pluginConfig.excludedIpsLabel')} help={t('pluginConfig.excludedIpsHelp')}>
+                                        <textarea
+                                            id={`excluded-ips-${pluginId}`}
+                                            aria-label={t('pluginConfig.excludedIpsLabel')}
+                                            rows={3}
+                                            value={String(formData.excludedIps ?? '')}
+                                            onChange={(e) => handleInputChange('excludedIps', e.target.value, e.currentTarget)}
+                                            placeholder={t('pluginConfig.excludedIpsPlaceholder')}
+                                            className={`w-full font-mono placeholder-gray-600 ${FIELD_CLASS}`}
+                                        />
+                                        <p className="flex items-start gap-1.5 text-xs text-cyan-300/80 mt-2">
+                                            <AlertCircle size={13} className="flex-shrink-0 mt-0.5" />
+                                            {t('pluginConfig.excludedIpsSeparators')}
+                                        </p>
+                                    </SettingBlock>
+                                )}
+                            </SettingsCard>
                         </div>
-                    )}
-                </div>
+
+                        {/* Exclusion filters (folded on open) */}
+                        <FoldableCard
+                            icon={Filter}
+                            color="bg-amber-500/15 text-amber-400"
+                            title={t('pluginOptions.exclusionFilters')}
+                            description={t('pluginOptions.exclusionFiltersHelp')}
+                            open={isExclusionFiltersExpanded}
+                            onToggle={() => setIsExclusionFiltersExpanded(!isExclusionFiltersExpanded)}
+                        >
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-6">
+                                {renderFilterList('files', t('pluginOptions.excludeFiles'), '*.tmp', t('pluginOptions.filterFileRemoved'))}
+                                {renderFilterList('directories', t('pluginOptions.excludeDirs'), 'node_modules', t('pluginOptions.filterDirRemoved'), t('pluginOptions.filterDirSaved'))}
+                                {renderFilterList('paths', t('pluginOptions.excludePaths'), '/var/log/old', t('pluginOptions.filterPathRemoved'), t('pluginOptions.filterPathSaved'))}
+                            </div>
+                        </FoldableCard>
+
+                        {/* Log files (folded on open; opening unfolds its sub-frames) */}
+                        <FoldableCard
+                            icon={FileText}
+                            color="bg-purple-500/15 text-purple-400"
+                            title={pluginId === 'host-system' ? t('pluginOptions.logFilesSystem') : t('pluginOptions.logFilesCustom')}
+                            open={isLogFilesExpanded}
+                            onToggle={toggleLogFiles}
+                            actions={pluginId === 'host-system' && (
+                                <button type="button" onClick={() => loadLogFiles(true)} className={SMALL_BUTTON} title={t('pluginOptions.refreshScanServices')}>
+                                    <RefreshCw size={12} className={isLoadingLogFiles ? 'animate-spin' : ''} />
+                                    {t('pluginOptions.refresh')}
+                                </button>
+                            )}
+                        >
+                            {isLoadingLogFiles && pluginId === 'host-system' ? (
+                                <p className="py-6 text-center text-gray-500 text-xs">{t('pluginOptions.loading')}</p>
+                            ) : (
+                                <>
+                                    {pluginId === 'host-system' ? (
+                                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-6">
+                                            {defaultLogFiles.length > 0 && (
+                                                <SubFold
+                                                    label={t('pluginOptions.defaultFiles', { count: defaultLogFiles.length })}
+                                                    open={isDefaultLogFilesExpanded}
+                                                    onToggle={() => setIsDefaultLogFilesExpanded(!isDefaultLogFilesExpanded)}
+                                                >
+                                                    <div className="space-y-1">
+                                                        {defaultLogFiles.map((file, idx) => {
+                                                            const isAdded = logFiles.find(f => f.path === file.path);
+                                                            const access = pathAccess.files[file.path];
+                                                            // Not on this host (journald only, service not installed): greyed out and
+                                                            // labelled, never a warning. It cannot be added; if it was, it can still be unchecked.
+                                                            const isMissing = access === 'missing';
+                                                            return (
+                                                                <div key={idx} className={`${FILE_ROW_CLASS} ${isMissing ? 'opacity-50' : ''}`}>
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        aria-label={file.path}
+                                                                        disabled={isMissing && !isAdded?.enabled}
+                                                                        checked={isAdded ? logFiles.find(f => f.path === file.path)?.enabled || false : false}
+                                                                        onChange={(e) => isAdded ? toggleLogFile(file.path, e.currentTarget.closest('div')) : addFromDefault({ ...file, enabled: true }, e.currentTarget.closest('div'))}
+                                                                        className={CHECKBOX_CLASS}
+                                                                    />
+                                                                    <span className={`flex-1 font-mono text-xs truncate ${isMissing ? 'text-gray-500' : 'text-gray-200'}`}>{file.path}</span>
+                                                                    {isMissing ? (
+                                                                        <span className="text-[10px] text-gray-500 italic flex-shrink-0">{t('pluginOptions.notOnThisSystem')}</span>
+                                                                    ) : (
+                                                                        <PathAccessBadge status={access} short />
+                                                                    )}
+                                                                    <span className={TYPE_CHIP_CLASS}>{file.type}</span>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </SubFold>
+                                            )}
+
+                                            {/* Files added by hand (not in the default list) */}
+                                            <SubFold
+                                                label={t('pluginOptions.manualFiles', { count: manualLogFiles.length })}
+                                                open={isManualLogFilesExpanded}
+                                                onToggle={() => setIsManualLogFilesExpanded(!isManualLogFilesExpanded)}
+                                            >
+                                                <div className="space-y-1">
+                                                    {manualLogFiles.length === 0 ? (
+                                                        <p className="py-2 text-center text-gray-500 text-xs">{t('pluginOptions.noManualFiles')}</p>
+                                                    ) : (
+                                                        manualLogFiles.map(renderConfiguredFileRow)
+                                                    )}
+                                                </div>
+                                            </SubFold>
+                                        </div>
+                                    ) : (
+                                        <SettingBlock label={t('pluginOptions.configuredFiles', { count: logFiles.length })}>
+                                            <div className="mt-2 space-y-1">
+                                                {logFiles.length === 0 ? (
+                                                    <p className="py-2 text-center text-gray-500 text-xs">{t('pluginOptions.noFilesConfigured')}</p>
+                                                ) : (
+                                                    logFiles.map(renderConfiguredFileRow)
+                                                )}
+                                            </div>
+                                        </SettingBlock>
+                                    )}
+
+                                    {/* Add a custom log file */}
+                                    <SettingBlock label={t('pluginOptions.addCustomFile')} icon={Plus}>
+                                        <div className="mt-2 flex flex-wrap gap-2">
+                                            <input
+                                                type="text"
+                                                aria-label={t('pluginOptions.addCustomFile')}
+                                                value={newLogFile.path}
+                                                onChange={(e) => setNewLogFile({ ...newLogFile, path: e.target.value })}
+                                                placeholder={pluginId === 'apache' ? '/var/log/apache2/custom.log' : pluginId === 'nginx' ? '/var/log/nginx/custom.log' : pluginId === 'npm' ? '/data/logs/custom.log' : '/var/log/custom.log'}
+                                                className={`flex-1 min-w-[12rem] font-mono placeholder-gray-600 ${FIELD_CLASS}`}
+                                            />
+                                            <select
+                                                value={newLogFile.type}
+                                                aria-label="Type"
+                                                onChange={(e) => setNewLogFile({ ...newLogFile, type: e.target.value })}
+                                                className={`w-32 ${FIELD_CLASS}`}
+                                            >
+                                                {pluginId === 'host-system' ? (
+                                                    <>
+                                                        <option value="syslog">Syslog</option>
+                                                        <option value="auth">Auth</option>
+                                                        <option value="kern">Kernel</option>
+                                                        <option value="daemon">Daemon</option>
+                                                        <option value="mail">Mail</option>
+                                                        <option value="custom">Custom</option>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <option value="access">Access</option>
+                                                        <option value="error">Error</option>
+                                                        <option value="custom">Custom</option>
+                                                    </>
+                                                )}
+                                            </select>
+                                            <button
+                                                type="button"
+                                                aria-label={t('pluginOptions.add')}
+                                                title={t('pluginOptions.add')}
+                                                onClick={(e) => addLogFile({ ...newLogFile, enabled: true }, e.currentTarget)}
+                                                className="px-2.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25 transition-colors"
+                                            >
+                                                <Plus size={15} />
+                                            </button>
+                                        </div>
+                                    </SettingBlock>
+                                </>
+                            )}
+                        </FoldableCard>
+
+                        {/* Log rotation (host-system only, folded on open) */}
+                        {pluginId === 'host-system' && logRotationInfo && (
+                            <FoldableCard
+                                icon={RotateCw}
+                                color="bg-yellow-500/15 text-yellow-400"
+                                title={t('pluginOptions.logRotation')}
+                                open={isLogRotationExpanded}
+                                onToggle={toggleLogRotation}
+                            >
+                                <SettingRow label={t('pluginOptions.detectedSystem')}>
+                                    <span className={`text-xs px-2 py-1 rounded border ${logRotationInfo.active ? 'bg-green-500/15 text-green-400 border-green-500/30' : 'bg-gray-800 text-gray-400 border-gray-700'}`}>
+                                        {logRotationInfo.rotationSystem === 'logrotate' ? 'logrotate' :
+                                         logRotationInfo.rotationSystem === 'systemd' ? 'systemd (journald)' :
+                                         logRotationInfo.rotationSystem === 'none' ? t('pluginOptions.none') : t('pluginOptions.unknown')}
+                                    </span>
+                                </SettingRow>
+                                {logRotationInfo.configPath && (
+                                    <SettingRow label={t('pluginOptions.configFile')}>
+                                        <code className="block w-48 truncate text-right text-xs text-gray-300 font-mono" title={logRotationInfo.configPath}>
+                                            {logRotationInfo.configPath}
+                                        </code>
+                                    </SettingRow>
+                                )}
+                                {logRotationInfo.configFiles && logRotationInfo.configFiles.length > 0 && (
+                                    <SettingRow label={t('pluginOptions.configFiles')}>
+                                        <span className="text-sm text-gray-200 tabular-nums">{logRotationInfo.configFiles.length}</span>
+                                    </SettingRow>
+                                )}
+                                {logRotationInfo.configuredLogFiles.length > 0 && (
+                                    <SubFold
+                                        label={t('pluginOptions.configuredInLogrotate', { count: logRotationInfo.configuredLogFiles.length })}
+                                        open={isRotationFilesExpanded}
+                                        onToggle={() => setIsRotationFilesExpanded(!isRotationFilesExpanded)}
+                                    >
+                                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                                            {logRotationInfo.configuredLogFiles.map((file, idx) => (
+                                                <div key={idx} className="p-2.5 rounded-lg border lv-border lv-inset">
+                                                    <div className="flex items-start justify-between gap-2">
+                                                        <span className="text-xs text-gray-200 font-mono break-all flex-1" title={file.path}>{file.path}</span>
+                                                        <span className={TYPE_CHIP_CLASS}>{file.type}</span>
+                                                    </div>
+                                                    <div className="flex flex-wrap items-center gap-1.5 text-xs mt-1.5">
+                                                        {file.rotationPattern && <span className="px-1.5 py-0.5 bg-blue-500/15 text-blue-400 rounded">{file.rotationPattern}</span>}
+                                                        {file.keepDays && <span className="px-1.5 py-0.5 bg-purple-500/15 text-purple-400 rounded">{file.keepDays}j</span>}
+                                                        {file.compress && <span className="px-1.5 py-0.5 bg-orange-500/15 text-orange-400 rounded">{t('pluginOptions.compress')}</span>}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </SubFold>
+                                )}
+                            </FoldableCard>
+                        )}
+
+                        {/* Detected files with regex (folded on open; opening runs the full scan) */}
+                        {formData.basePath && (
+                            <FoldableCard
+                                icon={ScanSearch}
+                                color="bg-cyan-500/15 text-cyan-400"
+                                title={t('pluginOptions.detectedWithRegex')}
+                                open={isDetectedFilesExpanded}
+                                onToggle={toggleDetectedFiles}
+                                actions={
+                                    <button type="button" onClick={() => loadDetectedFiles()} className={SMALL_BUTTON} title={t('pluginOptions.refreshList')}>
+                                        <RefreshCw size={12} className={isLoadingDetectedFiles ? 'animate-spin' : ''} />
+                                        {t('pluginOptions.refresh')}
+                                    </button>
+                                }
+                            >
+                                {renderDetectedFiles()}
+                            </FoldableCard>
+                        )}
+                    </>
+                )}
             </form>
-            
-            {/* Inline Notification - Positioned near the modified element */}
+
+            {/* Inline notification, positioned near the modified element */}
             {inlineNotification && inlineNotification.position && (
                 <div
                     className="fixed z-[100] pointer-events-none"
@@ -2351,7 +1735,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                 </div>
             )}
 
-            {/* Test Toast — fixed overlay, visible regardless of scroll */}
+            {/* Test toast, fixed overlay visible regardless of scroll */}
             {testToast && (
                 <div className="fixed bottom-6 right-6 z-[200] animate-in fade-in slide-in-from-bottom-3 duration-300 pointer-events-none">
                     <div className={`flex items-center gap-3 px-4 py-3 rounded-xl shadow-2xl border text-sm font-medium ${
@@ -2395,35 +1779,6 @@ interface F2bCheckResult {
 
 type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
 
-const AutoSaveStatus: React.FC<{ status: SaveStatus }> = ({ status }) => {
-    const { t } = useTranslation();
-    if (status === 'saving' || status === 'pending') {
-        return (
-            <span className="flex items-center gap-1.5 text-sm text-gray-400">
-                <RefreshCw size={14} className="animate-spin" />
-                {t('pluginConfig.autoSaving')}
-            </span>
-        );
-    }
-    if (status === 'saved') {
-        return (
-            <span className="flex items-center gap-1.5 text-sm text-green-400">
-                <CheckCircle size={14} />
-                {t('pluginConfig.autoSaved')}
-            </span>
-        );
-    }
-    if (status === 'error') {
-        return (
-            <span className="flex items-center gap-1.5 text-sm text-red-400">
-                <XCircle size={14} />
-                {t('pluginConfig.autoSaveError')}
-            </span>
-        );
-    }
-    return <span className="text-xs text-gray-500">{t('pluginConfig.autoSaveHint')}</span>;
-};
-
 interface Fail2banConfigPanelProps {
     sqliteDbPath: string;
     onSqliteDbPathChange: (v: string) => void;
@@ -2442,7 +1797,7 @@ const Fail2banConfigPanel: React.FC<Fail2banConfigPanelProps> = ({ sqliteDbPath,
     const [checking, setChecking] = useState(false);
     const [expandedFix, setExpandedFix] = useState<string | null>(null);
 
-    // Firewall checks — optional (require NET_ADMIN + network_mode: host)
+    // Firewall checks, optional (require NET_ADMIN + network_mode: host)
     const [fwOpen,     setFwOpen]     = useState(false);
     const [fwLoading,  setFwLoading]  = useState(false);
     const [fwStatuses, setFwStatuses] = useState<Record<string, 'idle'|'loading'|'ok'|'error'>>({});
@@ -2500,203 +1855,162 @@ const Fail2banConfigPanel: React.FC<Fail2banConfigPanelProps> = ({ sqliteDbPath,
         { key: 'dropin',  label: 'Drop-in systemd host', icon: ShieldAlert },
     ];
 
+    const sqliteColor = sqliteCardStatus === 'ok'
+        ? 'bg-green-500/15 text-green-400'
+        : sqliteCardStatus === 'error' ? 'bg-red-500/15 text-red-400' : 'bg-gray-500/15 text-gray-400';
+
     return (
-        <div className="space-y-4">
-            {/* Config fields — dynamic color based on SQLite check status */}
-            <div className={`rounded-lg border p-4 space-y-3 transition-colors duration-500 ${
-                sqliteCardStatus === 'ok'
-                    ? 'bg-gradient-to-r from-green-500/10 to-emerald-500/10 border-green-500/30'
-                    : sqliteCardStatus === 'error'
-                    ? 'bg-gradient-to-r from-red-500/10 to-orange-500/10 border-red-500/30'
-                    : 'bg-gradient-to-r from-gray-500/10 to-gray-600/10 border-gray-600/30'
-            }`}>
-                <h4 className={`text-base font-bold text-white flex items-center gap-2 pb-3 border-b transition-colors duration-500 ${
-                    sqliteCardStatus === 'ok' ? 'border-green-500/20' : sqliteCardStatus === 'error' ? 'border-red-500/20' : 'border-gray-600/20'
-                }`}>
-                    <Settings size={18} className={
-                        sqliteCardStatus === 'ok' ? 'text-green-400 flex-shrink-0' : sqliteCardStatus === 'error' ? 'text-red-400 flex-shrink-0' : 'text-gray-400 flex-shrink-0'
-                    } />
-                    Configuration Fail2ban
-                </h4>
-                <Fail2banPathConfig
-                    sqliteDbPath={sqliteDbPath}
-                    onSqliteDbPathChange={onSqliteDbPathChange}
-                    onSqliteStatusChange={(s) => {
-                        setSqliteCardStatus(s);
-                        onSqliteStatusChange?.(s);
-                    }}
-                />
-            </div>
+        <div className="space-y-5">
+            {/* Config fields: icon color follows the SQLite check status */}
+            <SettingsCard icon={Settings} color={sqliteColor} title="Configuration Fail2ban">
+                <div className="py-3.5">
+                    <Fail2banPathConfig
+                        sqliteDbPath={sqliteDbPath}
+                        onSqliteDbPathChange={onSqliteDbPathChange}
+                        onSqliteStatusChange={(s) => {
+                            setSqliteCardStatus(s);
+                            onSqliteStatusChange?.(s);
+                        }}
+                    />
+                </div>
+            </SettingsCard>
 
             {/* Diagnostic */}
-            <div className="rounded-lg border border-gray-700 overflow-hidden">
-                <div className="flex items-center justify-between px-4 py-3 bg-gray-900/60 border-b border-gray-700">
-                    <h4 className="text-sm font-semibold text-gray-200 flex items-center gap-2">
-                        <Shield size={16} className="text-orange-400" />
-                        Diagnostic permissions
-                    </h4>
-                    <button
-                        type="button"
-                        onClick={runCheck}
-                        disabled={checking}
-                        className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-orange-500/20 text-orange-300 hover:bg-orange-500/30 transition-colors disabled:opacity-50"
-                    >
+            <SettingsCard
+                icon={Shield}
+                color="bg-orange-500/15 text-orange-400"
+                title="Diagnostic permissions"
+                actions={
+                    <button type="button" onClick={runCheck} disabled={checking} className={`${SMALL_BUTTON} !border-orange-500/40 !text-orange-300`}>
                         <RefreshCw size={12} className={checking ? 'animate-spin' : ''} />
                         {checking ? 'Vérification…' : checkResult ? 'Relancer' : 'Vérifier'}
                     </button>
-                </div>
-
+                }
+            >
                 {/* Setup command */}
-                <div className="px-4 py-3 bg-[#0d1117] border-b border-gray-800">
-                    <div className="flex items-center gap-1.5 mb-1.5">
-                        <Terminal size={11} style={{ color: '#3fb950', flexShrink: 0 }} />
-                        <span className="text-[11px] font-semibold text-gray-300">Setup rapide sur le host</span>
-                        <span className="text-[10px] text-gray-500">(à exécuter une seule fois)</span>
-                    </div>
-                    <pre className="text-[11px] text-green-400 bg-[#161b22] border border-gray-700 rounded px-3 py-2 m-0 whitespace-pre-wrap break-all select-all leading-relaxed">
+                <SettingBlock label="Setup rapide sur le host" icon={Terminal} help="(à exécuter une seule fois)">
+                    <pre className="text-[11px] text-green-400 lv-inset border lv-border rounded-lg px-3 py-2 m-0 whitespace-pre-wrap break-all select-all leading-relaxed">
                         {'curl -fsSL https://raw.githubusercontent.com/Erreur32/LogviewR/main/scripts/setup-fail2ban-access.sh | sudo bash'}
                     </pre>
-                </div>
+                </SettingBlock>
 
                 {!checkResult && checking && (
-                    <div className="px-4 py-6 text-center text-xs text-gray-500 flex items-center justify-center gap-2">
+                    <p className="py-6 text-center text-xs text-gray-500 flex items-center justify-center gap-2">
                         <RefreshCw size={12} className="animate-spin" /> Analyse en cours…
-                    </div>
+                    </p>
                 )}
 
                 {checkResult && (
-                    <div className="divide-y divide-gray-800">
-                        {/* Global status */}
-                        <div className={`px-4 py-3 flex items-center gap-2 text-sm font-medium ${checkResult.ok ? 'bg-green-900/20 text-green-300' : 'bg-red-900/20 text-red-300'}`}>
-                            {checkResult.ok
-                                ? <><CheckCircle size={16} className="text-green-400" /> Tout est OK — fail2ban prêt depuis Docker</>
-                                : <><AlertCircle size={16} className="text-red-400" /> Des problèmes ont été détectés</>
-                            }
-                        </div>
+                    <p className={`py-3.5 flex items-center gap-2 text-sm font-medium ${checkResult.ok ? 'text-green-300' : 'text-red-300'}`}>
+                        {checkResult.ok
+                            ? <><CheckCircle size={16} className="text-green-400" /> Tout est OK, fail2ban prêt depuis Docker</>
+                            : <><AlertCircle size={16} className="text-red-400" /> Des problèmes ont été détectés</>
+                        }
+                    </p>
+                )}
 
-                        {/* Individual checks */}
-                        {checks.map(({ key, label, icon: Icon }) => {
-                            const c = checkResult.checks[key];
-                            const hasFix = !!c.fix;
-                            const isExpanded = expandedFix === key;
-                            return (
-                                <div key={key} className="px-4 py-3">
-                                    <div className="flex items-center gap-3">
-                                        <Icon size={15} className={c.ok ? 'text-green-400' : 'text-red-400'} />
-                                        <span className="text-sm flex-1">{label}</span>
-                                        {c.perms && (() => {
-                                            const m = c.perms.match(/^(\d+)\s+uid=(\d+)\s+gid=(\d+)$/);
-                                            if (!m) return <code className="text-xs text-gray-600 flex-shrink-0">{c.perms}</code>;
-                                            const [, mode, uid, gid] = m;
-                                            const modeNum = Number.parseInt(mode, 8);
-                                            const worldOk = (modeNum & 0o006) === 0o006;
-                                            const groupRoot = gid === '0';
-                                            const modeColor = worldOk ? '#3fb950' : groupRoot ? '#e86a65' : '#e3b341';
-                                            return (
-                                                <span className="flex items-center gap-1 flex-shrink-0">
-                                                    <span style={{ fontSize: '.68rem', fontWeight: 700, fontFamily: 'monospace', padding: '1px 6px', borderRadius: 4, border: `1px solid ${modeColor}40`, background: `${modeColor}18`, color: modeColor }}>{mode}</span>
-                                                    <span style={{ fontSize: '.68rem', padding: '1px 5px', borderRadius: 4, border: '1px solid #30363d', background: '#161b22', color: uid === '0' ? '#8b949e' : '#3fb950' }}>uid={uid}</span>
-                                                    <span style={{ fontSize: '.68rem', padding: '1px 5px', borderRadius: 4, border: `1px solid ${groupRoot ? '#e86a6540' : '#30363d'}`, background: groupRoot ? '#e86a6518' : '#161b22', color: groupRoot ? '#e86a65' : '#3fb950' }}>gid={gid}{groupRoot ? ' ⚠' : ''}</span>
-                                                </span>
-                                            );
-                                        })()}
-                                        {c.ok
-                                            ? <CheckCircle size={16} className="text-green-400 flex-shrink-0" />
-                                            : <XCircle    size={16} className="text-red-400 flex-shrink-0" />
-                                        }
-                                    </div>
-                                    {c.path && (
-                                        <div className="mt-1 ml-6">
-                                            <code className="text-xs text-gray-500 break-all">{c.path}</code>
-                                        </div>
-                                    )}
+                {checkResult && checks.map(({ key, label, icon: Icon }) => {
+                    const c = checkResult.checks[key];
+                    const hasFix = !!c.fix;
+                    const isExpanded = expandedFix === key;
+                    return (
+                        <div key={key} className="py-3">
+                            <div className="flex items-center gap-3">
+                                <Icon size={15} className={c.ok ? 'text-green-400' : 'text-red-400'} />
+                                <span className="text-sm text-gray-100 flex-1">{label}</span>
+                                {c.perms && (() => {
+                                    const m = c.perms.match(/^(\d+)\s+uid=(\d+)\s+gid=(\d+)$/);
+                                    if (!m) return <code className="text-xs text-gray-600 flex-shrink-0">{c.perms}</code>;
+                                    const [, mode, uid, gid] = m;
+                                    const modeNum = Number.parseInt(mode, 8);
+                                    const worldOk = (modeNum & 0o006) === 0o006;
+                                    const groupRoot = gid === '0';
+                                    const modeColor = worldOk ? '#3fb950' : groupRoot ? '#e86a65' : '#e3b341';
+                                    return (
+                                        <span className="flex items-center gap-1 flex-shrink-0">
+                                            <span style={{ fontSize: '.68rem', fontWeight: 700, fontFamily: 'monospace', padding: '1px 6px', borderRadius: 4, border: `1px solid ${modeColor}40`, background: `${modeColor}18`, color: modeColor }}>{mode}</span>
+                                            <span style={{ fontSize: '.68rem', padding: '1px 5px', borderRadius: 4, border: '1px solid #30363d', background: '#161b22', color: uid === '0' ? '#8b949e' : '#3fb950' }}>uid={uid}</span>
+                                            <span style={{ fontSize: '.68rem', padding: '1px 5px', borderRadius: 4, border: `1px solid ${groupRoot ? '#e86a6540' : '#30363d'}`, background: groupRoot ? '#e86a6518' : '#161b22', color: groupRoot ? '#e86a65' : '#3fb950' }}>gid={gid}{groupRoot ? ' ⚠' : ''}</span>
+                                        </span>
+                                    );
+                                })()}
+                                {c.ok
+                                    ? <CheckCircle size={16} className="text-green-400 flex-shrink-0" />
+                                    : <XCircle size={16} className="text-red-400 flex-shrink-0" />
+                                }
+                            </div>
+                            {c.path && (
+                                <div className="mt-1 ml-7">
+                                    <code className="text-xs text-gray-500 break-all">{c.path}</code>
+                                </div>
+                            )}
 
-                                    {/* Fix instructions — only shown when check failed */}
-                                    {hasFix && !c.ok && (
-                                        <div className="mt-2 ml-6">
-                                            <button
-                                                type="button"
-                                                onClick={() => setExpandedFix(isExpanded ? null : key)}
-                                                className="text-xs text-orange-400 hover:text-orange-300 flex items-center gap-1"
-                                            >
-                                                <ChevronDown size={12} className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
-                                                {isExpanded ? 'Masquer la solution' : 'Voir comment corriger'}
-                                            </button>
-                                            {isExpanded && (
-                                                <pre className="mt-2 p-3 bg-[#0a0a0a] border border-orange-900/50 rounded-lg text-xs text-orange-200 whitespace-pre-wrap break-all font-mono leading-relaxed">
-                                                    {c.fix}
-                                                </pre>
-                                            )}
-                                        </div>
+                            {/* Fix instructions, only shown when the check failed */}
+                            {hasFix && !c.ok && (
+                                <div className="mt-2 ml-7">
+                                    <button
+                                        type="button"
+                                        onClick={() => setExpandedFix(isExpanded ? null : key)}
+                                        className="text-xs text-orange-400 hover:text-orange-300 flex items-center gap-1"
+                                    >
+                                        <ChevronDown size={12} className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+                                        {isExpanded ? 'Masquer la solution' : 'Voir comment corriger'}
+                                    </button>
+                                    {isExpanded && (
+                                        <pre className="mt-2 p-3 lv-inset border border-orange-900/50 rounded-lg text-xs text-orange-200 whitespace-pre-wrap break-all font-mono leading-relaxed">
+                                            {c.fix}
+                                        </pre>
                                     )}
                                 </div>
-                            );
-                        })}
-                    </div>
-                )}
-            </div>
-
-            {/* ── Pare-feu — optionnel ──────────────────────────────────────── */}
-            <div className="rounded-lg border border-gray-700 overflow-hidden">
-                <button
-                    type="button"
-                    onClick={() => { setFwOpen(o => !o); if (!fwOpen) checkFirewall(); }}
-                    className="w-full flex items-center gap-2 px-4 py-3 bg-gray-900/60 hover:bg-gray-800/60 transition-colors text-left"
-                >
-                    <Layers size={15} className="text-cyan-400 flex-shrink-0" />
-                    <span className="text-sm font-semibold text-gray-200 flex-1">Pare-feu Netfilter</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded border border-gray-600 text-gray-500 mr-2">Optionnel</span>
-                    <span className="text-[10px] text-gray-500 mr-2">IPTables · IPSet · NFTables</span>
-                    <ChevronDown size={13} className={`text-gray-500 transition-transform ${fwOpen ? 'rotate-180' : ''}`} />
-                </button>
-
-                {fwOpen && (
-                    <div className="border-t border-gray-700">
-                        {/* Info banner */}
-                        <div className="px-4 py-2 bg-[#0d1117] border-b border-gray-800 text-[10px] text-gray-500 flex items-start gap-2">
-                            <AlertCircle size={11} className="text-yellow-500 mt-0.5 flex-shrink-0" />
-                            <span>Requiert <code className="text-yellow-400">NET_ADMIN</code> + <code className="text-yellow-400">network_mode: host</code> dans docker-compose.yml</span>
+                            )}
                         </div>
+                    );
+                })}
+            </SettingsCard>
 
-                        <div className="flex items-center justify-between px-4 py-2 border-b border-gray-800">
-                            <span className="text-xs text-gray-500">Accès aux règles netfilter du host</span>
-                            <button
-                                type="button"
-                                onClick={checkFirewall}
-                                disabled={fwLoading}
-                                className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 transition-colors disabled:opacity-50"
-                            >
-                                <RefreshCw size={11} className={fwLoading ? 'animate-spin' : ''} />
-                                Relancer
-                            </button>
+            {/* Netfilter firewall, optional (checked when the card is opened) */}
+            <FoldableCard
+                icon={Layers}
+                color="bg-cyan-500/15 text-cyan-400"
+                title="Pare-feu Netfilter"
+                description="IPTables · IPSet · NFTables"
+                open={fwOpen}
+                onToggle={() => { setFwOpen(o => !o); if (!fwOpen) checkFirewall(); }}
+                actions={<span className="text-[10px] px-2 py-0.5 rounded border border-gray-600 text-gray-500">Optionnel</span>}
+            >
+                <p className="py-3 text-xs text-gray-500 flex items-start gap-2">
+                    <AlertCircle size={12} className="text-yellow-500 mt-0.5 flex-shrink-0" />
+                    <span>Requiert <code className="text-yellow-400">NET_ADMIN</code> + <code className="text-yellow-400">network_mode: host</code> dans docker-compose.yml</span>
+                </p>
+                <div className="py-3 flex items-center justify-between gap-3">
+                    <span className="text-xs text-gray-400">Accès aux règles netfilter du host</span>
+                    <button type="button" onClick={checkFirewall} disabled={fwLoading} className={`${SMALL_BUTTON} !border-cyan-500/40 !text-cyan-300`}>
+                        <RefreshCw size={12} className={fwLoading ? 'animate-spin' : ''} />
+                        Relancer
+                    </button>
+                </div>
+                {FW_ITEMS.map(({ key, label, Icon, color, detail }) => {
+                    const st = fwStatuses[key] ?? 'idle';
+                    const err = fwErrors[key] ?? '';
+                    return (
+                        <div key={key} className="py-2.5">
+                            <div className="flex items-center gap-3">
+                                <Icon size={13} style={{ color, flexShrink: 0 }} />
+                                <span className="text-sm font-medium text-gray-200 w-20 flex-shrink-0">{label}</span>
+                                <span className="text-xs text-gray-500 flex-1">{detail}</span>
+                                {st === 'loading' && <RefreshCw size={13} className="animate-spin text-gray-500 flex-shrink-0" />}
+                                {st === 'ok' && <CheckCircle size={14} className="text-green-400 flex-shrink-0" />}
+                                {st === 'error' && <XCircle size={14} className="text-red-400 flex-shrink-0" />}
+                            </div>
+                            {st === 'error' && err && (
+                                <div className="mt-1.5 ml-8 text-[10px] text-orange-400 font-mono bg-orange-900/10 border border-orange-900/30 rounded px-2 py-1 break-all">
+                                    {err}
+                                </div>
+                            )}
                         </div>
-
-                        <div className="divide-y divide-gray-800">
-                            {FW_ITEMS.map(({ key, label, Icon, color, detail }) => {
-                                const st  = fwStatuses[key] ?? 'idle';
-                                const err = fwErrors[key] ?? '';
-                                return (
-                                    <div key={key} className="px-4 py-2.5">
-                                        <div className="flex items-center gap-3">
-                                            <Icon size={13} style={{ color, flexShrink: 0 }} />
-                                            <span className="text-sm font-medium text-gray-300 w-20 flex-shrink-0">{label}</span>
-                                            <span className="text-xs text-gray-500 flex-1">{detail}</span>
-                                            {st === 'loading' && <RefreshCw size={13} className="animate-spin text-gray-500 flex-shrink-0" />}
-                                            {st === 'ok'      && <CheckCircle size={14} className="text-green-400 flex-shrink-0" />}
-                                            {st === 'error'   && <XCircle    size={14} className="text-red-400 flex-shrink-0" />}
-                                        </div>
-                                        {st === 'error' && err && (
-                                            <div className="mt-1.5 ml-8 text-[10px] text-orange-400 font-mono bg-orange-900/10 border border-orange-900/30 rounded px-2 py-1 break-all">
-                                                {err}
-                                            </div>
-                                        )}
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-                )}
-            </div>
+                    );
+                })}
+            </FoldableCard>
         </div>
     );
 };

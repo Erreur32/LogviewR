@@ -152,6 +152,10 @@ function initializeLogDailyStatsTable(database: Database.Database): void {
     for (const col of ['status_404', 'static_files']) {
         try { database.exec(`ALTER TABLE log_daily_stats ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`); } catch { /* already exists */ }
     }
+    // Migration (v0.18.8): requests per UTC hour, JSON of 24 numbers, so the calendar's
+    // hour x day grids can be read from the rollup. NULL = not filled yet (rows written
+    // before v0.18.8), '[]' = checked but the raw logs of that day are gone.
+    try { database.exec('ALTER TABLE log_daily_stats ADD COLUMN hour_counts TEXT'); } catch { /* already exists */ }
 }
 
 /**

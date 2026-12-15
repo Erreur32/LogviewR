@@ -4,17 +4,20 @@
  * Admin panel for LogviewR's MCP (Model Context Protocol) server: enable
  * toggle, write-action policy, human approval queue, derived status/heartbeat,
  * audit trail viewer, API tokens.
+ * Layout (model: /settings/analysis): one outer Section, sub tabs, then one card per
+ * topic; each setting = label + help on the left, control in the fixed right column.
  *
  * The MCP process itself is a separate stdio process launched by the user's
- * MCP client (Claude Code/Desktop) — this panel can only flip the
+ * MCP client (Claude Code/Desktop): this panel can only flip the
  * `mcp_enabled` flag it polls per tool-call and read the shared SQLite
  * state it also writes to (mcp_action_audit, mcp_last_seen).
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bot, Loader2, RefreshCw, CheckCircle, XCircle, AlertTriangle, Info, ShieldAlert, BookOpen, Key, Copy, Eye, EyeOff, Trash2, Globe, PenLine } from 'lucide-react';
-import { Section, SettingRow } from './SettingsSection';
+import { Bot, Loader2, RefreshCw, CheckCircle, XCircle, AlertTriangle, Info, ShieldAlert, BookOpen, Key, Copy, Eye, EyeOff, Trash2, Globe, PenLine, Activity, BarChart3, ListChecks, Filter } from 'lucide-react';
+import { Section } from './SettingsSection';
+import { Switch, NumberField, SettingRow, SettingBlock, SettingsCard, MasterBar, FIELD_CLASS, SubTabBar, type SubTabItem } from './settings/SettingsUi';
 import { api } from '../api/client';
 import { useNotificationStore } from '../stores/notificationStore';
 import { McpApprovalsTab } from './McpApprovalsTab';
@@ -32,6 +35,12 @@ interface McpStatus {
 }
 
 type McpApprovalMode = 'weakening' | 'all' | 'none';
+
+const APPROVAL_MODE_KEYS: Record<McpApprovalMode, string> = {
+    weakening: 'mcp.overview.approvalModeWeakening',
+    all: 'mcp.overview.approvalModeAll',
+    none: 'mcp.overview.approvalModeNone'
+};
 
 interface McpWriteConfig {
     writeEnabled: boolean;
@@ -95,6 +104,60 @@ function formatRelative(t: (key: string, opts?: Record<string, unknown>) => stri
     const diffDays = Math.floor(diffHours / 24);
     return t('fail2ban.timeAgo.daysAgo', { count: diffDays });
 }
+
+/* ---------- Local presentation helpers (MCP screen only) ---------- */
+
+const BTN_SECONDARY = 'flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-700 lv-muted text-xs text-gray-200 hover:bg-[#21262d] hover:border-gray-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap';
+const BTN_PRIMARY = 'flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-medium text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap';
+
+const NOTE_TONES = {
+    info: { icon: Info, cls: 'border-blue-700/30 bg-blue-900/10', iconCls: 'text-blue-400' },
+    warn: { icon: AlertTriangle, cls: 'border-amber-700/30 bg-amber-900/10', iconCls: 'text-amber-400' },
+    danger: { icon: ShieldAlert, cls: 'border-red-700/30 bg-red-900/10', iconCls: 'text-red-400' }
+} as const;
+
+/** Small colored note inside a card (help, warning, danger). */
+const Note: React.FC<{ tone: keyof typeof NOTE_TONES; icon?: React.ElementType; children: React.ReactNode }> = ({ tone, icon, children }) => {
+    const look = NOTE_TONES[tone];
+    const Icon = icon ?? look.icon;
+    return (
+        <div className="py-3.5">
+            <div className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 ${look.cls}`}>
+                <Icon size={14} className={`mt-0.5 shrink-0 ${look.iconCls}`} />
+                <div className="min-w-0 text-xs text-gray-400 leading-relaxed">{children}</div>
+            </div>
+        </div>
+    );
+};
+
+/** Enabled / disabled pill (state shown in words next to a switch). */
+const StatePill: React.FC<{ on: boolean; onLabel: string; offLabel: string }> = ({ on, onLabel, offLabel }) => (
+    <span className={`flex items-center gap-1.5 text-xs px-2 py-0.5 rounded-full font-medium ${on ? 'bg-emerald-500/15 text-emerald-400' : 'bg-gray-700/40 text-gray-500'}`}>
+        {on ? <CheckCircle size={11} /> : <XCircle size={11} />}
+        {on ? onLabel : offLabel}
+    </span>
+);
+
+/** Right column control: state in words, then the switch. */
+const StateSwitch: React.FC<{ on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string; onLabel: string; offLabel: string; busy?: boolean }> = ({ on, onChange, disabled, label, onLabel, offLabel, busy }) => (
+    <div className="flex items-center gap-3">
+        {busy ? <Loader2 size={14} className="animate-spin text-cyan-400" /> : <span className={`text-xs ${on ? 'text-emerald-400' : 'text-gray-500'}`}>{on ? onLabel : offLabel}</span>}
+        <Switch enabled={on} onChange={onChange} disabled={disabled} label={label} />
+    </div>
+);
+
+const CenteredState: React.FC<{ loading?: boolean; text?: string }> = ({ loading, text }) => (
+    loading ? (
+        <div className="flex items-center justify-center py-10">
+            <Loader2 size={22} className="text-gray-400 animate-spin" />
+        </div>
+    ) : (
+        <div className="text-center py-8 text-gray-500">
+            <Info size={26} className="mx-auto mb-2" />
+            <p className="text-sm">{text}</p>
+        </div>
+    )
+);
 
 const OverviewTab: React.FC = () => {
     const { t } = useTranslation();
@@ -224,226 +287,133 @@ const OverviewTab: React.FC = () => {
         );
     }
 
+    const enabled = !!status?.enabled;
+    const writeOn = !!writeConfig?.writeEnabled;
+    const httpOn = !!httpConfig?.httpEnabled;
+    const stats: { value: number; label: string; cls: string }[] = [
+        { value: status?.total ?? 0, label: t('mcp.overview.statsTotal'), cls: 'text-white' },
+        { value: status?.success ?? 0, label: t('mcp.overview.statsSuccess'), cls: 'text-emerald-400' },
+        { value: status?.error ?? 0, label: t('mcp.overview.statsError'), cls: 'text-red-400' },
+        { value: status?.rejectedUnconfirmed ?? 0, label: t('mcp.overview.statsRejected'), cls: 'text-amber-400' }
+    ];
+
     return (
-        <div className="space-y-6">
-            <Section title={t('mcp.overview.statusTitle')} icon={Bot} iconColor="violet">
-                <div className="space-y-4">
-                    <SettingRow
-                        label={t('mcp.overview.enabledLabel')}
-                        description={t('mcp.overview.enabledDesc')}
-                    >
-                        <div className="flex items-center gap-3">
-                            <button
-                                type="button"
-                                disabled={saving}
-                                onClick={toggleEnabled}
-                                className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-50 ${
-                                    status?.enabled ? 'bg-violet-500' : 'bg-gray-700'
-                                }`}
-                            >
-                                <span
-                                    className={`inline-block h-5 w-5 transform rounded-full bg-gray-100 shadow transition duration-200 ${
-                                        status?.enabled ? 'translate-x-5' : 'translate-x-0'
-                                    }`}
-                                />
-                            </button>
-                            <span className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded-full font-medium ${
-                                status?.enabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-gray-700/40 text-gray-500'
-                            }`}>
-                                {status?.enabled ? <CheckCircle size={11} /> : <XCircle size={11} />}
-                                {status?.enabled ? t('mcp.overview.statusEnabled') : t('mcp.overview.statusDisabled')}
-                            </span>
-                        </div>
+        <div className="space-y-5">
+            {/* Master switch: lets the external MCP process run tools */}
+            <MasterBar
+                title={t('mcp.overview.enabledLabel')}
+                help={t('mcp.overview.enabledDesc')}
+                switchProps={{ enabled, onChange: () => { void toggleEnabled(); }, disabled: saving }}
+                right={saving
+                    ? <Loader2 size={14} className="animate-spin text-cyan-400" />
+                    : <StatePill on={enabled} onLabel={t('mcp.overview.statusEnabled')} offLabel={t('mcp.overview.statusDisabled')} />}
+            />
+
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+                {/* Write actions (fail2ban) */}
+                <SettingsCard icon={PenLine} color="bg-amber-500/15 text-amber-400" title={t('mcp.overview.writeTitle')}>
+                    <SettingRow label={t('mcp.overview.writeEnabledLabel')} help={t('mcp.overview.writeEnabledDesc')}>
+                        <StateSwitch
+                            on={writeOn}
+                            onChange={(v) => saveWriteConfig({ writeEnabled: v })}
+                            disabled={writeSaving || !writeConfig}
+                            busy={writeSaving}
+                            label={t('mcp.overview.writeEnabledLabel')}
+                            onLabel={t('mcp.overview.statusEnabled')}
+                            offLabel={t('mcp.overview.statusDisabled')}
+                        />
                     </SettingRow>
-
-                    <SettingRow
-                        label={t('mcp.overview.lastSeenLabel')}
-                        description={undefined}
-                    >
-                        <span className="text-sm text-gray-300 font-mono">
-                            {formatRelative(t, status?.lastSeenAt ?? null)}
-                        </span>
-                    </SettingRow>
-                </div>
-
-                <div className="mt-4 p-3 bg-blue-900/10 border border-blue-700/30 rounded-lg">
-                    <div className="flex items-start gap-2">
-                        <Info size={14} className="text-blue-400 mt-0.5 flex-shrink-0" />
-                        <p className="text-xs text-gray-400">{t('mcp.overview.architectureNote')}</p>
-                    </div>
-                </div>
-
-                {!status?.enabled && (
-                    <div className="mt-4 p-3 bg-amber-900/10 border border-amber-700/30 rounded-lg">
-                        <div className="flex items-start gap-2">
-                            <BookOpen size={14} className="text-amber-400 mt-0.5 flex-shrink-0" />
-                            <div className="space-y-2">
-                                <p className="text-xs font-medium text-amber-300">{t('mcp.overview.enableGuideTitle')}</p>
-                                <p className="text-xs text-gray-400">{t('mcp.overview.enableGuideIntro')}</p>
-                                <p className="text-xs text-gray-400 whitespace-pre-line">{t('mcp.overview.enableGuideSteps')}</p>
-                                <p className="text-xs text-gray-500 italic">{t('mcp.overview.enableGuideDocLink')}</p>
-                            </div>
-                        </div>
-                    </div>
-                )}
-            </Section>
-
-            <Section title={t('mcp.overview.writeTitle')} icon={PenLine} iconColor="amber">
-                <div className="space-y-4">
-                    <SettingRow
-                        label={t('mcp.overview.writeEnabledLabel')}
-                        description={t('mcp.overview.writeEnabledDesc')}
-                    >
-                        <div className="flex items-center gap-3">
-                            <button
-                                type="button"
-                                disabled={writeSaving || !writeConfig}
-                                onClick={() => writeConfig && saveWriteConfig({ writeEnabled: !writeConfig.writeEnabled })}
-                                className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-50 ${
-                                    writeConfig?.writeEnabled ? 'bg-amber-500' : 'bg-gray-700'
-                                }`}
-                            >
-                                <span
-                                    className={`inline-block h-5 w-5 transform rounded-full bg-gray-100 shadow transition duration-200 ${
-                                        writeConfig?.writeEnabled ? 'translate-x-5' : 'translate-x-0'
-                                    }`}
-                                />
-                            </button>
-                            <span className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded-full font-medium ${
-                                writeConfig?.writeEnabled ? 'bg-amber-500/15 text-amber-400' : 'bg-gray-700/40 text-gray-500'
-                            }`}>
-                                {writeConfig?.writeEnabled ? <CheckCircle size={11} /> : <XCircle size={11} />}
-                                {writeConfig?.writeEnabled ? t('mcp.overview.statusEnabled') : t('mcp.overview.statusDisabled')}
-                            </span>
-                        </div>
-                    </SettingRow>
-
-                    <SettingRow
-                        label={t('mcp.overview.approvalModeLabel')}
-                        description={t('mcp.overview.approvalModeDesc')}
-                    >
+                    <SettingRow sub label={t('mcp.overview.approvalModeLabel')} help={t('mcp.overview.approvalModeDesc')} htmlFor="mcp-approval-mode">
                         <select
+                            id="mcp-approval-mode"
+                            title={t(APPROVAL_MODE_KEYS[writeConfig?.approvalMode ?? 'weakening'])}
                             value={writeConfig?.approvalMode ?? 'weakening'}
                             disabled={writeSaving || !writeConfig}
                             onChange={(e) => saveWriteConfig({ approvalMode: e.target.value as McpApprovalMode })}
-                            className="px-3 py-1.5 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-xs focus:outline-none focus:border-amber-500 disabled:opacity-50"
+                            className={`w-48 ${FIELD_CLASS} disabled:opacity-50`}
                         >
-                            <option value="weakening">{t('mcp.overview.approvalModeWeakening')}</option>
-                            <option value="all">{t('mcp.overview.approvalModeAll')}</option>
-                            <option value="none">{t('mcp.overview.approvalModeNone')}</option>
+                            {(Object.keys(APPROVAL_MODE_KEYS) as McpApprovalMode[]).map((mode) => (
+                                <option key={mode} value={mode}>{t(APPROVAL_MODE_KEYS[mode])}</option>
+                            ))}
                         </select>
                     </SettingRow>
-                </div>
+                    {writeOn && writeConfig?.approvalMode === 'none' && (
+                        <Note tone="danger">{t('mcp.overview.approvalNoneWarning')}</Note>
+                    )}
+                    <Note tone="warn">{t('mcp.overview.promptInjectionNote')}</Note>
+                </SettingsCard>
 
-                <div className="mt-4 p-3 bg-amber-900/10 border border-amber-700/30 rounded-lg">
-                    <div className="flex items-start gap-2">
-                        <AlertTriangle size={14} className="text-amber-400 mt-0.5 flex-shrink-0" />
-                        <p className="text-xs text-gray-400">{t('mcp.overview.promptInjectionNote')}</p>
-                    </div>
-                </div>
-
-                {writeConfig?.writeEnabled && writeConfig.approvalMode === 'none' && (
-                    <div className="mt-4 p-3 bg-red-900/10 border border-red-700/30 rounded-lg">
-                        <div className="flex items-start gap-2">
-                            <ShieldAlert size={14} className="text-red-400 mt-0.5 flex-shrink-0" />
-                            <p className="text-xs text-gray-400">{t('mcp.overview.approvalNoneWarning')}</p>
-                        </div>
-                    </div>
-                )}
-            </Section>
-
-            <Section title={t('mcp.overview.httpTitle')} icon={Globe} iconColor="cyan">
-                <div className="space-y-4">
-                    <SettingRow
-                        label={t('mcp.overview.httpEnabledLabel')}
-                        description={t('mcp.overview.httpEnabledDesc')}
-                    >
-                        <div className="flex items-center gap-3">
-                            <button
-                                type="button"
-                                disabled={httpSaving || !httpConfig}
-                                onClick={toggleHttpEnabled}
-                                className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-50 ${
-                                    httpConfig?.httpEnabled ? 'bg-cyan-500' : 'bg-gray-700'
-                                }`}
-                            >
-                                <span
-                                    className={`inline-block h-5 w-5 transform rounded-full bg-gray-100 shadow transition duration-200 ${
-                                        httpConfig?.httpEnabled ? 'translate-x-5' : 'translate-x-0'
-                                    }`}
-                                />
-                            </button>
-                            <span className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded-full font-medium ${
-                                httpConfig?.httpEnabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-gray-700/40 text-gray-500'
-                            }`}>
-                                {httpConfig?.httpEnabled ? <CheckCircle size={11} /> : <XCircle size={11} />}
-                                {httpConfig?.httpEnabled ? t('mcp.overview.httpStatusEnabled') : t('mcp.overview.httpStatusDisabled')}
-                            </span>
-                        </div>
+                {/* Remote HTTP transport */}
+                <SettingsCard icon={Globe} color="bg-cyan-500/15 text-cyan-400" title={t('mcp.overview.httpTitle')}>
+                    <SettingRow label={t('mcp.overview.httpEnabledLabel')} help={t('mcp.overview.httpEnabledDesc')}>
+                        <StateSwitch
+                            on={httpOn}
+                            onChange={() => { void toggleHttpEnabled(); }}
+                            disabled={httpSaving || !httpConfig}
+                            busy={httpSaving}
+                            label={t('mcp.overview.httpEnabledLabel')}
+                            onLabel={t('mcp.overview.httpStatusEnabled')}
+                            offLabel={t('mcp.overview.httpStatusDisabled')}
+                        />
                     </SettingRow>
-
-                    <SettingRow
-                        label={t('mcp.overview.httpAllowlistLabel')}
-                        description={t('mcp.overview.httpAllowlistDesc')}
-                    >
-                        <div className="flex items-center gap-2 w-full max-w-md">
+                    <SettingBlock label={t('mcp.overview.httpAllowlistLabel')} help={t('mcp.overview.httpAllowlistDesc')}>
+                        <div className="flex items-center gap-2">
                             <input
                                 type="text"
                                 value={allowlistDraft}
                                 onChange={(e) => setAllowlistDraft(e.target.value)}
                                 placeholder={t('mcp.overview.httpAllowlistPlaceholder')}
-                                className="flex-1 px-3 py-1.5 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-xs placeholder-gray-500 focus:outline-none focus:border-cyan-500"
+                                aria-label={t('mcp.overview.httpAllowlistLabel')}
+                                className={`flex-1 min-w-0 font-mono placeholder-gray-500 ${FIELD_CLASS}`}
                             />
-                            <button
-                                onClick={saveAllowlist}
-                                disabled={httpSaving}
-                                className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
-                            >
+                            <button type="button" onClick={saveAllowlist} disabled={httpSaving} className={BTN_SECONDARY}>
                                 {t('mcp.overview.httpAllowlistSave')}
                             </button>
                         </div>
+                    </SettingBlock>
+                    {httpOn && httpConfig?.allowedIps.length === 0 && (
+                        <Note tone="warn">{t('mcp.overview.httpAllowlistWarning')}</Note>
+                    )}
+                </SettingsCard>
+
+                {/* Derived status (heartbeat) */}
+                <SettingsCard icon={Activity} color="bg-violet-500/15 text-violet-300" title={t('mcp.overview.statusTitle')}>
+                    <SettingRow label={t('mcp.overview.lastSeenLabel')}>
+                        <span className="text-sm text-gray-300 sm:text-right tabular-nums">{formatRelative(t, status?.lastSeenAt ?? null)}</span>
                     </SettingRow>
-                </div>
+                    <Note tone="info">{t('mcp.overview.architectureNote')}</Note>
+                    {!enabled && (
+                        <Note tone="warn" icon={BookOpen}>
+                            <p className="font-medium text-amber-300">{t('mcp.overview.enableGuideTitle')}</p>
+                            <p className="mt-1">{t('mcp.overview.enableGuideIntro')}</p>
+                            <p className="mt-1 whitespace-pre-line">{t('mcp.overview.enableGuideSteps')}</p>
+                            <p className="mt-1 text-gray-500 italic">{t('mcp.overview.enableGuideDocLink')}</p>
+                        </Note>
+                    )}
+                </SettingsCard>
 
-                {httpConfig?.httpEnabled && httpConfig.allowedIps.length === 0 && (
-                    <div className="mt-4 p-3 bg-amber-900/10 border border-amber-700/30 rounded-lg">
-                        <div className="flex items-start gap-2">
-                            <AlertTriangle size={14} className="text-amber-400 mt-0.5 flex-shrink-0" />
-                            <p className="text-xs text-gray-400">{t('mcp.overview.httpAllowlistWarning')}</p>
-                        </div>
+                {/* Audit counters */}
+                <SettingsCard
+                    icon={BarChart3}
+                    color="bg-cyan-500/15 text-cyan-400"
+                    title={t('mcp.overview.statsTitle')}
+                    actions={
+                        <button type="button" onClick={loadStatus} className={BTN_SECONDARY}>
+                            <RefreshCw size={12} />
+                            {t('security.refresh')}
+                        </button>
+                    }
+                >
+                    <div className="py-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        {stats.map((s) => (
+                            <div key={s.label} className="rounded-lg border lv-border lv-inset px-3 py-3 text-center">
+                                <div className={`text-xl font-semibold tabular-nums ${s.cls}`}>{s.value}</div>
+                                <div className="text-xs text-gray-500 mt-1">{s.label}</div>
+                            </div>
+                        ))}
                     </div>
-                )}
-            </Section>
-
-            <Section title={t('mcp.overview.statsTitle')} icon={ShieldAlert} iconColor="cyan">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div className="p-3 bg-[#1a1a1a] border border-gray-800 rounded-lg text-center">
-                        <div className="text-lg font-semibold text-white">{status?.total ?? 0}</div>
-                        <div className="text-xs text-gray-500 mt-1">{t('mcp.overview.statsTotal')}</div>
-                    </div>
-                    <div className="p-3 bg-[#1a1a1a] border border-gray-800 rounded-lg text-center">
-                        <div className="text-lg font-semibold text-emerald-400">{status?.success ?? 0}</div>
-                        <div className="text-xs text-gray-500 mt-1">{t('mcp.overview.statsSuccess')}</div>
-                    </div>
-                    <div className="p-3 bg-[#1a1a1a] border border-gray-800 rounded-lg text-center">
-                        <div className="text-lg font-semibold text-red-400">{status?.error ?? 0}</div>
-                        <div className="text-xs text-gray-500 mt-1">{t('mcp.overview.statsError')}</div>
-                    </div>
-                    <div className="p-3 bg-[#1a1a1a] border border-gray-800 rounded-lg text-center">
-                        <div className="text-lg font-semibold text-amber-400">{status?.rejectedUnconfirmed ?? 0}</div>
-                        <div className="text-xs text-gray-500 mt-1">{t('mcp.overview.statsRejected')}</div>
-                    </div>
-                </div>
-                <div className="flex justify-end pt-3">
-                    <button
-                        onClick={loadStatus}
-                        className="flex items-center gap-2 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded-lg transition-colors"
-                    >
-                        <RefreshCw size={12} />
-                        <span>{t('security.refresh')}</span>
-                    </button>
-                </div>
-            </Section>
+                </SettingsCard>
+            </div>
         </div>
     );
 };
@@ -485,61 +455,65 @@ const AuditTab: React.FC = () => {
     });
 
     return (
-        <Section title={t('mcp.audit.title')} icon={Bot} iconColor="violet">
-            <div className="space-y-4">
-                <div className="flex items-center gap-2 flex-wrap">
-                    <input
-                        type="text"
-                        value={toolName}
-                        onChange={(e) => setToolName(e.target.value)}
-                        placeholder={t('mcp.audit.filterTool')}
-                        className="w-40 px-3 py-1.5 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-xs placeholder-gray-500 focus:outline-none focus:border-violet-500"
-                    />
-                    <input
-                        type="text"
-                        value={actor}
-                        onChange={(e) => setActor(e.target.value)}
-                        placeholder={t('mcp.audit.filterActor')}
-                        className="w-40 px-3 py-1.5 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-xs placeholder-gray-500 focus:outline-none focus:border-violet-500"
-                    />
-                    <select
-                        value={result}
-                        onChange={(e) => setResult(e.target.value)}
-                        className="px-3 py-1.5 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-xs focus:outline-none focus:border-violet-500"
-                    >
-                        <option value="">{t('mcp.audit.allResults')}</option>
-                        {Object.keys(RESULT_BADGE).map((key) => (
-                            <option key={key} value={key}>{t(RESULT_BADGE[key].labelKey)}</option>
-                        ))}
-                    </select>
-                    <button
-                        onClick={loadAudit}
-                        disabled={loading}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded-lg transition-colors disabled:opacity-50"
-                    >
+        <SettingsCard
+            icon={ListChecks}
+            color="bg-violet-500/15 text-violet-300"
+            title={t('mcp.audit.title')}
+            actions={
+                <>
+                    <span className="text-xs text-gray-500 tabular-nums">{total}</span>
+                    <button type="button" onClick={loadAudit} disabled={loading} className={BTN_SECONDARY}>
                         <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
-                        <span>{t('security.refresh')}</span>
+                        {t('security.refresh')}
                     </button>
-                    <span className="text-xs text-gray-500 ml-auto">{total}</span>
-                </div>
+                </>
+            }
+        >
+            {/* Filters */}
+            <div className="py-3.5 flex items-center gap-2 flex-wrap">
+                <Filter size={14} className="text-gray-500" />
+                <input
+                    type="text"
+                    value={toolName}
+                    onChange={(e) => setToolName(e.target.value)}
+                    placeholder={t('mcp.audit.filterTool')}
+                    aria-label={t('mcp.audit.filterTool')}
+                    className={`w-40 placeholder-gray-500 ${FIELD_CLASS}`}
+                />
+                <input
+                    type="text"
+                    value={actor}
+                    onChange={(e) => setActor(e.target.value)}
+                    placeholder={t('mcp.audit.filterActor')}
+                    aria-label={t('mcp.audit.filterActor')}
+                    className={`w-40 placeholder-gray-500 ${FIELD_CLASS}`}
+                />
+                <select
+                    value={result}
+                    onChange={(e) => setResult(e.target.value)}
+                    aria-label={t('mcp.audit.filterResult')}
+                    className={`w-48 ${FIELD_CLASS}`}
+                >
+                    <option value="">{t('mcp.audit.allResults')}</option>
+                    {Object.keys(RESULT_BADGE).map((key) => (
+                        <option key={key} value={key}>{t(RESULT_BADGE[key].labelKey)}</option>
+                    ))}
+                </select>
+            </div>
 
+            <div className="py-3.5">
                 {loading ? (
-                    <div className="flex items-center justify-center py-12">
-                        <Loader2 size={24} className="text-gray-400 animate-spin" />
-                    </div>
+                    <CenteredState loading />
                 ) : entries.length === 0 ? (
-                    <div className="text-center py-8 text-gray-500">
-                        <Info size={28} className="mx-auto mb-2" />
-                        <p className="text-sm">{t('mcp.audit.empty')}</p>
-                    </div>
+                    <CenteredState text={t('mcp.audit.empty')} />
                 ) : (
-                    <div className="space-y-2 max-h-[500px] overflow-y-auto">
+                    <div className="rounded-lg border lv-border divide-y lv-divide max-h-[500px] overflow-y-auto">
                         {entries.map((entry) => {
                             const badge = RESULT_BADGE[entry.result] ?? RESULT_BADGE.error;
                             return (
-                                <div key={entry.id} className="p-3 bg-[#1a1a1a] rounded-lg border border-gray-800">
+                                <div key={entry.id} className="px-3 py-2.5 lv-inset">
                                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                                        <div className="flex items-center gap-2">
+                                        <div className="flex items-center gap-2 min-w-0">
                                             <span className="text-sm font-medium text-white font-mono">{entry.toolName}</span>
                                             <span className="text-xs text-gray-500">{entry.actor}</span>
                                         </div>
@@ -547,7 +521,7 @@ const AuditTab: React.FC = () => {
                                             {t(badge.labelKey)}
                                         </span>
                                     </div>
-                                    <div className="text-xs text-gray-500 mt-1">{formatDate(entry.createdAt)}</div>
+                                    <div className="text-xs text-gray-500 mt-1 tabular-nums">{formatDate(entry.createdAt)}</div>
                                     {entry.errorMessage && (
                                         <div className="text-xs text-red-400 mt-1">{entry.errorMessage}</div>
                                     )}
@@ -558,17 +532,14 @@ const AuditTab: React.FC = () => {
                 )}
 
                 {entries.length > 0 && entries.length < total && (
-                    <div className="flex justify-center pt-2">
-                        <button
-                            onClick={() => setLimit(l => l + 50)}
-                            className="px-3 py-1.5 text-xs bg-gray-700 hover:bg-gray-600 rounded-lg text-white transition-colors"
-                        >
+                    <div className="flex justify-center pt-3">
+                        <button type="button" onClick={() => setLimit(l => l + 50)} className={BTN_SECONDARY}>
                             {t('mcp.audit.loadMore')}
                         </button>
                     </div>
                 )}
             </div>
-        </Section>
+        </SettingsCard>
     );
 };
 
@@ -661,154 +632,147 @@ const TokensTab: React.FC = () => {
     });
 
     return (
-        <div className="space-y-6">
-            <Section title={t('mcp.tokens.createTitle')} icon={Key} iconColor="violet">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+            {/* Create a token */}
+            <SettingsCard icon={Key} color="bg-violet-500/15 text-violet-300" title={t('mcp.tokens.createTitle')}>
                 {newToken ? (
-                    <div className="p-4 bg-emerald-900/10 border border-emerald-700/30 rounded-lg space-y-3">
-                        <p className="text-xs font-medium text-emerald-300">{t('mcp.tokens.newTokenTitle')}</p>
-                        <p className="text-xs text-gray-400">{t('mcp.tokens.newTokenWarning')}</p>
-                        <div className="flex items-center gap-2">
-                            <code className="flex-1 px-3 py-2 bg-[#0d1117] border border-gray-700 rounded-lg text-xs text-emerald-300 font-mono break-all">
-                                {tokenVisible ? newToken : '•'.repeat(newToken.length)}
-                            </code>
-                            <button
-                                onClick={() => setTokenVisible((v) => !v)}
-                                title={tokenVisible ? t('mcp.tokens.hideToken') : t('mcp.tokens.showToken')}
-                                aria-label={tokenVisible ? t('mcp.tokens.hideToken') : t('mcp.tokens.showToken')}
-                                className="flex items-center px-3 py-2 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded-lg transition-colors"
-                            >
-                                {tokenVisible ? <EyeOff size={12} /> : <Eye size={12} />}
-                            </button>
-                            <button
-                                onClick={copyToken}
-                                className="flex items-center gap-1.5 px-3 py-2 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded-lg transition-colors whitespace-nowrap"
-                            >
-                                <Copy size={12} />
-                                {copied ? t('mcp.tokens.copied') : t('mcp.tokens.copyButton')}
-                            </button>
+                    <div className="py-4">
+                        <div className="p-4 bg-emerald-900/10 border border-emerald-700/30 rounded-lg space-y-3">
+                            <p className="text-xs font-medium text-emerald-300">{t('mcp.tokens.newTokenTitle')}</p>
+                            <p className="text-xs text-gray-400">{t('mcp.tokens.newTokenWarning')}</p>
+                            <div className="flex items-center gap-2">
+                                <code className="flex-1 min-w-0 px-3 py-2 lv-inset border border-gray-700 rounded-lg text-xs text-emerald-300 font-mono break-all">
+                                    {tokenVisible ? newToken : '•'.repeat(newToken.length)}
+                                </code>
+                                <button
+                                    type="button"
+                                    onClick={() => setTokenVisible((v) => !v)}
+                                    title={tokenVisible ? t('mcp.tokens.hideToken') : t('mcp.tokens.showToken')}
+                                    aria-label={tokenVisible ? t('mcp.tokens.hideToken') : t('mcp.tokens.showToken')}
+                                    className={BTN_SECONDARY}
+                                >
+                                    {tokenVisible ? <EyeOff size={12} /> : <Eye size={12} />}
+                                </button>
+                                <button type="button" onClick={copyToken} className={BTN_SECONDARY}>
+                                    <Copy size={12} />
+                                    {copied ? t('mcp.tokens.copied') : t('mcp.tokens.copyButton')}
+                                </button>
+                            </div>
+                            <div className="flex justify-end">
+                                <button type="button" onClick={() => setNewToken(null)} className={BTN_SECONDARY}>
+                                    {t('mcp.tokens.doneButton')}
+                                </button>
+                            </div>
                         </div>
-                        <button
-                            onClick={() => setNewToken(null)}
-                            className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded-lg transition-colors"
-                        >
-                            {t('mcp.tokens.doneButton')}
-                        </button>
                     </div>
                 ) : (
-                    <div className="space-y-3">
-                        <div className="flex items-center gap-2 flex-wrap">
+                    <>
+                        <SettingRow label={t('mcp.tokens.nameLabel')} htmlFor="mcp-token-name">
                             <input
+                                id="mcp-token-name"
                                 type="text"
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
                                 placeholder={t('mcp.tokens.namePlaceholder')}
-                                className="w-48 px-3 py-1.5 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-xs placeholder-gray-500 focus:outline-none focus:border-violet-500"
+                                title={t('mcp.tokens.namePlaceholder')}
+                                className={`w-48 placeholder-gray-500 ${FIELD_CLASS}`}
                             />
+                        </SettingRow>
+                        <SettingRow label={t('mcp.tokens.scopeLabel')} htmlFor="mcp-token-scope">
                             <select
+                                id="mcp-token-scope"
                                 value={scope}
                                 onChange={(e) => setScope(e.target.value as McpTokenScope)}
-                                className="px-3 py-1.5 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-xs focus:outline-none focus:border-violet-500"
+                                className={`w-48 ${FIELD_CLASS}`}
                             >
                                 <option value="read">{t('mcp.tokens.scopeRead')}</option>
                                 <option value="read_write">{t('mcp.tokens.scopeReadWrite')}</option>
                             </select>
-                            <input
-                                type="number"
+                        </SettingRow>
+                        <SettingRow label={t('mcp.tokens.expiryTitle')} help={t('mcp.tokens.expiryDesc')} disabled={neverExpires}>
+                            <NumberField
+                                label={t('mcp.tokens.expiryTitle')}
+                                value={expiresInDays}
                                 min={1}
                                 max={365}
-                                value={expiresInDays}
+                                unit={t('mcp.tokens.unitDays')}
+                                onChange={setExpiresInDays}
                                 disabled={neverExpires}
-                                onChange={(e) => setExpiresInDays(Number.parseInt(e.target.value, 10) || 90)}
-                                className="w-24 px-3 py-1.5 bg-[#1a1a1a] border border-gray-700 rounded-lg text-white text-xs focus:outline-none focus:border-violet-500 disabled:opacity-40"
                             />
-                            <span className={`text-xs text-gray-500 ${neverExpires ? 'opacity-40' : ''}`}>{t('mcp.tokens.expiryLabel')}</span>
-                            <label className="flex items-center gap-1.5 text-xs text-gray-400 cursor-pointer select-none">
-                                <input
-                                    type="checkbox"
-                                    checked={neverExpires}
-                                    onChange={(e) => setNeverExpires(e.target.checked)}
-                                    className="accent-violet-500"
-                                />
-                                {t('mcp.tokens.neverExpiresLabel')}
-                            </label>
-                            <button
-                                onClick={createToken}
-                                disabled={creating || !name.trim()}
-                                className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 hover:bg-violet-500 text-white text-xs rounded-lg transition-colors disabled:opacity-50"
-                            >
+                        </SettingRow>
+                        <SettingRow
+                            sub
+                            label={t('mcp.tokens.neverExpiresLabel')}
+                            help={neverExpires ? <span className="text-amber-400">{t('mcp.tokens.neverExpiresWarning')}</span> : undefined}
+                        >
+                            <Switch enabled={neverExpires} onChange={setNeverExpires} label={t('mcp.tokens.neverExpiresLabel')} />
+                        </SettingRow>
+                        <div className="py-3.5 flex items-center justify-end gap-3 flex-wrap">
+                            {createError && (
+                                <p className="flex-1 min-w-0 text-xs text-red-400">{t('mcp.tokens.createError')}: {createError}</p>
+                            )}
+                            <button type="button" onClick={createToken} disabled={creating || !name.trim()} className={BTN_PRIMARY}>
                                 {creating ? <Loader2 size={12} className="animate-spin" /> : <Key size={12} />}
                                 {t('mcp.tokens.createButton')}
                             </button>
                         </div>
-                        <p className="text-xs text-gray-500">{t('mcp.tokens.expiryDesc')}</p>
-                        {neverExpires && (
-                            <p className="text-xs text-amber-400">{t('mcp.tokens.neverExpiresWarning')}</p>
-                        )}
-                        {createError && (
-                            <p className="text-xs text-red-400">{t('mcp.tokens.createError')}: {createError}</p>
-                        )}
-                    </div>
+                    </>
                 )}
-            </Section>
+            </SettingsCard>
 
-            <Section title={t('mcp.tokens.listTitle')} icon={Bot} iconColor="cyan">
+            {/* Existing tokens */}
+            <SettingsCard icon={Bot} color="bg-cyan-500/15 text-cyan-400" title={t('mcp.tokens.listTitle')}>
                 {loading ? (
-                    <div className="flex items-center justify-center py-12">
-                        <Loader2 size={24} className="text-gray-400 animate-spin" />
-                    </div>
+                    <CenteredState loading />
                 ) : tokens.length === 0 ? (
-                    <div className="text-center py-8 text-gray-500">
-                        <Info size={28} className="mx-auto mb-2" />
-                        <p className="text-sm">{t('mcp.tokens.empty')}</p>
-                    </div>
+                    <CenteredState text={t('mcp.tokens.empty')} />
                 ) : (
-                    <div className="space-y-2">
-                        {tokens.map((tok) => {
-                            const isRevoked = tok.revokedAt !== null;
-                            const isExpired = !isRevoked && tok.expiresAt !== null && tok.expiresAt < Date.now();
-                            return (
-                                <div key={tok.id} className="p-3 bg-[#1a1a1a] rounded-lg border border-gray-800 flex items-center justify-between gap-2 flex-wrap">
-                                    <div>
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-sm font-medium text-white">{tok.name}</span>
-                                            <code className="text-xs text-gray-500 font-mono">{tok.tokenPrefix}...</code>
-                                            <span className={`text-xs px-2 py-0.5 rounded border ${
-                                                tok.scope === 'read_write'
-                                                    ? 'bg-amber-500/15 text-amber-400 border-amber-700/40'
-                                                    : 'bg-gray-500/15 text-gray-400 border-gray-700/40'
-                                            }`}>
-                                                {tok.scope === 'read_write' ? t('mcp.tokens.scopeReadWrite') : t('mcp.tokens.scopeRead')}
+                    tokens.map((tok) => {
+                        const isRevoked = tok.revokedAt !== null;
+                        const isExpired = !isRevoked && tok.expiresAt !== null && tok.expiresAt < Date.now();
+                        return (
+                            <div key={tok.id} className={`py-3.5 flex items-center justify-between gap-3 ${isRevoked || isExpired ? 'opacity-70' : ''}`}>
+                                <div className="min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="text-sm font-medium text-white">{tok.name}</span>
+                                        <code className="text-xs text-gray-500 font-mono">{tok.tokenPrefix}...</code>
+                                        <span className={`text-xs px-2 py-0.5 rounded border ${
+                                            tok.scope === 'read_write'
+                                                ? 'bg-amber-500/15 text-amber-400 border-amber-700/40'
+                                                : 'bg-gray-500/15 text-gray-400 border-gray-700/40'
+                                        }`}>
+                                            {tok.scope === 'read_write' ? t('mcp.tokens.scopeReadWrite') : t('mcp.tokens.scopeRead')}
+                                        </span>
+                                        {isRevoked && (
+                                            <span className="text-xs px-2 py-0.5 rounded border bg-red-500/15 text-red-400 border-red-700/40">
+                                                {t('mcp.tokens.revoked')}
                                             </span>
-                                            {isRevoked && (
-                                                <span className="text-xs px-2 py-0.5 rounded border bg-red-500/15 text-red-400 border-red-700/40">
-                                                    {t('mcp.tokens.revoked')}
-                                                </span>
-                                            )}
-                                            {isExpired && (
-                                                <span className="text-xs px-2 py-0.5 rounded border bg-gray-500/15 text-gray-400 border-gray-700/40">
-                                                    {t('mcp.tokens.expired')}
-                                                </span>
-                                            )}
-                                        </div>
-                                        <div className="text-xs text-gray-500 mt-1">
-                                            {t('mcp.tokens.columnExpires')}: {tok.expiresAt === null ? t('mcp.tokens.neverExpiresValue') : formatDate(tok.expiresAt)}
-                                            {' · '}
-                                            {t('mcp.tokens.columnLastUsed')}: {tok.lastUsedAt ? formatDate(tok.lastUsedAt) : t('mcp.tokens.lastUsedNever')}
-                                        </div>
+                                        )}
+                                        {isExpired && (
+                                            <span className="text-xs px-2 py-0.5 rounded border bg-gray-500/15 text-gray-400 border-gray-700/40">
+                                                {t('mcp.tokens.expired')}
+                                            </span>
+                                        )}
                                     </div>
-                                    <button
-                                        onClick={() => removeToken(tok.id, isRevoked)}
-                                        className="flex items-center gap-1.5 px-3 py-1.5 bg-red-900/20 hover:bg-red-900/40 text-red-400 text-xs rounded-lg transition-colors border border-red-800/40"
-                                    >
-                                        <Trash2 size={12} />
-                                        {isRevoked ? t('mcp.tokens.deleteButton') : t('mcp.tokens.revokeButton')}
-                                    </button>
+                                    <div className="text-xs text-gray-500 mt-1">
+                                        {t('mcp.tokens.columnExpires')}: {tok.expiresAt === null ? t('mcp.tokens.neverExpiresValue') : formatDate(tok.expiresAt)}
+                                        {' · '}
+                                        {t('mcp.tokens.columnLastUsed')}: {tok.lastUsedAt ? formatDate(tok.lastUsedAt) : t('mcp.tokens.lastUsedNever')}
+                                    </div>
                                 </div>
-                            );
-                        })}
-                    </div>
+                                <button
+                                    type="button"
+                                    onClick={() => removeToken(tok.id, isRevoked)}
+                                    className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 bg-red-900/20 hover:bg-red-900/40 text-red-400 text-xs rounded-lg transition-colors border border-red-800/40"
+                                >
+                                    <Trash2 size={12} />
+                                    {isRevoked ? t('mcp.tokens.deleteButton') : t('mcp.tokens.revokeButton')}
+                                </button>
+                            </div>
+                        );
+                    })
                 )}
-            </Section>
+            </SettingsCard>
         </div>
     );
 };
@@ -827,40 +791,28 @@ export const McpSection: React.FC = () => {
     }, []);
     useEffect(() => { loadPendingCount(); }, [loadPendingCount, subTab]);
 
-    const tabs: { id: McpSubTab; label: string }[] = [
+    const tabs: SubTabItem<McpSubTab>[] = [
         { id: 'overview', label: t('mcp.subTabs.overview') },
-        { id: 'approvals', label: t('mcp.subTabs.approvals') },
+        { id: 'approvals', label: t('mcp.subTabs.approvals'), count: pendingCount },
         { id: 'tokens', label: t('mcp.subTabs.tokens') },
         { id: 'audit', label: t('mcp.subTabs.audit') },
     ];
 
     return (
-        <div className="space-y-4">
-            <div className="flex gap-1 p-1 bg-[#111] border border-gray-800 rounded-lg w-fit">
-                {tabs.map((tab) => (
-                    <button
-                        key={tab.id}
-                        onClick={() => setSubTab(tab.id)}
-                        className={`flex items-center gap-2 px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                            subTab === tab.id
-                                ? 'bg-violet-500/15 border border-violet-500/40 text-violet-300'
-                                : 'text-gray-400 hover:text-gray-200 hover:bg-white/5'
-                        }`}
-                    >
-                        {tab.label}
-                        {tab.id === 'approvals' && pendingCount > 0 && (
-                            <span className="min-w-[18px] px-1.5 py-0.5 rounded-full bg-amber-500 text-black text-[10px] font-bold leading-none">
-                                {pendingCount}
-                            </span>
-                        )}
-                    </button>
-                ))}
-            </div>
+        <Section title={t('mcp.title')} icon={Bot} iconColor="violet">
+            <div className="space-y-5">
+                <SubTabBar
+                    tabs={tabs}
+                    active={subTab}
+                    onChange={setSubTab}
+                    activeClass="bg-violet-500/15 border-violet-500/40 text-violet-300"
+                />
 
-            {subTab === 'overview' && <OverviewTab />}
-            {subTab === 'approvals' && <McpApprovalsTab onCountChange={setPendingCount} />}
-            {subTab === 'tokens' && <TokensTab />}
-            {subTab === 'audit' && <AuditTab />}
-        </div>
+                {subTab === 'overview' && <OverviewTab />}
+                {subTab === 'approvals' && <McpApprovalsTab onCountChange={setPendingCount} />}
+                {subTab === 'tokens' && <TokensTab />}
+                {subTab === 'audit' && <AuditTab />}
+            </div>
+        </Section>
     );
 };
