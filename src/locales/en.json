@@ -1403,7 +1403,8 @@
         "pool": "Pool",
         "test": "Test",
         "role": "Role",
-        "thread": "Thread"
+        "thread": "Thread",
+        "stage": "Stage"
       },
       "lines_one": "{{formatted}} line",
       "lines_other": "{{formatted}} lines",
@@ -3937,6 +3938,7 @@
     "services": "Services",
     "mail": "Mail",
     "journal": "Journal",
+    "cloudInit": "Cloud-init",
     "logins": "Logins",
     "fail2ban": "Fail2ban",
     "audit": "Audit",

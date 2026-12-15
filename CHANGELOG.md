@@ -5,6 +5,22 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.6] - 2026-12-15
+
+### For users
+
+- **cloud-init logs parsed:** `cloud-init.log` used to show every line with no date and as "info", the date and level staying inside the message. Lines now get their date, their level (debug, info, warning, error) and a **Module** column (`main.py`, `util.py`...), so the date and Level filters work on it. cloud-init writes its dates in UTC: they are shown in the server's time like other logs (20:17 UTC reads 21:17 in Paris).
+- **`cloud-init-output.log`:** the "Cloud-init ... running 'init' at ..." lines are dated, with a **Stage** column (`init-local`, `init`, `modules:config`, `modules:final`, `finished`), which gives the boot history. Command output lines (`ci-info` tables) keep their text, with a level when they say WARNING or ERROR.
+- **Lines without a date no longer jump to the top:** when sorting by date (or by any column), lines without a value now stay after the others, in file order, whatever the sort direction. Before, sorting newest first put all of them on the first pages.
+- The dashboard "Largest log files" card shows the "Cloud-init" type.
+
+### Technical
+
+- `ServiceLogParsers.parseCloudInitLine`; host-system type `cloud-init` (file names starting with `cloud-init`, also when added by hand), columns `timestamp, level, module, stage, message`.
+- `LogTable` sort: entries without a value for the sorted column are kept apart and appended in their original order.
+- i18n: `logTypes.cloudInit`, `logViewer.table.columns.stage`.
+- Tests: cloud-init cases in `ServiceLogParsers.test.ts` (UTC dates, levels, stage lines, undated output lines, file type detection).
+
 ## [0.18.5] - 2026-12-15
 
 ### For users

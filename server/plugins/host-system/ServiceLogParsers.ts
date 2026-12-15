@@ -7,6 +7,7 @@
  * - redis:    redis/redis-server.log
  * - mariadb:  mysql/error.log (MariaDB, MySQL 8)
  * - clamav:   clamav/freshclam.log, clamav.log
+ * - cloud-init: cloud-init.log (dates in UTC), cloud-init-output.log
  *
  * Dates without a zone are read as server local time, like syslog dates.
  * Lines of a multi-line block that carry no date stay unparsed (shown raw), except the
@@ -284,4 +285,31 @@ export function parseClamavLine(line: string): ParsedLogEntry | null {
         level = 'warn';
     }
     return { timestamp, level, message };
+}
+
+// ---------------------------------------------------------------- cloud-init
+
+/** cloud-init.log: "2026-05-23 10:11:10,444 - main.py[INFO]: message"; cloud-init logs in UTC (time.gmtime) */
+const CLOUD_INIT_REGEX = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}),(\d{1,3}) - ([^\s[\]]+)\[([A-Z]+)\]: ?(.*)$/;
+/** cloud-init-output.log stage lines: "Cloud-init v. 25.1.4 running 'init' at Sat, 23 May 2026 10:11:13 +0000. Up 6.55 seconds." */
+const CLOUD_INIT_STAGE_REGEX = /^Cloud-init v\. \S+ (?:running '([^']+)'|(finished)) at ([A-Za-z]{3}, \d{1,2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} [+-]\d{4})/;
+
+/** One line of cloud-init.log or cloud-init-output.log. Undated output lines (ci-info tables, command output) keep their text. */
+export function parseCloudInitLine(line: string): ParsedLogEntry | null {
+    const text = line?.trimEnd() ?? '';
+    const m = CLOUD_INIT_REGEX.exec(text);
+    if (m) {
+        const timestamp = new Date(`${m[1]}T${m[2]}.${m[3].padEnd(3, '0')}Z`);
+        if (Number.isNaN(timestamp.getTime())) return null;
+        return { timestamp, level: levelFromWord(m[5]), module: m[4], message: m[6].trim() };
+    }
+    const stage = CLOUD_INIT_STAGE_REGEX.exec(text);
+    if (stage) {
+        const timestamp = new Date(stage[3]);
+        if (Number.isNaN(timestamp.getTime())) return null;
+        return { timestamp, level: 'info', stage: stage[1] ?? stage[2], message: text };
+    }
+    if (!text.trim()) return null;
+    const word = /\b(WARNING|WARN|ERROR|CRITICAL|FATAL)\b/.exec(text);
+    return { level: word ? levelFromWord(word[1]) : 'info', message: text };
 }
