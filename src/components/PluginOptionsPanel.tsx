@@ -12,6 +12,8 @@ import { Fail2banPathConfig } from '../pages/fail2ban/Fail2banPathConfig';
 import { usePluginStore, type Plugin } from '../stores/pluginStore';
 import { Button } from './ui/Button';
 import { api } from '../api/client';
+import { usePathAccess } from '../hooks/usePathAccess';
+import { PathAccessBadge } from './log-viewer/PathAccessBadge';
 import { useNotificationStore } from '../stores/notificationStore';
 
 interface PluginOptionsPanelProps {
@@ -190,6 +192,13 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         readCompressed: false,
         excludedIps: ''
     });
+    // Can LogviewR open the logs folder and the configured files? Warn in place instead of hiding them
+    const pathAccess = usePathAccess(
+        isLogSourcePlugin ? logFiles.filter(f => f.enabled).map(f => f.path) : [],
+        isLogSourcePlugin && formData.basePath ? [String(formData.basePath).trim()] : [],
+        isLogSourcePlugin
+    );
+    const blockedFileCount = Object.values(pathAccess.files).filter(s => s !== 'ok').length;
 
     // Initialize form with plugin settings or defaults, once per plugin: afterwards the form is
     // the source of truth, so the store refresh after an auto-save never overwrites what is being typed
@@ -1059,6 +1068,14 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                     <p className="text-xs text-gray-500 mt-1">
                                         {t('pluginConfig.basePathHelp')}
                                     </p>
+                                    <div className="mt-1 space-y-0.5">
+                                        <PathAccessBadge status={pathAccess.dirs[String(formData.basePath || '').trim()]} withText />
+                                        {blockedFileCount > 0 && (
+                                            <span className="flex items-center gap-1 text-xs text-amber-400">
+                                                {t('logAccess.filesBadge', { count: blockedFileCount })}
+                                            </span>
+                                        )}
+                                    </div>
                                     {/* NPM: domain source auto-detect (database.sqlite or nginx/proxy_host) */}
                                     {pluginId === 'npm' && (
                                         <div className="mt-2 flex items-center gap-2 flex-wrap">
@@ -1535,6 +1552,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                                                         className="w-3.5 h-3.5 rounded border-gray-600 bg-[#1a1a1a] text-cyan-500 focus:ring-cyan-500"
                                                                     />
                                                                     <span className={`flex-1 text-xs ${file.enabled ? 'text-white' : 'text-gray-500'} truncate`}>{file.path}</span>
+                                                                    <PathAccessBadge status={pathAccess.files[file.path]} />
                                                                     <span className="text-xs text-gray-500 px-1.5 py-0.5 bg-gray-800 rounded">{file.type}</span>
                                                                     <button
                                                                         type="button"
@@ -1569,6 +1587,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                                                     className="w-3.5 h-3.5 rounded border-gray-600 bg-[#1a1a1a] text-cyan-500 focus:ring-cyan-500"
                                                                 />
                                                                 <span className={`flex-1 text-xs ${file.enabled ? 'text-white' : 'text-gray-500'} truncate`}>{file.path}</span>
+                                                                <PathAccessBadge status={pathAccess.files[file.path]} />
                                                                 <span className="text-xs text-gray-500 px-1.5 py-0.5 bg-gray-800 rounded">{file.type}</span>
                                                                 <button
                                                                     type="button"

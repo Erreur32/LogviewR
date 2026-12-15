@@ -1,3 +1,4 @@
+import type { LogFileAccess } from '../../services/logFileAccess.js';
 /**
  * Log Source Plugin Interface
  * 
@@ -15,6 +16,8 @@ export interface LogFileInfo {
     type: string; // 'access', 'error', 'syslog', etc.
     size: number;
     modified: Date;
+    /** Set when the file cannot be opened (see server/services/logFileAccess.ts); absent means not checked yet */
+    access?: LogFileAccess;
 }
 
 /**

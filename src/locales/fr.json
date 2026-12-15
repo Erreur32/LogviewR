@@ -3836,5 +3836,22 @@
     "empty": "Aucun favori",
     "emptyHint": "Cliquez sur l'étoile à côté du nom d'un fichier de log pour l'ajouter",
     "viewCount": "Nombre de fois affiché"
+  },
+  "logAccess": {
+    "title": "Accès au fichier",
+    "ok": "Lisible",
+    "missing": "Introuvable : le fichier n'existe pas (vérifier le chemin).",
+    "folderBlocked": "Un dossier du chemin n'est pas traversable : LogviewR ne voit même pas le fichier.",
+    "unreadable": "Fichier présent mais non lisible (droits du fichier).",
+    "notAFile": "Ce n'est pas un fichier (dossier, socket...).",
+    "notAFolder": "Ce n'est pas un dossier.",
+    "outside": "Chemin hors des dossiers autorisés (/home, /var, /opt, /srv, /data, /mnt).",
+    "empty": "Fichier vide",
+    "hint": "Correction : donner la lecture au groupe adm (ou une ACL), voir la section « Accès aux logs système » du README.",
+    "bannerHelp": "Ces fichiers ne peuvent pas être ouverts. Cliquer sur « Voir » puis survoler le cadenas pour la cause.",
+    "filesBadge_one": "{{count}} fichier inaccessible",
+    "filesBadge_other": "{{count}} fichiers inaccessibles",
+    "dirOk": "Dossier lisible",
+    "checking": "Vérification..."
   }
 }

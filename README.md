@@ -330,6 +330,10 @@ docker exec -u node logviewr head -n 1 /host/var/log/<service>/<file>.log   # pr
 
 The container logs also list, at startup, the log folders it could or could not read (`docker logs logviewr | grep "log dir"`).
 
+LogviewR also tells you itself (since v0.18.4):
+- **In the plugin settings** (Host System, Apache, Nginx, NPM): under the logs folder field and next to each configured file, a ⚠ gives the cause as soon as the path is typed: not found, a folder on the path cannot be traversed, file not readable, not a file, outside the allowed folders.
+- **In the "Log files" menu**: a file that cannot be opened is no longer dropped. It stays listed, greyed with a 🔒 (shown with "Show"), and hovering the lock gives the cause. The warning goes away by itself once the permissions are fixed.
+
 ### Other ways (not recommended)
 
 - **Add the service group to the container** (`group_add: - "117"` for `mysql`): no change on the host, but `node` gets every right of that group (for example the MariaDB socket; authentication is still required). Only case by case.

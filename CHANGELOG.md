@@ -5,6 +5,22 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.4] - 2026-12-15
+
+### For users
+
+- **Unreachable log files are no longer hidden silently:** a file added in the plugin settings that LogviewR cannot open (missing, folder not traversable, file not readable) used to vanish from the "Log files" menu with no message. It now stays listed, greyed with a lock, and hovering the lock gives the cause and the fix (adm group or ACL, see the README).
+- **Warning in the plugin settings** (Host System, Apache, Nginx, NPM): a ⚠ under the logs folder field and next to each configured file says at once why a path cannot be read; a counter shows how many files are affected. Checked again on every change, so the warning goes away by itself once the permissions are fixed.
+- A file added by hand in a subfolder of `/var/log` that the scan skips (for example `/var/log/myapp/app.log`) is now listed too.
+
+### Technical
+
+- `server/services/logFileAccess.ts`: `checkLogFileAccess` / `checkLogDirAccess` classify a path (`ok`, `missing`, `folder-blocked`, `unreadable`, `not-a-file` / `not-a-folder`).
+- `LogFileInfo.access`; `HostSystemLogPlugin.listConfiguredFilesOutside` keeps unreachable files with their cause (missing ones only for hand-added files: the OS-detected lists name files that do not exist on every host); `files-direct` returns `access` with `readable`.
+- New route `POST /api/plugins/path-status` (admin, rate-limited, at most 100 paths): status of log files and folders, `outside` when not under an allowed root.
+- Front: `usePathAccess` hook, `PathAccessBadge`, `utils/logAccess.ts`; i18n `logAccess.*` in en/fr. A readable empty file is no longer described as "not accessible", and an unreachable one no longer as "(empty)".
+- Tests: `server/services/__tests__/logFileAccess.test.ts` (the permission case runs as a non-root user, skipped as root).
+
 ## [0.18.3] - 2026-12-15
 
 ### For users

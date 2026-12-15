@@ -4,6 +4,7 @@
  * API routes for log viewer functionality
  */
 
+import { checkLogFileAccess } from '../services/logFileAccess.js';
 import { Router } from 'express';
 import expressRateLimit from 'express-rate-limit';
 import * as fs from 'node:fs/promises';
@@ -743,23 +744,17 @@ router.get('/plugins/:pluginId/files-direct', async (req, res) => {
             files = allFiles;
         }
 
-        // Check readability for each file
+        // Check readability for each file; `access` says why a file cannot be opened
         const filesWithPermissions = await Promise.all(
             files.map(async (file) => {
-                let readable = true;
-                try {
-                    await fs.access(file.path, fs.constants.R_OK);
-                } catch (accessError: any) {
-                    if (accessError.code === 'EACCES' || accessError.code === 'EPERM') {
-                        readable = false;
-                    }
-                }
+                const access = file.access ?? await checkLogFileAccess(file.path);
                 return {
                     path: file.path,
                     type: file.type,
                     size: file.size,
                     modified: file.modified.toISOString(),
-                    readable
+                    readable: access === 'ok',
+                    access
                 };
             })
         );

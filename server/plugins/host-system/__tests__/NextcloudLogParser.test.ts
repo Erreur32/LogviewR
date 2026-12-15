@@ -172,7 +172,9 @@ describe('HostSystemLogPlugin and Nextcloud files', () => {
             const types = new Map(files.map(f => [f.path, f.type]));
             assert.equal(types.get(ncLog), 'nextcloud', 'type taken from the name');
             assert.equal(types.get(withRegex), 'custom', 'a custom regex wins');
-            assert.equal(types.has(missing), false);
+            const byPath = new Map(files.map(f => [f.path, f]));
+            assert.equal(byPath.get(missing)?.access, 'missing', 'a missing hand-added file is listed with its cause');
+            assert.equal(byPath.get(ncLog)?.access, 'ok');
             assert.equal(files.filter(f => path.basename(f.path) === 'syslog').length, 1, 'no duplicate for a file of the scanned folder');
             const entry = configured.parseLogLine(fs.readFileSync(ncLog, 'utf8').trim(), types.get(ncLog) as string);
             assert.equal(entry?.app, 'no app in context');

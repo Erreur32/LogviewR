@@ -3837,5 +3837,22 @@
     "empty": "No favorites",
     "emptyHint": "Click the star next to a log file name to add it",
     "viewCount": "Times displayed"
+  },
+  "logAccess": {
+    "title": "File access",
+    "ok": "Readable",
+    "missing": "Not found: the file does not exist (check the path).",
+    "folderBlocked": "A folder on the path cannot be traversed: LogviewR cannot even see the file.",
+    "unreadable": "File present but not readable (file permissions).",
+    "notAFile": "Not a file (folder, socket...).",
+    "notAFolder": "Not a folder.",
+    "outside": "Path outside the allowed folders (/home, /var, /opt, /srv, /data, /mnt).",
+    "empty": "Empty file",
+    "hint": "Fix: give read access to the adm group (or an ACL), see the \"System Log Access\" section of the README.",
+    "bannerHelp": "These files cannot be opened. Click \"Show\" then hover the lock for the cause.",
+    "filesBadge_one": "{{count}} file not accessible",
+    "filesBadge_other": "{{count}} files not accessible",
+    "dirOk": "Folder readable",
+    "checking": "Checking..."
   }
 }

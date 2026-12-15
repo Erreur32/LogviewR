@@ -4,6 +4,7 @@
  * Handles plugin configuration, enabling/disabling, and stats retrieval
  */
 
+import { checkLogFileAccess, checkLogDirAccess, type LogFileAccess, type LogDirAccess } from '../services/logFileAccess.js';
 import { resolveClientIp } from '../utils/clientIp.js';
 import { Router } from 'express';
 import expressRateLimit from 'express-rate-limit';
@@ -453,6 +454,34 @@ router.post('/:id/test', requireAuth, requireAdmin, asyncHandler(async (req: Aut
         }
     });
 }), autoLog('plugin.test', 'plugin', (req) => req.params.id));
+
+// POST /api/plugins/path-status: can LogviewR open these paths? Used by the plugin settings to warn
+// at once (and keep warning) when a logs folder or a hand-added file cannot be read.
+// Body: { files?: string[], dirs?: string[] } (absolute host paths, at most 100 each).
+// Returns: { files: { [path]: status }, dirs: { [path]: status } }; 'outside' = not under an allowed root.
+const PATH_STATUS_MAX = 100;
+function pathList(v: unknown): string[] {
+    if (v === undefined) return [];
+    if (!Array.isArray(v) || v.length > PATH_STATUS_MAX || !v.every(p => typeof p === 'string')) {
+        throw createError('files/dirs: tableau de chemins attendu', 400, 'INVALID_PARAM');
+    }
+    return v as string[];
+}
+const statusTarget = (p: string): string | null => (path.isAbsolute(p) && !p.includes('\0') ? containedHostPath(p) : null);
+router.post('/path-status', npmRouteRateLimit, requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const body = (req.body ?? {}) as { files?: unknown; dirs?: unknown };
+    const files: Record<string, LogFileAccess | 'outside'> = {};
+    const dirs: Record<string, LogDirAccess | 'outside'> = {};
+    for (const p of pathList(body.files)) {
+        const target = statusTarget(p);
+        files[p] = target === null ? 'outside' : await checkLogFileAccess(target);
+    }
+    for (const p of pathList(body.dirs)) {
+        const target = statusTarget(p);
+        dirs[p] = target === null ? 'outside' : await checkLogDirAccess(target);
+    }
+    res.json({ success: true, result: { files, dirs } });
+}));
 
 // POST /api/plugins/npm/detect-db: find where the NPM domains come from, starting from the NPM basePath.
 // database.sqlite first; else nginx/proxy_host/*.conf (NPM on MySQL/MariaDB has no database.sqlite).

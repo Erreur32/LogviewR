@@ -1,3 +1,4 @@
+import type { LogAccessStatus } from '../utils/logAccess';
 /**
  * Types for Log Viewer
  */
@@ -30,6 +31,7 @@ export interface LogFileInfo {
     enabled?: boolean;
     newLinesCount?: number;
     readable?: boolean; // Whether the file is readable (has proper permissions)
+    access?: LogAccessStatus; // Why it cannot be opened (server check), when not readable
 }
 
 export interface ParsedLogResult {

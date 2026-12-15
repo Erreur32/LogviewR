@@ -330,6 +330,10 @@ docker exec -u node logviewr head -n 1 /host/var/log/<service>/<fichier>.log   #
 
 Au démarrage, les logs du conteneur indiquent aussi les dossiers de logs lisibles ou non (`docker logs logviewr | grep "log dir"`).
 
+LogviewR le dit aussi lui-même (depuis la v0.18.4) :
+- **Dans les réglages des plugins** (Host System, Apache, Nginx, NPM) : sous le champ du dossier des logs et à côté de chaque fichier configuré, un ⚠ donne la cause dès que le chemin est saisi : introuvable, un dossier du chemin n'est pas traversable, fichier non lisible, pas un fichier, hors des dossiers autorisés.
+- **Dans le menu « Fichiers de logs »** : un fichier qu'on ne peut pas ouvrir n'est plus retiré. Il reste listé, grisé avec un 🔒 (affiché avec « Voir »), et le survol du cadenas donne la cause. L'avertissement disparaît tout seul une fois les droits corrigés.
+
 ### Autres solutions (déconseillées)
 
 - **Ajouter le groupe du service au conteneur** (`group_add: - "117"` pour `mysql`) : aucun changement sur la machine, mais `node` reçoit tous les droits de ce groupe (par exemple la socket MariaDB ; l'authentification reste nécessaire). Seulement au cas par cas.
