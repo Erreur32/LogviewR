@@ -5,9 +5,64 @@
 
 set -e
 
-# Get the UID/GID of the node user (usually 1000:1000)
-NODE_UID=$(id -u node 2>/dev/null || echo "1000")
-NODE_GID=$(id -g node 2>/dev/null || echo "1000")
+# ── uid/gid of the node user ─────────────────────────────────────────────────
+# The image's node user is 1000:1000, which on most hosts is the first human account:
+# through the read-only /host mount LogviewR could then read that account's private
+# files. By default node is moved to 65532, a uid that neither useradd (UID_MAX 60000),
+# systemd dynamic users (61184-65519) nor "nobody" (65534) hands out.
+# LOGVIEWR_UID / LOGVIEWR_GID choose another one; LOGVIEWR_UID=1000 keeps the old behavior.
+# Log access does not depend on the uid: it goes through the adm group (see below).
+WANT_UID="${LOGVIEWR_UID:-65532}"
+WANT_GID="${LOGVIEWR_GID:-$WANT_UID}"
+for v in "$WANT_UID" "$WANT_GID"; do
+  case "$v" in
+  '' | *[!0-9]*)
+    echo "ERROR: LOGVIEWR_UID and LOGVIEWR_GID must be numbers (got '${WANT_UID}' / '${WANT_GID}')"
+    exit 1
+    ;;
+  esac
+done
+if [ "$WANT_UID" -eq 0 ] || [ "$WANT_GID" -eq 0 ]; then
+  echo "ERROR: LOGVIEWR_UID/LOGVIEWR_GID 0 (root) is refused"
+  exit 1
+fi
+
+CUR_UID=$(id -u node)
+CUR_GID=$(id -g node)
+if [ "$CUR_GID" != "$WANT_GID" ]; then
+  OTHER_GROUP=$(awk -F: -v g="$WANT_GID" '$3 == g && $1 != "node" { print $1 }' /etc/group)
+  if [ -n "$OTHER_GROUP" ]; then
+    echo "ERROR: LOGVIEWR_GID=${WANT_GID} is already the group '${OTHER_GROUP}' inside the image; choose another value"
+    exit 1
+  fi
+  sed -i "s/^node:x:${CUR_GID}:/node:x:${WANT_GID}:/" /etc/group
+  sed -i "s/^\(node:x:[0-9]*:\)${CUR_GID}:/\1${WANT_GID}:/" /etc/passwd
+fi
+if [ "$CUR_UID" != "$WANT_UID" ]; then
+  OTHER_USER=$(awk -F: -v u="$WANT_UID" '$3 == u && $1 != "node" { print $1 }' /etc/passwd)
+  if [ -n "$OTHER_USER" ]; then
+    echo "ERROR: LOGVIEWR_UID=${WANT_UID} is already the user '${OTHER_USER}' inside the image; choose another value"
+    exit 1
+  fi
+  sed -i "s/^node:x:${CUR_UID}:/node:x:${WANT_UID}:/" /etc/passwd
+fi
+if [ "$CUR_UID" != "$WANT_UID" ] || [ "$CUR_GID" != "$WANT_GID" ]; then
+  chown -R node:node /home/node 2>/dev/null || true
+fi
+
+NODE_UID=$(id -u node)
+NODE_GID=$(id -g node)
+echo "LogviewR runs as node uid=${NODE_UID} gid=${NODE_GID}"
+
+# Warn when a host account has the same uid: LogviewR could read that account's files
+HOST_ACCOUNTS_FILE="${HOST_ROOT_PATH:-/host}/etc/passwd"
+if [ -r "$HOST_ACCOUNTS_FILE" ]; then
+  HOST_USER=$(awk -F: -v u="$NODE_UID" '$3 == u { print $1; exit }' "$HOST_ACCOUNTS_FILE")
+  if [ -n "$HOST_USER" ]; then
+    echo "WARNING: uid ${NODE_UID} is the host account '${HOST_USER}': LogviewR can read its files (read-only)."
+    echo "         Set LOGVIEWR_UID (and LOGVIEWR_GID) to a uid no host account uses, e.g. 65532."
+  fi
+fi
 
 # Create /app/data directory if it doesn't exist
 if [ ! -d "/app/data" ]; then

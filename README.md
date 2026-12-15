@@ -198,6 +198,7 @@ Dashboard available at `http://your-ip:7500`
 | `HOST_IP` | Host machine IP address | Auto-detect | No |
 | `CONFIG_FILE_PATH` | Path to external configuration file | `/app/config/logviewr.conf` | No |
 | `ADM_GID` | GID of the `adm` group on the host (system logs) | `4` | No |
+| `LOGVIEWR_UID` / `LOGVIEWR_GID` | uid / gid LogviewR runs as inside the container (see [Container user](#container-user-logviewr_uid)). `1000` keeps the behavior before v0.18.3 | `65532` | No |
 | `HOST_ROOT_PATH` | Host root path mounted in the container | `/host` | No |
 | `BANVIEWR_URL` | BanviewR address for the read-only fail2ban view (overrides the UI setting) | - | No |
 | `BANVIEWR_TOKEN` | BanviewR API token, `read` scope (overrides the UI setting) | - | No |
@@ -343,7 +344,19 @@ getent group adm | cut -d: -f3   # check the GID on the host
 echo "ADM_GID=your_gid" >> .env
 ```
 
-> **Note:** `node` is uid 1000 inside the container. Files owned by the host user with uid 1000 are readable by LogviewR too (still read-only).
+### Container user (`LOGVIEWR_UID`)
+
+Since v0.18.3 the app runs as uid/gid **65532** by default. The image's `node` user used to be uid 1000, which on most hosts is the first human account: LogviewR could then read that account's private files (still read-only). 65532 is a uid no host account normally gets: `useradd` stops at 60000, systemd dynamic users use 61184-65519, `nobody` is 65534.
+
+```yaml
+    environment:
+      # LOGVIEWR_UID: 1000   # uncomment to keep the behavior before v0.18.3
+      # LOGVIEWR_GID: 1000
+```
+
+- At startup the container logs `LogviewR runs as node uid=... gid=...`, and a warning if a host account (from the host `/etc/passwd`) has the same uid. Accounts that only exist in a directory (LDAP, Active Directory) cannot be seen: pick another uid if yours are in that range.
+- `0` (root) is refused. Log access does not change: it goes through the `adm` group, not the uid.
+- **Upgrading from v0.18.2 or older:** nothing to do. At the first start `data/` and `config/` are given to the new uid; on the host `ls -l` then shows `65532` as owner. A host script reading `data/` as the uid 1000 user loses access (root is not affected): set `LOGVIEWR_UID: 1000` or read it as root. Going back to v0.18.2 gives the files back to uid 1000 at its first start.
 
 ---
 

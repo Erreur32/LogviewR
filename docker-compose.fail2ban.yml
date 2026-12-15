@@ -41,6 +41,10 @@ services:
       # (written in host local time, without TZ info) are parsed correctly.
       # Override via TZ=... in your .env if your host is not in Europe/Paris.
       TZ: ${TZ:-Europe/Paris}
+      # LOGVIEWR_UID: 1000   # uid LogviewR runs as inside the container. Default 65532, a uid no
+      # LOGVIEWR_GID: 1000   #   host account gets (useradd stops at 60000), so LogviewR cannot read
+      #   the files of the host's first user (uid 1000). Uncomment with 1000 to keep the old
+      #   behavior (before v0.18.3). Logs are read through the adm group, whatever the uid.
       # PUBLIC_URL: https://dashboard.example.com
 
     group_add:

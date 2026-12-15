@@ -198,6 +198,7 @@ Dashboard disponible à `http://votre-ip:7500`
 | `HOST_IP` | IP de la machine hôte | Auto-détection | Non |
 | `CONFIG_FILE_PATH` | Chemin du fichier de configuration externe | `/app/config/logviewr.conf` | Non |
 | `ADM_GID` | GID du groupe `adm` sur l'hôte (logs système) | `4` | Non |
+| `LOGVIEWR_UID` / `LOGVIEWR_GID` | uid / gid sous lesquels LogviewR tourne dans le conteneur (voir [Utilisateur du conteneur](#utilisateur-du-conteneur-logviewr_uid)). `1000` garde le comportement d'avant la v0.18.3 | `65532` | Non |
 | `HOST_ROOT_PATH` | Chemin racine hôte monté dans le conteneur | `/host` | Non |
 | `BANVIEWR_URL` | Adresse de BanviewR pour la vue fail2ban en lecture seule (prime sur le réglage de l'interface) | - | Non |
 | `BANVIEWR_TOKEN` | Jeton API BanviewR, portée `read` (prime sur le réglage de l'interface) | - | Non |
@@ -343,7 +344,19 @@ getent group adm | cut -d: -f3   # vérifier le GID sur l'hôte
 echo "ADM_GID=votre_gid" >> .env
 ```
 
-> **Remarque :** `node` a l'uid 1000 dans le conteneur. Les fichiers appartenant à l'utilisateur d'uid 1000 sur la machine sont donc aussi lisibles par LogviewR (toujours en lecture seule).
+### Utilisateur du conteneur (`LOGVIEWR_UID`)
+
+Depuis la v0.18.3, l'application tourne par défaut avec l'uid/gid **65532**. L'utilisateur `node` de l'image avait l'uid 1000, qui sur la plupart des machines est le premier compte humain : LogviewR pouvait alors lire les fichiers privés de ce compte (toujours en lecture seule). 65532 est un uid qu'aucun compte de la machine ne reçoit normalement : `useradd` s'arrête à 60000, les utilisateurs dynamiques de systemd utilisent 61184-65519, `nobody` est 65534.
+
+```yaml
+    environment:
+      # LOGVIEWR_UID: 1000   # décommenter pour garder le comportement d'avant la v0.18.3
+      # LOGVIEWR_GID: 1000
+```
+
+- Au démarrage, le conteneur affiche `LogviewR runs as node uid=... gid=...`, et un avertissement si un compte de la machine (dans son `/etc/passwd`) a le même uid. Les comptes qui n'existent que dans un annuaire (LDAP, Active Directory) ne sont pas visibles : choisir un autre uid si les vôtres sont dans cette plage.
+- `0` (root) est refusé. L'accès aux logs ne change pas : il passe par le groupe `adm`, pas par l'uid.
+- **Mise à jour depuis la v0.18.2 ou avant :** rien à faire. Au premier démarrage, `data/` et `config/` sont donnés au nouvel uid ; sur la machine, `ls -l` affiche alors `65532` comme propriétaire. Un script de la machine qui lit `data/` sous l'utilisateur d'uid 1000 perd l'accès (root n'est pas concerné) : mettre `LOGVIEWR_UID: 1000` ou le lire en root. Revenir à la v0.18.2 redonne les fichiers à l'uid 1000 à son premier démarrage.
 
 ---
 
