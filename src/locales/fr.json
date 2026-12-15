@@ -793,8 +793,6 @@
   },
   "analysis": {
     "title": "Analyse des Logs",
-    "errorSummarySection": "Page Analyse",
-    "errorSummaryDesc": "Ces réglages contrôlent la page « Analyse » (icône bouclier en bas à gauche, à côté de Stats Logs).",
     "currentSearchWhatIsSearched": "Recherche actuelle : pour Apache, Nginx et NPM sont analysés les fichiers d'erreur et les fichiers access. Sont comptés : [error]/[warn] et les codes HTTP 3xx, 4xx, 5xx.",
     "enableErrorSummary": "Activer l'analyse des journaux d'erreur",
     "enableErrorSummaryDesc": "Affiche l'icône Analyse dans le pied de page et autorise le scan des journaux. Désactivé par défaut. Les options ci-dessous sont conservées si vous réactivez.",
@@ -825,11 +823,17 @@
     "depthNormal": "Normal (1000 lignes)",
     "depthDeep": "Approfondi (2000 lignes)",
     "systemLogsLater": "Pour les logs des plugins système (host-system), on verra plus tard.",
-    "save": "Sauvegarder",
     "saving": "Enregistrement…",
-    "saved": "Configuration enregistrée",
     "savedNextScan": "Configuration enregistrée. Le prochain passage sur la page Analyse lancera un nouveau scan.",
-    "pluginsMustBeEnabled": "Pour Apache et Nginx : le plugin doit être activé dans Paramètres > Plugins et le chemin de base doit contenir des fichiers d'erreur (ex. error.log)."
+    "pluginsMustBeEnabled": "Pour Apache et Nginx : le plugin doit être activé dans Paramètres > Plugins et le chemin de base doit contenir des fichiers d'erreur (ex. error.log).",
+    "loadFailed": "Impossible de charger les réglages d'analyse",
+    "saveFailed": "Échec de l'enregistrement",
+    "autoSave": "Enregistrement automatique",
+    "whenScanRuns": "Quand le scan a-t-il lieu ? Seulement à l'ouverture de la page Analyse et avec le bouton « Relancer le scan ». Le résultat est gardé 60 s, aucun scan ne tourne en arrière-plan.",
+    "cardScanTitle": "Fichiers analysés",
+    "unitFiles": "fichiers",
+    "unitMb": "Mo",
+    "unitAttempts": "essais"
   },
   "notifications": {
     "title": "Notifications",
@@ -3916,7 +3920,16 @@
     "filesBadge_one": "{{count}} fichier inaccessible",
     "filesBadge_other": "{{count}} fichiers inaccessibles",
     "dirOk": "Dossier lisible",
-    "checking": "Vérification..."
+    "checking": "Vérification...",
+    "short": {
+      "missing": "Introuvable",
+      "folderBlocked": "Dossier bloqué",
+      "unreadable": "Non lisible (droits)",
+      "notAFile": "Pas un fichier",
+      "notAFolder": "Pas un dossier",
+      "outside": "Hors dossiers autorisés",
+      "ok": "Lisible"
+    }
   },
   "logTypes": {
     "access": "Accès",

@@ -100,12 +100,12 @@ Footer button (Stats Logs)
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/log-viewer/analytics/progress` | Per-file scan progress while `/analytics` is computing (live progress bar). Returns `{ files: [], phase: 'idle' }` when nothing runs. |
-| `GET /api/log-viewer/analytics/calendar` | Calendar heatmap, day-of-week and hour x day data. Query: `pluginId?`, `windowDays?` (default 365), `force?`. Always reads compressed logs too. Scans raw files (it does not read the rollup yet). |
+| `GET /api/log-viewer/analytics/calendar` | Calendar heatmap, day-of-week and hour x day data. Query: `pluginId?`, `windowDays?` (default 365), `force?`. Since v0.18.8 reads the rollup first: only days it does not hold are read from the raw files (once: past days found that way are written back), and `force=true` also rereads today. Response adds `sources` (`rollupDays`, `rawDays`) and `visitorsApproximate` (visitors summed across plugins on rollup days). |
 | `GET /api/log-viewer/analytics/rollup` | DB-first analytics from `log_daily_stats` (see below). Query: `pluginId?`, `from?`/`to?` (ISO dates, default last 30 days, max 400 days), `live?` (re-scan today), `topLimit?` (default 20, max 50). |
 
 ## Daily rollup (`log_daily_stats`)
 
-`server/services/logAnalyticsRollupService.ts` writes one row per plugin and per day: request count, unique IPs, bytes, status-code groups, and the top 20 URLs, IPs, referers and user agents. It runs every 15 minutes and recomputes today and yesterday (yesterday absorbs lines written around midnight); older days are never rewritten. There is no backfill: history starts the day the rollup first ran, so long-term stats no longer depend on rotated log files still being on disk.
+`server/services/logAnalyticsRollupService.ts` writes one row per plugin and per day: request count, unique IPs, bytes, status-code groups, and the top 20 URLs, IPs, referers and user agents. It runs every 15 minutes and recomputes today and yesterday (yesterday absorbs lines written around midnight); older days are never rewritten. Since v0.18.8 each row also stores requests per UTC hour (`hour_counts`, 24 numbers; NULL = written before v0.18.8, `[]` = its raw logs were gone), and the calendar backfills past days it had to read from the raw files (a row written earlier only gets its hourly counts, its totals are never overwritten). Long-term stats no longer depend on rotated log files still being on disk.
 
 `server/services/logAnalyticsHybridService.ts` serves `/analytics/rollup`: days covered by the rollup are read from the database, older days fall back to a raw-log scan, and `live=true` rescans today. It only covers what the rollup stores (overview KPIs, one bucket per day, the 4 top lists). Widgets that need per-line detail (methods and codes by domain, bots, response time) still use the raw-scan `/analytics`.
 

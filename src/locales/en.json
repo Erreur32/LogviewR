@@ -793,8 +793,6 @@
   },
   "analysis": {
     "title": "Log Analysis",
-    "errorSummarySection": "Analysis page",
-    "errorSummaryDesc": "These settings control the \"Analysis\" page (shield icon at the bottom left, next to Log stats).",
     "currentSearchWhatIsSearched": "Current search: for Apache, Nginx and NPM both error and access log files are scanned. Counted: [error]/[warn] and HTTP status codes 3xx, 4xx, 5xx.",
     "enableErrorSummary": "Enable error log analysis",
     "enableErrorSummaryDesc": "Shows the Analysis icon in the footer and allows the log scan. Off by default. Options below are kept if you re-enable.",
@@ -825,11 +823,17 @@
     "depthNormal": "Normal (1000 lines)",
     "depthDeep": "Deep (2000 lines)",
     "systemLogsLater": "For system log plugins (host-system), to be handled later.",
-    "save": "Save",
     "saving": "Saving…",
-    "saved": "Configuration saved",
     "savedNextScan": "Configuration saved. The next visit to the Analysis page runs a new scan.",
-    "pluginsMustBeEnabled": "For Apache and Nginx: the plugin must be enabled in Settings > Plugins and the base path must contain error log files (e.g. error.log)."
+    "pluginsMustBeEnabled": "For Apache and Nginx: the plugin must be enabled in Settings > Plugins and the base path must contain error log files (e.g. error.log).",
+    "loadFailed": "Could not load the analysis settings",
+    "saveFailed": "Save failed",
+    "autoSave": "Saved automatically",
+    "whenScanRuns": "When does the scan run? Only when the Analysis page is opened and with the \"Run a new scan\" button. The result is kept 60 s; no scan runs in the background.",
+    "cardScanTitle": "Scanned files",
+    "unitFiles": "files",
+    "unitMb": "MB",
+    "unitAttempts": "tries"
   },
   "notifications": {
     "title": "Notifications",
@@ -3917,7 +3921,16 @@
     "filesBadge_one": "{{count}} file not accessible",
     "filesBadge_other": "{{count}} files not accessible",
     "dirOk": "Folder readable",
-    "checking": "Checking..."
+    "checking": "Checking...",
+    "short": {
+      "missing": "Not found",
+      "folderBlocked": "Folder blocked",
+      "unreadable": "Not readable (permissions)",
+      "notAFile": "Not a file",
+      "notAFolder": "Not a folder",
+      "outside": "Outside allowed folders",
+      "ok": "Readable"
+    }
   },
   "logTypes": {
     "access": "Access",

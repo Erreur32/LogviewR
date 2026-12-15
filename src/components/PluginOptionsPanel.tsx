@@ -201,7 +201,6 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         isLogSourcePlugin && formData.basePath ? [String(formData.basePath).trim()] : [],
         isLogSourcePlugin
     );
-    const blockedFileCount = enabledLogFilePaths.filter(p => (pathAccess.files[p] ?? 'ok') !== 'ok').length;
 
     // Initialize form with plugin settings or defaults, once per plugin: afterwards the form is
     // the source of truth, so the store refresh after an auto-save never overwrites what is being typed
@@ -389,7 +388,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                 className="w-3.5 h-3.5 rounded border-gray-600 bg-[#1a1a1a] text-cyan-500 focus:ring-cyan-500"
             />
             <span className={`flex-1 text-xs ${file.enabled ? 'text-white' : 'text-gray-500'} truncate`}>{file.path}</span>
-            <PathAccessBadge status={pathAccess.files[file.path]} />
+            <PathAccessBadge status={pathAccess.files[file.path]} short />
             <span className="text-xs text-gray-500 px-1.5 py-0.5 bg-gray-800 rounded">{file.type}</span>
             <button
                 type="button"
@@ -1119,11 +1118,6 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                     </p>
                                     <div className="mt-1 space-y-0.5">
                                         <PathAccessBadge status={pathAccess.dirs[String(formData.basePath || '').trim()]} withText />
-                                        {blockedFileCount > 0 && (
-                                            <span className="flex items-center gap-1 text-xs text-amber-400">
-                                                {t('logAccess.filesBadge', { count: blockedFileCount })}
-                                            </span>
-                                        )}
                                     </div>
                                     {/* NPM: domain source auto-detect (database.sqlite or nginx/proxy_host) */}
                                     {pluginId === 'npm' && (
@@ -1554,13 +1548,14 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                                             {defaultLogFiles.map((file, idx) => {
                                                                 const isAdded = logFiles.find(f => f.path === file.path);
                                                                 const access = pathAccess.files[file.path];
-                                                                // Not on this host (journald only, service not installed): greyed out, cannot be added
-                                                                const isMissing = !isAdded && access === 'missing';
+                                                                // Not on this host (journald only, service not installed): greyed out and
+                                                                // labelled, never a warning. It cannot be added; if it was, it can still be unchecked.
+                                                                const isMissing = access === 'missing';
                                                                 return (
                                                                     <div key={idx} className={`flex items-center gap-2 p-1.5 bg-[#0a0a0a] rounded border border-gray-800 ${isMissing ? 'opacity-50' : ''}`}>
                                                                         <input
                                                                             type="checkbox"
-                                                                            disabled={isMissing}
+                                                                            disabled={isMissing && !isAdded?.enabled}
                                                                             checked={isAdded ? logFiles.find(f => f.path === file.path)?.enabled || false : false}
                                                                                 onChange={(e) => isAdded ? toggleLogFile(file.path, e.currentTarget.closest('div')) : addFromDefault({ ...file, enabled: true }, e.currentTarget.closest('div'))}
                                                                             className="w-3.5 h-3.5 rounded border-gray-600 bg-[#1a1a1a] text-cyan-500 focus:ring-cyan-500"
@@ -1569,7 +1564,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                                                         {isMissing ? (
                                                                             <span className="text-[10px] text-gray-500 italic flex-shrink-0">{t('pluginOptions.notOnThisSystem')}</span>
                                                                         ) : (
-                                                                            <PathAccessBadge status={access} />
+                                                                            <PathAccessBadge status={access} short />
                                                                         )}
                                                                         <span className="text-xs text-gray-500 px-1.5 py-0.5 bg-gray-800 rounded">{file.type}</span>
                                                                     </div>
