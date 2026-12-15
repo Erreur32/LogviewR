@@ -22,7 +22,7 @@ const KNOWN_COLUMN_KEYS = new Set([
     'ipaddress', 'queueid', 'user', 'vhost', 'port', 'ip', 'method', 'url', 'status', 'size',
     'referer', 'useragent', 'module', 'clientip', 'remoteip', 'host', 'protocol', 'upstream',
     'upstreamstatus', 'responsetime', 'cache', 'gzip', 'app', 'package', 'version', 'pool',
-    'test', 'role', 'thread',
+    'test', 'role', 'thread', 'stage',
 ]);
 
 /** i18n key for a column header, or null when the column has no translation (shown as is). */

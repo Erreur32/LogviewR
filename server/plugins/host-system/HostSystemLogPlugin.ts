@@ -15,7 +15,7 @@ import { Fail2banHostLogParser } from './Fail2banHostLogParser.js';
 import { CustomLogParser, type CustomParserConfig } from './CustomLogParser.js';
 import { parseJournaldJson, isJournaldJson } from './JournaldJsonParser.js';
 import { parseNextcloudLine, parseScriptLogLine } from './NextcloudLogParser.js';
-import { parsePackageLine, parsePhpFpmLine, parseLynisLine, parseRedisLine, parseMariadbLine, parseClamavLine } from './ServiceLogParsers.js';
+import { parsePackageLine, parsePhpFpmLine, parseLynisLine, parseRedisLine, parseMariadbLine, parseClamavLine, parseCloudInitLine } from './ServiceLogParsers.js';
 import { detectOS, getDefaultLogFiles, getDefaultFilePatterns } from './OSDetector.js';
 import { detectLogFormatFromLines, validateDetectedFormat } from './LogFormatDetector.js';
 import { logReaderService } from '../../services/logReaderService.js';
@@ -31,7 +31,7 @@ import { globToLogRegex } from '../../utils/globToRegex.js';
 const SYSTEM_BASE_FILE_TYPES = ['syslog', 'journald', 'auth', 'kern', 'daemon', 'mail', 'fail2ban'] as const;
 export type SystemBaseFileType = typeof SYSTEM_BASE_FILE_TYPES[number];
 
-const AUTO_DETECTED_FILE_TYPES = ['syslog', 'auth', 'kern', 'daemon', 'mail', 'fail2ban', 'nextcloud', 'packages', 'php-fpm', 'lynis', 'redis', 'mariadb', 'clamav', 'custom'] as const;
+const AUTO_DETECTED_FILE_TYPES = ['syslog', 'auth', 'kern', 'daemon', 'mail', 'fail2ban', 'nextcloud', 'packages', 'php-fpm', 'lynis', 'redis', 'mariadb', 'clamav', 'cloud-init', 'custom'] as const;
 export type AutoDetectedFileType = typeof AUTO_DETECTED_FILE_TYPES[number];
 
 /**
@@ -39,7 +39,7 @@ export type AutoDetectedFileType = typeof AUTO_DETECTED_FILE_TYPES[number];
  * subdirectories: their files have a dedicated parser.
  */
 /** Types with a dedicated parser: chosen from the file name even when the file was added by hand */
-const NAME_DETECTED_TYPES = new Set(['nextcloud', 'packages', 'php-fpm', 'lynis', 'redis', 'mariadb', 'clamav']);
+const NAME_DETECTED_TYPES = new Set(['nextcloud', 'packages', 'php-fpm', 'lynis', 'redis', 'mariadb', 'clamav', 'cloud-init']);
 
 const KNOWN_APP_LOG_DIRS = new Set(['nextcloud', 'apt', 'unattended-upgrades', 'redis', 'mysql', 'mariadb', 'clamav']);
 
@@ -426,6 +426,8 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                 return parseMariadbLine(line);
             case 'clamav':
                 return parseClamavLine(line);
+            case 'cloud-init':
+                return parseCloudInitLine(line);
             case 'custom':
                 if (customParserConfig) {
                     return CustomLogParser.parseCustomLine(line, customParserConfig);
@@ -473,6 +475,9 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                 return ['timestamp', 'level', 'component', 'thread', 'message'];
             case 'clamav':
                 return ['timestamp', 'level', 'message'];
+            case 'cloud-init':
+                // module: cloud-init.log, stage: cloud-init-output.log (empty columns are hidden by the table)
+                return ['timestamp', 'level', 'module', 'stage', 'message'];
             case 'custom':
             default:
                 return ['timestamp', 'level', 'message'];
@@ -911,6 +916,9 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
         if (parentDir === 'clamav' || baseFilename.startsWith('freshclam') ||
             baseFilename.startsWith('clamav') || baseFilename.startsWith('clamd')) {
             return 'clamav';
+        }
+        if (baseFilename.startsWith('cloud-init')) {
+            return 'cloud-init';
         }
 
         // auth patterns (check first to avoid false matches)

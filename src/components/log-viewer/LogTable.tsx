@@ -444,17 +444,16 @@ export const LogTable: React.FC<LogTableProps> = ({
     
     // Sorted logs
     const sortedLogs = useMemo(() => {
-        const sorted = [...logs];
         const columnType = getColumnType(sortConfig.column);
-        
+        // Lines without a value (undated output lines...) stay after the others, in file order, in both directions
+        const hasValue = (log: LogEntry) => log[sortConfig.column] !== null && log[sortConfig.column] !== undefined;
+        const sorted = logs.filter(hasValue);
+        const withoutValue = logs.filter((log) => !hasValue(log));
+
         sorted.sort((a, b) => {
             const aValue = a[sortConfig.column];
             const bValue = b[sortConfig.column];
-            
-            // Handle null/undefined values
-            if (aValue === null || aValue === undefined) return 1;
-            if (bValue === null || bValue === undefined) return -1;
-            
+
             switch (columnType) {
                 case 'date':
                     try {
@@ -498,7 +497,8 @@ export const LogTable: React.FC<LogTableProps> = ({
             }
         });
         
-        return sortConfig.direction === 'desc' ? sorted.reverse() : sorted;
+        if (sortConfig.direction === 'desc') sorted.reverse();
+        return withoutValue.length > 0 ? [...sorted, ...withoutValue] : sorted;
     }, [logs, sortConfig]);
     
     // Filter out empty rows (rows where all column values are empty/null/undefined)

@@ -29,6 +29,7 @@ const LOG_TYPES: Record<string, { key: string; family: keyof typeof FAMILY_STYLE
     daemon: { key: 'services', family: 'system' },
     mail: { key: 'mail', family: 'system' },
     journald: { key: 'journal', family: 'system' },
+    'cloud-init': { key: 'cloudInit', family: 'system' },
     auth: { key: 'logins', family: 'security' },
     fail2ban: { key: 'fail2ban', family: 'security' },
     lynis: { key: 'audit', family: 'security' },

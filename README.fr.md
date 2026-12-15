@@ -65,7 +65,7 @@
 - Syslog, auth, kernel, daemon, mail, logs personnalisés
 - Fichiers par défaut selon la famille de système (Debian/Ubuntu/Mint, RHEL/Fedora, Arch, openSUSE), dont les logs de paquets, de pare-feu et de fail2ban ; les fichiers absents de la machine sont grisés (par exemple `syslog` sur une Debian avec journald seul)
 - Nextcloud : `nextcloud.log` (JSON : niveau, app, utilisateur, IP, URL, exception) et scripts de maintenance occ (`date [NIVEAU] message`), dossier `/var/log/nextcloud/` scanné
-- Journaux de paquets (dpkg, alternatives, apt, unattended-upgrades), php-fpm, Lynis, Redis, MariaDB/MySQL et ClamAV, avec leurs propres colonnes
+- Journaux de paquets (dpkg, alternatives, apt, unattended-upgrades), php-fpm, Lynis, Redis, MariaDB/MySQL, ClamAV et cloud-init, avec leurs propres colonnes
 - Détection automatique de l'environnement Docker
 - Support RFC 3164 / RFC 5424
 - Chemin de base configurable (`/var/log` ou `/host/logs` en Docker)

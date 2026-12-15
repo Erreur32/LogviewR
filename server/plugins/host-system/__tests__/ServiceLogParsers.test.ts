@@ -1,6 +1,6 @@
 /**
  * Debian service logs in the host-system plugin: packages (dpkg, alternatives, apt,
- * unattended-upgrades), php-fpm, lynis and redis. Samples come from a real Debian 13 server.
+ * unattended-upgrades), php-fpm, lynis, redis, MariaDB, ClamAV and cloud-init. Samples come from a real Debian 13 server.
  */
 
 import { describe, it, before, after } from 'node:test';
@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { parsePackageLine, parsePhpFpmLine, parseLynisLine, parseRedisLine, parseMariadbLine, parseClamavLine } from '../ServiceLogParsers.js';
+import { parsePackageLine, parsePhpFpmLine, parseLynisLine, parseRedisLine, parseMariadbLine, parseClamavLine, parseCloudInitLine } from '../ServiceLogParsers.js';
 import { HostSystemLogPlugin } from '../HostSystemLogPlugin.js';
 
 /** Local date parts, so the tests do not depend on the machine time zone */
@@ -188,6 +188,7 @@ describe('HostSystemLogPlugin and Debian service logs', () => {
         'messages': '', 'dpkg.log': '', 'alternatives.log': '', 'php8.0-fpm.log': '', 'lynis.log': '',
         'apt/history.log': '', 'apt/term.log': '', 'unattended-upgrades/unattended-upgrades.log': '',
         'redis/redis-server.log': '', 'mysql/error.log': '', 'clamav/freshclam.log': '', 'samba/log.smbd.log': '',
+        'cloud-init.log': '', 'cloud-init-output.log': '',
     };
 
     before(() => {
@@ -215,6 +216,8 @@ describe('HostSystemLogPlugin and Debian service logs', () => {
             'redis/redis-server.log': 'redis',
             'mysql/error.log': 'mariadb',
             'clamav/freshclam.log': 'clamav',
+            'cloud-init.log': 'cloud-init',
+            'cloud-init-output.log': 'cloud-init',
         });
     });
 
@@ -225,6 +228,41 @@ describe('HostSystemLogPlugin and Debian service logs', () => {
         assert.deepEqual(plugin.getColumns('redis'), ['timestamp', 'level', 'pid', 'role', 'message']);
         assert.deepEqual(plugin.getColumns('mariadb'), ['timestamp', 'level', 'component', 'thread', 'message']);
         assert.deepEqual(plugin.getColumns('clamav'), ['timestamp', 'level', 'message']);
+        assert.deepEqual(plugin.getColumns('cloud-init'), ['timestamp', 'level', 'module', 'stage', 'message']);
         assert.equal(plugin.parseLogLine('1366:M 15 Dec 2026 10:13:50.106 * ok', 'redis')?.role, 'master');
+    });
+});
+
+describe('parseCloudInitLine', () => {
+    it('reads cloud-init.log lines as UTC with module and level', () => {
+        const e = parseCloudInitLine('2026-05-23 10:11:10,444 - main.py[INFO]: PID [1] started cloud-init \'init-local\'.');
+        assert.ok(e?.timestamp instanceof Date);
+        assert.equal((e.timestamp as Date).toISOString(), '2026-05-23T10:11:10.444Z');
+        assert.equal(e.level, 'info');
+        assert.equal(e.module, 'main.py');
+        assert.equal(e.message, "PID [1] started cloud-init 'init-local'.");
+    });
+
+    it('maps DEBUG, WARNING and ERROR', () => {
+        assert.equal(parseCloudInitLine('2026-12-10 20:17:38,771 - handlers.py[DEBUG]: finish: modules-final: SUCCESS')?.level, 'debug');
+        assert.equal(parseCloudInitLine('2026-12-10 20:17:38,771 - util.py[WARNING]: Failed to run command')?.level, 'warn');
+        assert.equal(parseCloudInitLine('2026-12-10 20:17:38,771 - util.py[ERROR]: Something broke')?.level, 'error');
+    });
+
+    it('dates the stage lines of cloud-init-output.log from their own zone', () => {
+        const e = parseCloudInitLine("Cloud-init v. 25.1.4 running 'init' at Sat, 23 May 2026 10:11:13 +0000. Up 6.55 seconds.");
+        assert.equal((e?.timestamp as Date).toISOString(), '2026-05-23T10:11:13.000Z');
+        assert.equal(e?.stage, 'init');
+        const done = parseCloudInitLine('Cloud-init v. 25.1.4 finished at Sat, 23 May 2026 10:11:20 +0000. Datasource DataSourceNoCloud.  Up 13.2 seconds');
+        assert.equal(done?.stage, 'finished');
+    });
+
+    it('keeps undated output lines as text', () => {
+        const e = parseCloudInitLine('ci-info: |  eth0  | True |        192.168.32.202        |');
+        assert.equal(e?.timestamp, undefined);
+        assert.equal(e?.level, 'info');
+        assert.match(String(e?.message), /^ci-info:/);
+        assert.equal(parseCloudInitLine('2026-05-23 WARNING: disk almost full')?.level, 'warn');
+        assert.equal(parseCloudInitLine('   '), null);
     });
 });

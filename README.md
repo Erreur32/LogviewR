@@ -7,7 +7,7 @@
 
 <img src="LogviewR_banner.svg" alt="LogviewR" width="512" height="256" />
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.18.5-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.18.6-111827?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-DEVELOPMENT-374151?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
@@ -65,7 +65,7 @@
 - Syslog, auth, kernel, daemon, mail, custom logs
 - Default files per OS family (Debian/Ubuntu/Mint, RHEL/Fedora, Arch, openSUSE), including package, firewall and fail2ban logs; files missing on the machine are greyed out (for example `syslog` on a journald-only Debian)
 - Nextcloud: `nextcloud.log` (JSON: level, app, user, IP, URL, exception) and occ maintenance scripts (`date [LEVEL] message`), `/var/log/nextcloud/` scanned
-- Packages (dpkg, alternatives, apt, unattended-upgrades), php-fpm, Lynis, Redis, MariaDB/MySQL and ClamAV logs with their own columns
+- Packages (dpkg, alternatives, apt, unattended-upgrades), php-fpm, Lynis, Redis, MariaDB/MySQL, ClamAV and cloud-init logs with their own columns
 - Automatic Docker environment detection
 - RFC 3164 / RFC 5424 support
 - Configurable base path (`/var/log` or `/host/logs` in Docker)
