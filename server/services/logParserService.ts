@@ -267,10 +267,10 @@ export class LogParserService {
      * Stream and parse log file
      */
     async streamAndParseLogFile(
-        options: ParseLogFileOptions & { follow?: boolean },
+        options: ParseLogFileOptions & { follow?: boolean; signal?: AbortSignal },
         callback: (result: ParsedLogResult) => void
     ): Promise<void> {
-        const { pluginId, filePath, logType, follow = false, fromLine = 0, readCompressed = false } = options;
+        const { pluginId, filePath, logType, follow = false, fromLine = 0, readCompressed = false, signal } = options;
 
         try {
             // Get plugin
@@ -286,55 +286,43 @@ export class LogParserService {
 
             // Check if custom regex exists for this file
             const customRegexConfig = getCustomRegexConfig(pluginId, filePath);
-            const useCustomParser = customRegexConfig !== null;
+            const resultLogType = customRegexConfig ? customRegexConfig.logType : logType;
+            const parseOne = (line: string, lineNumber: number): ParsedLogEntry | null => {
+                if (customRegexConfig) {
+                    const isApacheAccess = pluginId === 'apache' && (customRegexConfig.logType === 'access' || logType === 'access');
+                    return isApacheAccess
+                        ? ApacheParser.parseAccessLineWithCustomRegex(line, customRegexConfig.regex)
+                        : CustomLogParser.parseCustomLine(line, { regex: customRegexConfig.regex });
+                }
+                try {
+                    return plugin.parseLogLine(line, logType);
+                } catch (lineError) {
+                    // One odd line must not stop the stream: send it unparsed
+                    logger.debug('LogParserService', `Line ${lineNumber} of ${filePath} not parsed:`, lineError);
+                    return null;
+                }
+            };
 
-            // Stream log lines
+            // Stream log lines; a line that does not parse is sent raw, marked unparsed
             await logReaderService.streamLogFile(
                 filePath,
                 (logLine: LogLine) => {
-                    let parsed: ParsedLogEntry | null = null;
-
-                    if (useCustomParser && customRegexConfig) {
-                        const isApacheAccess = pluginId === 'apache' && (customRegexConfig.logType === 'access' || logType === 'access');
-                        if (isApacheAccess) {
-                            parsed = ApacheParser.parseAccessLineWithCustomRegex(logLine.line, customRegexConfig.regex);
-                        } else {
-                            const customParserConfig: CustomParserConfig = { regex: customRegexConfig.regex };
-                            parsed = CustomLogParser.parseCustomLine(logLine.line, customParserConfig);
-                        }
-                    } else {
-                        parsed = plugin.parseLogLine(logLine.line, logType);
-                    }
-
-                    if (parsed) {
-                        callback({
-                            parsed: {
-                                ...parsed,
-                                isParsed: true
-                            },
-                            raw: logLine,
-                            pluginId,
-                            logType: useCustomParser && customRegexConfig ? customRegexConfig.logType : logType
-                        });
-                    } else {
-                        // If parsing fails, include raw line with default structure and mark as unparsed
-                        callback({
-                            parsed: {
-                                message: logLine.line,
-                                level: 'info',
-                                isParsed: false
-                            },
-                            raw: logLine,
-                            pluginId,
-                            logType: useCustomParser && customRegexConfig ? customRegexConfig.logType : logType
-                        });
-                    }
+                    const parsed = parseOne(logLine.line, logLine.lineNumber);
+                    callback({
+                        parsed: parsed
+                            ? { ...parsed, isParsed: true }
+                            : { message: logLine.line, level: 'info', isParsed: false },
+                        raw: logLine,
+                        pluginId,
+                        logType: resultLogType
+                    });
                 },
                 {
                     follow,
                     fromLine,
                     encoding: 'utf8',
-                    readCompressed
+                    readCompressed,
+                    signal
                 }
             );
         } catch (error) {

@@ -9,9 +9,10 @@
 import type { ParsedLogEntry } from '../base/LogSourcePluginInterface.js';
 import { parseAccessLogTimestamp, MONTH_MAP, getLevelFromStatus as sharedGetLevelFromStatus } from '../base/ParserUtils.js';
 
-// IPv4 or IPv6 pattern (supports both). Capturing by design — every call site
+// IPv4 or IPv6 pattern (supports both), IPv6 bounded to 39 chars to keep matching linear.
+// Capturing by design: every call site
 // destructures this as the ip field, so it must stay a capturing group.
-const IP_PATTERN = '([0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}|[0-9a-fA-F:]+(?:::[0-9a-fA-F:]*)?)';
+const IP_PATTERN = String.raw`([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|[0-9a-fA-F:]{2,39})`;
 
 /**
  * Default regex patterns for Apache logs

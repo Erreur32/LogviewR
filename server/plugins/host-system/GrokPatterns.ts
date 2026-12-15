@@ -60,7 +60,7 @@ const BasePatterns: Record<string, string> = {
     IPV4: '(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})',
     
     // IPv6: 2001:db8::1 or [2001:db8::1]
-    IPV6: '([0-9a-fA-F:]+(?:::[0-9a-fA-F:]*)?)',
+    IPV6: '([0-9a-fA-F:]{2,39})', // bounded: an unbounded form backtracks quadratically on long ':' runs
     
     // Program: alphanumeric, dots, slashes, hyphens
     PROG: '([\\w\\-\\.\\/]+)',

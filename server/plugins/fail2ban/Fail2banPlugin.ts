@@ -29,6 +29,7 @@ import { Fail2banSyncService } from '../../services/fail2banSyncService.js';
 import { asyncHandler, createError } from '../../middleware/errorHandler.js';
 import { requireAuth, requireAdmin } from '../../middleware/authMiddleware.js';
 import { resolveClientIp } from '../../utils/clientIp.js';
+import { disallowedLogtargets, isAllowedLogtarget, LOGTARGET_HINT } from './logtarget.js';
 import expressRateLimit from 'express-rate-limit';
 import { getDatabase } from '../../database/connection.js';
 import * as fs from 'node:fs';
@@ -487,6 +488,9 @@ const auditRateLimit = expressRateLimit({
     max: 30,
     standardHeaders: true,
     legacyHeaders: false,
+    // Spoof-resistant client IP, never req.ip (trust proxy is on)
+    keyGenerator: (req) => resolveClientIp(req),
+    validate: { trustProxy: false },
     message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } },
 });
 
@@ -501,6 +505,9 @@ const writeRateLimit = expressRateLimit({
     max: 10,
     standardHeaders: true,
     legacyHeaders: false,
+    // Spoof-resistant client IP, never req.ip (trust proxy is on)
+    keyGenerator: (req) => resolveClientIp(req),
+    validate: { trustProxy: false },
     message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } },
 });
 
@@ -1764,7 +1771,9 @@ export class Fail2banPlugin extends BasePlugin {
                 results.loglevel = await this.client.setLoglevel(loglevel.toUpperCase());
             }
             if (logtarget !== undefined) {
-                results.logtarget = await this.client.setLogtarget(logtarget);
+                results.logtarget = isAllowedLogtarget(logtarget)
+                    ? await this.client.setLogtarget(logtarget)
+                    : { ok: false, output: '', error: `logtarget refusé (valeurs acceptées : ${LOGTARGET_HINT})` };
             }
             const allOk = Object.values(results).every(r => r.ok);
             res.json({ success: true, result: { ok: allOk, results } });
@@ -1775,7 +1784,7 @@ export class Fail2banPlugin extends BasePlugin {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const allowed: Record<string, (v: string) => boolean> = {
                 loglevel:     v => ['CRITICAL', 'ERROR', 'WARNING', 'NOTICE', 'INFO', 'DEBUG'].includes(v.toUpperCase()),
-                logtarget:    v => !!v && v.length < 500,
+                logtarget:    isAllowedLogtarget,
                 dbpurgeage:   v => /^\d+$/.test(v) && Number.parseInt(v, 10) >= 0,
                 dbmaxmatches: v => /^\d+$/.test(v) && Number.parseInt(v, 10) >= 1 && Number.parseInt(v, 10) <= 10000,
             };
@@ -1930,8 +1939,8 @@ export class Fail2banPlugin extends BasePlugin {
                         errors.push(`Ligne ${ln}: dbpurgeage doit être un entier positif (secondes), reçu: "${val}"`);
                     if (key === 'dbmaxmatches' && (!/^\d+$/.test(val) || Number.parseInt(val, 10) < 1))
                         errors.push(`Ligne ${ln}: dbmaxmatches doit être un entier >= 1, reçu: "${val}"`);
-                    if (key === 'logtarget' && !/^(STDOUT|STDERR|SYSLOG|SYSTEMD-JOURNAL|\/\S+)$/i.test(val))
-                        warnings.push(`Ligne ${ln}: logtarget inhabituel « ${val} » — valeurs typiques: STDOUT, STDERR, SYSLOG, /var/log/fail2ban.log`);
+                    if (key === 'logtarget' && !isAllowedLogtarget(val))
+                        errors.push(`Ligne ${ln}: logtarget refusé « ${val} » (valeurs acceptées : ${LOGTARGET_HINT})`);
                 }
 
                 // ── jail.local checks ────────────────────────────────────────────
@@ -2018,6 +2027,9 @@ export class Fail2banPlugin extends BasePlugin {
                 return res.json({ success: true, result: { ok: false, error: `Fichier non autorisé. Seuls ${ALLOWED.join(', ')} sont éditables.` } });
             if (typeof content !== 'string')
                 return res.json({ success: true, result: { ok: false, error: 'Contenu manquant' } });
+            const badTargets = filename === 'fail2ban.local' ? disallowedLogtargets(content) : [];
+            if (badTargets.length > 0)
+                return res.json({ success: true, result: { ok: false, error: `logtarget refusé « ${badTargets[0]} » (valeurs acceptées : ${LOGTARGET_HINT})` } });
             const confBase = this.resolveDockerPathSync('/etc/fail2ban');
             const filePath = path.join(confBase, filename);
             // Normalize line endings — CRLF from browser/editor would make fail2ban
