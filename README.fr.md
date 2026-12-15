@@ -61,7 +61,7 @@
 
 - Syslog, auth, kernel, daemon, mail, logs personnalisés
 - Nextcloud : `nextcloud.log` (JSON : niveau, app, utilisateur, IP, URL, exception) et scripts de maintenance occ (`date [NIVEAU] message`), dossier `/var/log/nextcloud/` scanné
-- Journaux de paquets (dpkg, alternatives, apt, unattended-upgrades), php-fpm, Lynis et Redis, avec leurs propres colonnes
+- Journaux de paquets (dpkg, alternatives, apt, unattended-upgrades), php-fpm, Lynis, Redis, MariaDB/MySQL et ClamAV, avec leurs propres colonnes
 - Détection automatique de l'environnement Docker
 - Support RFC 3164 / RFC 5424
 - Chemin de base configurable (`/var/log` ou `/host/logs` en Docker)
@@ -314,7 +314,7 @@ Cas courants :
 | Log | Propriétaire habituel | Correctif durable |
 |---|---|---|
 | `/var/log/mysql/error.log` (MariaDB/MySQL) | `mysql:mysql 660` | `chgrp adm` + `chmod 640`, puis `create 640 mysql adm` dans `/etc/logrotate.d/mariadb` (ou `mysql-server`) |
-| `/var/log/clamav/freshclam.log` | `clamav:clamav 640` | `chgrp adm`, puis `LogRotate false` dans `/etc/clamav/freshclam.conf` : freshclam arrête sa propre rotation et logrotate (déjà en `create 640 clamav adm`) prend le relais |
+| `/var/log/clamav/freshclam.log` | `clamav:clamav 640` | freshclam remet son propre groupe sur le fichier à chaque démarrage, donc `chgrp` ne tient pas. Utiliser une ACL : `setfacl -m g:adm:rx /var/log/clamav`, `setfacl -d -m g:adm:r /var/log/clamav` (fichiers créés ensuite), `setfacl -m g:adm:r /var/log/clamav/freshclam.log*`. En option : `LogRotate false` dans `/etc/clamav/freshclam.conf` pour que logrotate (`create 640 clamav adm`) fasse la rotation |
 | `/var/log/php8.x-fpm.log` | `root:adm 600` ou `root:root 600` | `chgrp adm` + `chmod 640` (la rotation Debian utilise déjà `create 0640 root adm`) |
 | `/var/log/rkhunter.log` | `root:root 600` | `chgrp adm` + `chmod 640`, `create 640 root adm` dans `/etc/logrotate.d/rkhunter` |
 | `/var/log/letsencrypt/` | dossier `root 700`, fichiers `600` | certbot les recrée en 600 à chaque passage : pas de correctif durable sans contourner certbot, et ces logs parlent de votre compte ACME. Les laisser fermés. |

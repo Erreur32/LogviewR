@@ -171,7 +171,9 @@ Jan 1 12:00:00 hostname app[1234]: message
   - `php-fpm`: `[24-May-2026 07:02:14] NOTICE: [pool www] message`, column pool
   - `lynis`: `date time message`, `Suggestion:` → notice, `Warning:` → warn, `[test:ID]` → column test
   - `redis`: `pid:M 15 Dec 2026 10:13:50.106 * message` (and Redis 2 `[pid] ...`), `.`/`-` debug, `*` info, `#` warn, columns pid and role
-- Subfolders of `/var/log` scanned one level deep: `nextcloud`, `apt`, `unattended-upgrades`, `redis` (others are skipped)
+  - `mariadb`: `mysql/error.log`, MariaDB `2026-12-09  6:52:08 0 [Warning] message` and MySQL 8 `2026-...Z 0 [Warning] [MY-010068] [Server] message`, columns component (`InnoDB:` prefix or MySQL subsystem) and thread; the undated startup banner stays raw
+  - `clamav`: `freshclam.log`, `clamav.log`, `clamd.log`, `Tue Dec 15 10:15:23 2026 -> WARNING: message`, `WARNING:`/`ERROR:` prefixes and `FOUND` set the level
+- Subfolders of `/var/log` scanned one level deep: `nextcloud`, `apt`, `unattended-upgrades`, `redis`, `mysql`, `mariadb`, `clamav` (others are skipped)
 
 ### Functions
 

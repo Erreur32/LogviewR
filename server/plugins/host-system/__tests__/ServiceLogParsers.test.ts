@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { parsePackageLine, parsePhpFpmLine, parseLynisLine, parseRedisLine } from '../ServiceLogParsers.js';
+import { parsePackageLine, parsePhpFpmLine, parseLynisLine, parseRedisLine, parseMariadbLine, parseClamavLine } from '../ServiceLogParsers.js';
 import { HostSystemLogPlugin } from '../HostSystemLogPlugin.js';
 
 /** Local date parts, so the tests do not depend on the machine time zone */
@@ -138,13 +138,56 @@ describe('parseRedisLine', () => {
     });
 });
 
+describe('parseMariadbLine', () => {
+    it('reads the MariaDB format with a space-padded hour', () => {
+        const e = parseMariadbLine("2026-12-09  6:52:09 0 [Warning] 'innodb-log-files-in-group' was removed.");
+        assert.ok(e);
+        assert.deepEqual(parts(e.timestamp), [2026, 12, 9, 6, 52, 9]);
+        assert.equal(e.level, 'warn');
+        assert.equal(e.thread, 0);
+        const note = parseMariadbLine('2026-12-09 16:52:09 0 [Note] InnoDB: Completed initialization of buffer pool');
+        assert.equal(note?.level, 'info');
+        assert.equal(note?.component, 'InnoDB');
+        assert.equal(parseMariadbLine('2026-12-09 16:52:09 5 [ERROR] Aborted connection')?.level, 'error');
+    });
+
+    it('reads the MySQL 8 format', () => {
+        const e = parseMariadbLine('2026-12-15T06:20:00.123456Z 0 [Warning] [MY-010068] [Server] CA certificate is self signed.');
+        assert.ok(e);
+        assert.equal((e.timestamp as Date).toISOString(), '2026-12-15T06:20:00.123Z');
+        assert.equal(e.level, 'warn');
+        assert.equal(e.code, 'MY-010068');
+        assert.equal(e.component, 'Server');
+        assert.equal(e.message, 'CA certificate is self signed.');
+    });
+
+    it('leaves the undated banner raw', () => {
+        assert.equal(parseMariadbLine("Version: '11.8.9-MariaDB-0+deb13u1 from Debian-log'  socket: '/run/mysqld/mysqld.sock'  port: 3306"), null);
+    });
+});
+
+describe('parseClamavLine', () => {
+    it('reads freshclam lines and their level', () => {
+        const w = parseClamavLine('Tue Dec 15 10:15:23 2026 -> WARNING: Your ClamAV installation is OUTDATED!');
+        assert.ok(w);
+        assert.deepEqual(parts(w.timestamp), [2026, 12, 15, 10, 15, 23]);
+        assert.equal(w.level, 'warn');
+        assert.equal(w.message, 'Your ClamAV installation is OUTDATED!');
+        assert.equal(parseClamavLine('Tue Dec 15 10:15:23 2026 -> daily.cld database is up-to-date (version: 28212)')?.level, 'info');
+        assert.equal(parseClamavLine('Tue Dec 15 10:15:23 2026 -> --------------------------------------')?.level, 'debug');
+        assert.equal(parseClamavLine('Mon Dec  1 09:05:00 2026 -> ERROR: Can\'t download daily.cvd')?.level, 'error');
+        assert.equal(parseClamavLine('Mon Dec  1 09:05:00 2026 -> /home/x/eicar.com: Eicar-Signature FOUND')?.level, 'warn');
+        assert.equal(parseClamavLine('ClamAV update process started'), null);
+    });
+});
+
 describe('HostSystemLogPlugin and Debian service logs', () => {
     const plugin = new HostSystemLogPlugin();
     let dir: string;
     const files: Record<string, string> = {
         'messages': '', 'dpkg.log': '', 'alternatives.log': '', 'php8.0-fpm.log': '', 'lynis.log': '',
         'apt/history.log': '', 'apt/term.log': '', 'unattended-upgrades/unattended-upgrades.log': '',
-        'redis/redis-server.log': '', 'mysql/error.log': '',
+        'redis/redis-server.log': '', 'mysql/error.log': '', 'clamav/freshclam.log': '', 'samba/log.smbd.log': '',
     };
 
     before(() => {
@@ -170,6 +213,8 @@ describe('HostSystemLogPlugin and Debian service logs', () => {
             'apt/term.log': 'packages',
             'unattended-upgrades/unattended-upgrades.log': 'packages',
             'redis/redis-server.log': 'redis',
+            'mysql/error.log': 'mariadb',
+            'clamav/freshclam.log': 'clamav',
         });
     });
 
@@ -178,6 +223,8 @@ describe('HostSystemLogPlugin and Debian service logs', () => {
         assert.deepEqual(plugin.getColumns('php-fpm'), ['timestamp', 'level', 'pool', 'message']);
         assert.deepEqual(plugin.getColumns('lynis'), ['timestamp', 'level', 'test', 'message']);
         assert.deepEqual(plugin.getColumns('redis'), ['timestamp', 'level', 'pid', 'role', 'message']);
+        assert.deepEqual(plugin.getColumns('mariadb'), ['timestamp', 'level', 'component', 'thread', 'message']);
+        assert.deepEqual(plugin.getColumns('clamav'), ['timestamp', 'level', 'message']);
         assert.equal(plugin.parseLogLine('1366:M 15 Dec 2026 10:13:50.106 * ok', 'redis')?.role, 'master');
     });
 });

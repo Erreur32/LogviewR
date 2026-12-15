@@ -171,7 +171,9 @@ Jan 1 12:00:00 hostname app[1234]: message
   - `php-fpm` : `[24-May-2026 07:02:14] NOTICE: [pool www] message`, colonne pool
   - `lynis` : `date heure message`, `Suggestion:` → notice, `Warning:` → warn, `[test:ID]` → colonne test
   - `redis` : `pid:M 15 Dec 2026 10:13:50.106 * message` (et Redis 2 `[pid] ...`), `.`/`-` debug, `*` info, `#` warn, colonnes pid et role
-- Sous-dossiers de `/var/log` scannés sur un niveau : `nextcloud`, `apt`, `unattended-upgrades`, `redis` (les autres sont ignorés)
+  - `mariadb` : `mysql/error.log`, MariaDB `2026-12-09  6:52:08 0 [Warning] message` et MySQL 8 `2026-...Z 0 [Warning] [MY-010068] [Server] message`, colonnes component (préfixe `InnoDB:` ou sous-système MySQL) et thread ; la bannière de démarrage sans date reste brute
+  - `clamav` : `freshclam.log`, `clamav.log`, `clamd.log`, `Tue Dec 15 10:15:23 2026 -> WARNING: message`, les préfixes `WARNING:`/`ERROR:` et `FOUND` donnent le niveau
+- Sous-dossiers de `/var/log` scannés sur un niveau : `nextcloud`, `apt`, `unattended-upgrades`, `redis`, `mysql`, `mariadb`, `clamav` (les autres sont ignorés)
 
 ### Fonctions
 

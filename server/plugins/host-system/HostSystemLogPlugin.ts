@@ -14,7 +14,7 @@ import { Fail2banHostLogParser } from './Fail2banHostLogParser.js';
 import { CustomLogParser, type CustomParserConfig } from './CustomLogParser.js';
 import { parseJournaldJson, isJournaldJson } from './JournaldJsonParser.js';
 import { parseNextcloudLine, parseScriptLogLine } from './NextcloudLogParser.js';
-import { parsePackageLine, parsePhpFpmLine, parseLynisLine, parseRedisLine } from './ServiceLogParsers.js';
+import { parsePackageLine, parsePhpFpmLine, parseLynisLine, parseRedisLine, parseMariadbLine, parseClamavLine } from './ServiceLogParsers.js';
 import { detectOS, getDefaultLogFiles, getDefaultFilePatterns } from './OSDetector.js';
 import { detectLogFormatFromLines, validateDetectedFormat } from './LogFormatDetector.js';
 import { logReaderService } from '../../services/logReaderService.js';
@@ -30,14 +30,14 @@ import { globToLogRegex } from '../../utils/globToRegex.js';
 const SYSTEM_BASE_FILE_TYPES = ['syslog', 'journald', 'auth', 'kern', 'daemon', 'mail', 'fail2ban'] as const;
 export type SystemBaseFileType = typeof SYSTEM_BASE_FILE_TYPES[number];
 
-const AUTO_DETECTED_FILE_TYPES = ['syslog', 'auth', 'kern', 'daemon', 'mail', 'fail2ban', 'nextcloud', 'packages', 'php-fpm', 'lynis', 'redis', 'custom'] as const;
+const AUTO_DETECTED_FILE_TYPES = ['syslog', 'auth', 'kern', 'daemon', 'mail', 'fail2ban', 'nextcloud', 'packages', 'php-fpm', 'lynis', 'redis', 'mariadb', 'clamav', 'custom'] as const;
 export type AutoDetectedFileType = typeof AUTO_DETECTED_FILE_TYPES[number];
 
 /**
  * Application folders of /var/log scanned one level deep even though host-system skips
  * subdirectories: their files have a dedicated parser.
  */
-const KNOWN_APP_LOG_DIRS = new Set(['nextcloud', 'apt', 'unattended-upgrades', 'redis']);
+const KNOWN_APP_LOG_DIRS = new Set(['nextcloud', 'apt', 'unattended-upgrades', 'redis', 'mysql', 'mariadb', 'clamav']);
 
 export interface HostSystemPluginConfig {
     // Catégorie 1 : Fichiers Système de Base
@@ -368,6 +368,10 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                 return parseLynisLine(line);
             case 'redis':
                 return parseRedisLine(line);
+            case 'mariadb':
+                return parseMariadbLine(line);
+            case 'clamav':
+                return parseClamavLine(line);
             case 'custom':
                 if (customParserConfig) {
                     return CustomLogParser.parseCustomLine(line, customParserConfig);
@@ -411,6 +415,10 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                 return ['timestamp', 'level', 'test', 'message'];
             case 'redis':
                 return ['timestamp', 'level', 'pid', 'role', 'message'];
+            case 'mariadb':
+                return ['timestamp', 'level', 'component', 'thread', 'message'];
+            case 'clamav':
+                return ['timestamp', 'level', 'message'];
             case 'custom':
             default:
                 return ['timestamp', 'level', 'message'];
@@ -841,6 +849,14 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
         }
         if (parentDir === 'redis' || baseFilename.startsWith('redis')) {
             return 'redis';
+        }
+        if (parentDir === 'mysql' || parentDir === 'mariadb' ||
+            baseFilename.startsWith('mysql') || baseFilename.startsWith('mariadb')) {
+            return 'mariadb';
+        }
+        if (parentDir === 'clamav' || baseFilename.startsWith('freshclam') ||
+            baseFilename.startsWith('clamav') || baseFilename.startsWith('clamd')) {
+            return 'clamav';
         }
 
         // auth patterns (check first to avoid false matches)

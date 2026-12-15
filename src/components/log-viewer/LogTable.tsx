@@ -121,7 +121,8 @@ const getColumnDisplayName = (columnName: string): string => {
         'version': 'Version',
         'pool': 'Pool',
         'test': 'Test',
-        'role': 'Role'
+        'role': 'Role',
+        'thread': 'Thread'
     };
     
     return displayNames[col] || columnName;

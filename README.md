@@ -61,7 +61,7 @@
 
 - Syslog, auth, kernel, daemon, mail, custom logs
 - Nextcloud: `nextcloud.log` (JSON: level, app, user, IP, URL, exception) and occ maintenance scripts (`date [LEVEL] message`), `/var/log/nextcloud/` scanned
-- Packages (dpkg, alternatives, apt, unattended-upgrades), php-fpm, Lynis and Redis logs with their own columns
+- Packages (dpkg, alternatives, apt, unattended-upgrades), php-fpm, Lynis, Redis, MariaDB/MySQL and ClamAV logs with their own columns
 - Automatic Docker environment detection
 - RFC 3164 / RFC 5424 support
 - Configurable base path (`/var/log` or `/host/logs` in Docker)
@@ -314,7 +314,7 @@ Common cases:
 | Log | Usual owner | Durable fix |
 |---|---|---|
 | `/var/log/mysql/error.log` (MariaDB/MySQL) | `mysql:mysql 660` | `chgrp adm` + `chmod 640`, then `create 640 mysql adm` in `/etc/logrotate.d/mariadb` (or `mysql-server`) |
-| `/var/log/clamav/freshclam.log` | `clamav:clamav 640` | `chgrp adm`, then `LogRotate false` in `/etc/clamav/freshclam.conf`: freshclam then stops rotating by itself and logrotate (already `create 640 clamav adm`) takes over |
+| `/var/log/clamav/freshclam.log` | `clamav:clamav 640` | freshclam gives the file back to its own group at every start, so `chgrp` does not hold. Use an ACL: `setfacl -m g:adm:rx /var/log/clamav`, `setfacl -d -m g:adm:r /var/log/clamav` (files created later), `setfacl -m g:adm:r /var/log/clamav/freshclam.log*`. Optional: `LogRotate false` in `/etc/clamav/freshclam.conf` so logrotate (`create 640 clamav adm`) does the rotation |
 | `/var/log/php8.x-fpm.log` | `root:adm 600` or `root:root 600` | `chgrp adm` + `chmod 640` (Debian rotation already uses `create 0640 root adm`) |
 | `/var/log/rkhunter.log` | `root:root 600` | `chgrp adm` + `chmod 640`, `create 640 root adm` in `/etc/logrotate.d/rkhunter` |
 | `/var/log/letsencrypt/` | folder `root 700`, files `600` | certbot recreates them in 600 on every run: no durable fix without working around certbot, and these logs talk about your ACME account. Leave them closed. |

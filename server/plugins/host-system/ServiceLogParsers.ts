@@ -5,6 +5,8 @@
  * - php-fpm:  php*-fpm.log
  * - lynis:    lynis.log
  * - redis:    redis/redis-server.log
+ * - mariadb:  mysql/error.log (MariaDB, MySQL 8)
+ * - clamav:   clamav/freshclam.log, clamav.log
  *
  * Dates without a zone are read as server local time, like syslog dates.
  * Lines of a multi-line block that carry no date stay unparsed (shown raw), except the
@@ -212,4 +214,73 @@ export function parseRedisLine(line: string): ParsedLogEntry | null {
         return { timestamp, level: REDIS_LEVELS[old[6]], pid: Number.parseInt(old[1], 10), message: old[7].trim() };
     }
     return null;
+}
+
+// ---------------------------------------------------------------- mariadb / mysql
+
+/** MariaDB: "2026-12-09  6:52:08 0 [Warning] message" (hour padded with a space) */
+const MARIADB_REGEX = /^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2}):(\d{2}) (\d+) \[([A-Za-z]+)\] (.*)$/;
+/** MySQL 8: "2026-12-15T06:20:00.123456Z 0 [Warning] [MY-010068] [Server] message" */
+const MYSQL8_REGEX = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})) (\d+) \[([A-Za-z]+)\] (?:\[(MY-\d+)\] )?(?:\[([A-Za-z]+)\] )?(.*)$/;
+
+function mariadbLevel(word: string): string {
+    const w = word.toLowerCase();
+    if (w === 'note' || w === 'system') return 'info';
+    return levelFromWord(w);
+}
+
+/** "InnoDB: message" → InnoDB as the component */
+function mariadbComponent(message: string): string | undefined {
+    return /^([A-Za-z][\w-]{1,30}): /.exec(message)?.[1];
+}
+
+export function parseMariadbLine(line: string): ParsedLogEntry | null {
+    const trimmed = line?.trimEnd() ?? '';
+    const m = MARIADB_REGEX.exec(trimmed);
+    if (m) {
+        const timestamp = isoLocal(m[1], `${m[2].padStart(2, '0')}:${m[3]}:${m[4]}`);
+        if (!timestamp) return null;
+        const message = m[7].trim();
+        const component = mariadbComponent(message);
+        return { timestamp, level: mariadbLevel(m[6]), thread: Number.parseInt(m[5], 10), message, ...(component && { component }) };
+    }
+    const m8 = MYSQL8_REGEX.exec(trimmed);
+    if (m8) {
+        const timestamp = new Date(m8[1]);
+        if (Number.isNaN(timestamp.getTime())) return null;
+        const component = m8[5];
+        return {
+            timestamp,
+            level: mariadbLevel(m8[3]),
+            thread: Number.parseInt(m8[2], 10),
+            message: m8[6].trim(),
+            ...(component && { component }),
+            ...(m8[4] && { code: m8[4] }),
+        };
+    }
+    return null;
+}
+
+// ---------------------------------------------------------------- clamav
+
+/** freshclam / clamd: "Tue Dec 15 10:15:23 2026 -> WARNING: message" */
+const CLAMAV_REGEX = /^[A-Za-z]{3} ([A-Za-z]{3})\s+(\d{1,2}) (\d{2}:\d{2}:\d{2}) (\d{4}) -> (.*)$/;
+
+export function parseClamavLine(line: string): ParsedLogEntry | null {
+    const m = CLAMAV_REGEX.exec(line?.trimEnd() ?? '');
+    if (!m) return null;
+    const timestamp = monthNameLocal(m[2], m[1], m[4], m[3]);
+    if (!timestamp) return null;
+    let message = m[5].trim();
+    let level = 'info';
+    const prefix = /^(WARNING|ERROR|LibClamAV Error|LibClamAV Warning):\s*/i.exec(message);
+    if (prefix) {
+        level = /error/i.test(prefix[1]) ? 'error' : 'warn';
+        message = message.slice(prefix[0].length);
+    } else if (/^-+$/.test(message)) {
+        level = 'debug';
+    } else if (/FOUND$/.test(message)) {
+        level = 'warn';
+    }
+    return { timestamp, level, message };
 }
