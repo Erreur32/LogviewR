@@ -1,7 +1,7 @@
 /**
  * Categorized URL patterns used to flag suspicious/attack-like access log requests.
- * Promoted from the dead-code prototype in plugins/analysis/AnalysisService.ts —
- * this module is the canonical source for injection pattern matching.
+ * This module is the canonical source for injection pattern matching (the old
+ * plugins/analysis prototype was removed in v0.18.7).
  */
 
 export interface InjectionPattern {

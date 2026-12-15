@@ -1,17 +1,19 @@
 /**
- * Error Files Card (Dashboard)
+ * Error Files panel (body of the Analysis page, /analysis)
  *
- * Displays log files with the most errors (error logs only).
+ * Displays log files with the most errors (error logs only). The scan starts when the
+ * card mounts, so it lives on its own page and no longer slows the dashboard down.
  * Fetches GET /api/log-viewer/error-summary and shows file name, path, error count,
  * and unique error samples grouped by severity.
  */
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, FileText, RefreshCw, ChevronDown, ChevronRight, ExternalLink, Info, X, Settings, Search } from 'lucide-react';
+import { FileText, RefreshCw, ChevronDown, ChevronRight, ExternalLink, X, Settings, Search, Server } from 'lucide-react';
 import { api } from '../../api/client';
 import { getPluginIcon } from '../../utils/pluginIcons';
-import { getErrorExplanation } from '../../utils/errorExplanations';
+import { DomainInitial } from '../../pages/fail2ban/DomainInitial';
+import { ErrorFileDetailsModal } from './ErrorFileDetails';
 import { formatBytes, displayPath } from '../../utils/constants';
 
 export interface UniqueErrorSample {
@@ -40,6 +42,11 @@ export interface ErrorFileSummary {
     };
     topErrors: UniqueErrorSample[];
     suspiciousFindings?: SuspiciousFinding[];
+    /** Web logs: site domain (and Apache ServerAlias names) */
+    domain?: string;
+    aliases?: string[];
+    /** System logs: name of the machine */
+    machine?: string;
 }
 
 /** 403/401, injection-pattern, and bruteforce findings (access log plugins only, when securityCheckEnabled). */
@@ -81,24 +88,19 @@ interface ErrorFilesCardProps {
     osType?: string;
 }
 
-const SEVERITY_ORDER: ('error' | 'warn' | 'info' | 'debug')[] = ['error', 'warn', 'info', 'debug'];
 const WEB_PLUGINS = ['apache', 'nginx', 'npm'];
 const PLUGIN_ORDER = ['host-system', 'apache', 'npm', 'nginx'];
 /** When progress list has more than this many steps, show collapsed with expand toggle (no scroll). */
 const PROGRESS_COLLAPSE_THRESHOLD = 5;
-
-/** Maps a SuspiciousFinding category (raw or "injection:<sub>") to its i18n key. */
-function suspiciousCategoryKey(category: string): string {
-    const sub = category.startsWith('injection:') ? category.slice('injection:'.length) : category;
-    return `dashboard.suspiciousCategory.${sub}`;
-}
 
 export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNavigateToAnalysis, osType }) => {
     const { t } = useTranslation();
     const [data, setData] = useState<ErrorSummaryResult | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [expandedId, setExpandedId] = useState<string | null>(null);
+    /** File whose details modal is open (click on a row) */
+    const [detailsFile, setDetailsFile] = useState<ErrorFileSummary | null>(null);
+    const closeDetails = useCallback(() => setDetailsFile(null), []);
     const effectRunRef = useRef(0);
     const [progressSteps, setProgressSteps] = useState<{ message: string; pluginId?: string; filePath?: string }[]>([]);
     const [progressListCollapsed, setProgressListCollapsed] = useState(true);
@@ -107,7 +109,6 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
     const [manuallyAnalyzedFiles, setManuallyAnalyzedFiles] = useState<ErrorFileSummary[]>([]);
     const [skippedLargeCollapsed, setSkippedLargeCollapsed] = useState(true);
     const [analyzeFeedback, setAnalyzeFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-    const [cardCollapsed, setCardCollapsed] = useState(true);
     const [analyzingAllLarge, setAnalyzingAllLarge] = useState(false);
 
     const ERROR_SUMMARY_TIMEOUT_MS = 170000; // 2m50, under proxy 3min
@@ -272,9 +273,6 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
         };
     }, [fetchSummary]);
 
-    const toggleExpanded = (id: string) => {
-        setExpandedId((prev) => (prev === id ? null : id));
-    };
 
     // When scan is disabled in settings, do not show the card at all (options kept in DB).
     if (data && data.enabled === false) {
@@ -284,15 +282,6 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
     if (isLoading && !data) {
         return (
             <div className="bg-theme-tertiary rounded-xl border border-theme-border overflow-hidden">
-                <div className="p-4 border-b border-theme-border flex items-center gap-3">
-                    <div className="p-2 bg-red-500/20 rounded-lg">
-                        <AlertTriangle size={22} className="text-red-400" />
-                    </div>
-                    <div>
-                        <h3 className="font-semibold text-theme-primary">{t('dashboard.errorSummaryTitle')}</h3>
-                        <p className="text-xs text-gray-500">{t('dashboard.errorSummarySubtitle')}</p>
-                    </div>
-                </div>
                 <div className="p-8 flex flex-col items-center justify-center gap-4">
                     <RefreshCw size={28} className="animate-spin text-cyan-500 shrink-0" />
                     {progressSteps.length > 0 ? (
@@ -359,52 +348,35 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
     const totalErrors = (data?.files ?? []).reduce((s, f) => s + f.errorCount, 0) + manuallyAnalyzedFiles.reduce((s, f) => s + f.errorCount, 0);
 
     return (
-        <div className="bg-theme-tertiary rounded-xl border border-theme-border overflow-hidden flex flex-col">
-            <div className="p-4 flex items-center justify-between gap-3">
+        <div className="flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-3">
+                <p className="text-sm text-gray-400">
+                    {data?.files?.length || manuallyAnalyzedFiles.length
+                        ? t('dashboard.errorSummaryErrorsFound', { count: totalErrors })
+                        : t('dashboard.errorSummarySubtitle')}
+                    {data?.fromCache && data.cacheAgeMs != null && (
+                        <span className="ml-2 text-cyan-400/90" title={t('dashboard.errorSummaryCacheHint')}>
+                            ({t('dashboard.errorSummaryFromCache', { seconds: Math.round(data.cacheAgeMs / 1000) })})
+                        </span>
+                    )}
+                </p>
                 <button
                     type="button"
-                    onClick={() => setCardCollapsed((c) => !c)}
-                    className="flex items-center gap-3 flex-1 text-left min-w-0"
-                >
-                    <div className="p-2 bg-red-500/20 rounded-lg shrink-0">
-                        <AlertTriangle size={22} className="text-red-400" />
-                    </div>
-                    <div className="min-w-0">
-                        <h3 className="font-semibold text-theme-primary">{t('dashboard.errorSummaryTitle')}</h3>
-                        <p className="text-xs text-gray-500">
-                            {data?.files?.length || manuallyAnalyzedFiles.length
-                                ? t('dashboard.errorSummaryErrorsFound', { count: totalErrors })
-                                : t('dashboard.errorSummarySubtitle')}
-                            {data?.fromCache && data.cacheAgeMs != null && (
-                                <span className="ml-2 text-cyan-400/90" title={t('dashboard.errorSummaryCacheHint')}>
-                                    ({t('dashboard.errorSummaryFromCache', { seconds: Math.round(data.cacheAgeMs / 1000) })})
-                                </span>
-                            )}
-                        </p>
-                    </div>
-                    <div className="shrink-0 text-gray-400">
-                        {cardCollapsed ? <ChevronRight size={20} /> : <ChevronDown size={20} />}
-                    </div>
-                </button>
-                <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); fetchSummary(true); }}
+                    onClick={() => fetchSummary(true)}
                     disabled={isLoading}
-                    className="p-2 rounded-lg hover:bg-theme-secondary text-gray-400 hover:text-theme-primary transition-colors disabled:opacity-50 shrink-0"
-                    title={t('dashboard.refreshErrorSummary')}
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg border border-theme-border hover:bg-theme-secondary text-sm text-gray-300 hover:text-theme-primary transition-colors disabled:opacity-50 shrink-0"
                 >
-                    <RefreshCw size={18} className={isLoading ? 'animate-spin' : ''} />
+                    <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
+                    {t('dashboard.refreshErrorSummary')}
                 </button>
             </div>
-            {!cardCollapsed && (
-            <div className="border-t border-theme-border">
             {/* Dismissible message: only system logs by default, link to enable Apache/Nginx/NPM */}
             {!enableMorePluginsDismissed && onNavigateToAnalysis && data?.enabledPlugins && (
                 (() => {
                     const hasWebPlugins = data.enabledPlugins.some((id) => WEB_PLUGINS.includes(id));
                     if (hasWebPlugins) return null;
                     return (
-                        <div className="mx-4 mb-4 relative text-xs text-cyan-400/90 bg-cyan-500/10 border border-cyan-500/30 rounded-lg px-3 py-2 pr-10">
+                        <div className="relative text-xs text-cyan-400/90 bg-cyan-500/10 border border-cyan-500/30 rounded-lg px-3 py-2 pr-10">
                             <p>{t('dashboard.errorSummaryEnableMorePlugins')}</p>
                             <button
                                 type="button"
@@ -429,7 +401,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                     );
                 })()
             )}
-            <div className="p-4 flex-1 overflow-y-auto min-h-0">
+            <div className="bg-theme-tertiary rounded-xl border border-theme-border p-4">
                 {error && (
                     <div className="mb-4 py-2 px-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
                         {error}
@@ -542,167 +514,50 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                                                         {t('dashboard.errorSummaryFileCount', { count: files.length })} · {files.reduce((s, f) => s + f.errorCount, 0)} {t('dashboard.errorCount')}
                                                     </span>
                                                 </div>
-                                                <div className="p-2 flex-1 space-y-2 overflow-y-auto min-h-0 max-h-64">
-                                                    {files.map((file) => {
-                                                        const rowId = `${file.pluginId}:${file.filePath}`;
-                                                        const isExpanded = expandedId === rowId;
-                                                        return (
-                                                            <div
-                                                                key={rowId}
-                                                                className="rounded border border-theme-border bg-theme-primary/20 overflow-hidden"
+                                                <div className="p-2 flex-1 space-y-2">
+                                                    {files.map((file) => (
+                                                        <div
+                                                            key={`${file.pluginId}:${file.filePath}`}
+                                                            className="flex items-center gap-2 px-2 py-1.5 rounded border border-theme-border bg-theme-primary/20 hover:bg-theme-primary/40 hover:border-cyan-500/40 transition-colors"
+                                                        >
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setDetailsFile(file)}
+                                                                className="flex items-center gap-2 flex-1 min-w-0 text-left"
+                                                                title={t('dashboard.errorSummaryShowDetails')}
                                                             >
-                                                                <div className="flex items-center gap-2 p-2">
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => toggleExpanded(rowId)}
-                                                                        className="p-0.5 rounded hover:bg-theme-primary text-gray-400 hover:text-theme-primary shrink-0"
-                                                                        aria-expanded={isExpanded}
-                                                                    >
-                                                                        {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                                                                    </button>
-                                                                    <div className="flex-1 min-w-0">
-                                                                        <p className="text-xs font-medium text-theme-primary truncate" title={file.filePath}>
-                                                                            {file.fileName}
-                                                                            {file.fileSizeBytes != null && (
-                                                                                <span className="ml-1 text-yellow-400 font-normal">({formatBytes(file.fileSizeBytes)})</span>
-                                                                            )}
-                                                                        </p>
-                                                                    </div>
-                                                                    <span className="flex-shrink-0 text-xs font-semibold text-red-400 bg-red-500/10 px-1.5 py-0.5 rounded">
-                                                                        {file.errorCount}
-                                                                    </span>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => onOpenFile(file.pluginId, file.filePath, file.logType)}
-                                                                        className="flex-shrink-0 p-1 rounded hover:bg-emerald-500/20 text-gray-400 hover:text-emerald-400"
-                                                                        title={t('dashboard.openInLogViewer')}
-                                                                    >
-                                                                        <ExternalLink size={14} />
-                                                                    </button>
-                                                                </div>
-                                                                {isExpanded && (
-                                                                    <div className="border-t border-theme-border p-2 bg-theme-primary/30 space-y-2">
-                                                                        <p className="text-xs font-medium text-gray-400 mb-1.5">{t('dashboard.detailsBreakdown')}</p>
-                                                                        <div className="flex flex-wrap gap-2 mb-2">
-                                                                            {(file.count4xx ?? 0) > 0 && (
-                                                                                <span className="text-xs text-amber-400 bg-amber-500/20 px-1.5 py-0.5 rounded">{t('dashboard.badge4xx')}: {file.count4xx}</span>
-                                                                            )}
-                                                                            {(file.count5xx ?? 0) > 0 && (
-                                                                                <span className="text-xs text-red-400 bg-red-500/20 px-1.5 py-0.5 rounded">{t('dashboard.badge5xx')}: {file.count5xx}</span>
-                                                                            )}
-                                                                            {(file.count3xx ?? 0) > 0 && (
-                                                                                <span className="text-xs text-blue-400 bg-blue-500/20 px-1.5 py-0.5 rounded">{t('dashboard.badge3xx')}: {file.count3xx}</span>
-                                                                            )}
-                                                                            {(file.countErrorTag ?? 0) > 0 && (
-                                                                                <span className="text-xs text-red-400 bg-red-500/20 px-1.5 py-0.5 rounded">{t('dashboard.badgeError')}: {file.countErrorTag}</span>
-                                                                            )}
-                                                                            {(file.countWarnTag ?? 0) > 0 && (
-                                                                                <span className="text-xs text-amber-400 bg-amber-500/20 px-1.5 py-0.5 rounded">{t('dashboard.badgeWarn')}: {file.countWarnTag}</span>
-                                                                            )}
-                                                                            {(file.suspiciousFindings?.length ?? 0) > 0 && (
-                                                                                <span className="text-xs text-red-300 bg-red-600/30 px-1.5 py-0.5 rounded font-semibold">
-                                                                                    ⚠ {t('dashboard.badgeSuspicious')}: {file.suspiciousFindings!.reduce((sum, f) => sum + f.count, 0)}
-                                                                                </span>
-                                                                            )}
-                                                                        </div>
-                                                                        {!SEVERITY_ORDER.some((sev) => (file.uniqueErrorsBySeverity[sev]?.length ?? 0) > 0) && (file.topErrors?.length ?? 0) === 0 && (
-                                                                            <p className="text-xs text-gray-500 italic">{t('dashboard.errorDetailComingSoon')}</p>
-                                                                        )}
-                                                                        {(file.topErrors?.length ?? 0) > 0 && (
-                                                                            <div>
-                                                                                <p className="text-xs font-medium text-gray-400 mb-1">
-                                                                                    {t('dashboard.errorSummaryTopErrorsTitle')} ({file.topErrors.length})
-                                                                                </p>
-                                                                                <ul className="space-y-0.5">
-                                                                                    {file.topErrors.slice(0, 5).map((sample, i) => {
-                                                                                        const levelColor = sample.level === 'error'
-                                                                                            ? 'text-red-400'
-                                                                                            : sample.level === 'warn'
-                                                                                                ? 'text-amber-400'
-                                                                                                : sample.level === 'info'
-                                                                                                    ? 'text-blue-400'
-                                                                                                    : 'text-gray-400';
-                                                                                        return (
-                                                                                            <li
-                                                                                                key={`top-${i}-${sample.message.slice(0, 40)}`}
-                                                                                                className="text-xs text-gray-300 font-mono pl-2 border-l-2 border-cyan-600/60"
-                                                                                            >
-                                                                                                <span className="flex items-start gap-1">
-                                                                                                    <span className="text-gray-500 shrink-0">×{sample.count}</span>
-                                                                                                    <span className={`shrink-0 uppercase text-[10px] font-semibold ${levelColor}`}>{sample.level}</span>
-                                                                                                    <span className="truncate flex-1" title={sample.message}>{sample.message}</span>
-                                                                                                </span>
-                                                                                            </li>
-                                                                                        );
-                                                                                    })}
-                                                                                </ul>
-                                                                            </div>
-                                                                        )}
-                                                                        {(file.suspiciousFindings?.length ?? 0) > 0 && (
-                                                                            <div>
-                                                                                <p className="text-xs font-medium text-red-400 mb-1">
-                                                                                    {t('dashboard.badgeSuspicious')} ({file.suspiciousFindings!.length})
-                                                                                </p>
-                                                                                <ul className="space-y-0.5">
-                                                                                    {file.suspiciousFindings!.map((finding, i) => (
-                                                                                        <li
-                                                                                            key={`suspicious-${i}-${finding.category}`}
-                                                                                            className="text-xs text-gray-300 font-mono pl-2 border-l-2 border-red-500/60"
-                                                                                        >
-                                                                                            <span className="flex items-start gap-1">
-                                                                                                <span className="text-gray-500 shrink-0">×{finding.count}</span>
-                                                                                                <span className="shrink-0 uppercase text-[10px] font-semibold text-red-400">
-                                                                                                    {t(suspiciousCategoryKey(finding.category))}
-                                                                                                </span>
-                                                                                                <span className="truncate flex-1" title={finding.sample}>{finding.sample}</span>
-                                                                                            </span>
-                                                                                        </li>
-                                                                                    ))}
-                                                                                </ul>
-                                                                            </div>
-                                                                        )}
-                                                                        {SEVERITY_ORDER.map((sev) => {
-                                                                            const arr = file.uniqueErrorsBySeverity[sev];
-                                                                            if (!arr || arr.length === 0) return null;
-                                                                            const label = sev === 'error' ? 'dashboard.severityError' : sev === 'warn' ? 'dashboard.severityWarn' : sev === 'info' ? 'dashboard.severityInfo' : 'dashboard.severityDebug';
-                                                                            return (
-                                                                                <div key={sev}>
-                                                                                    <p className="text-xs font-medium text-gray-400 mb-1">{t(label)} ({arr.length})</p>
-                                                                                    <ul className="space-y-0.5">
-                                                                                        {arr.slice(0, 5).map((sample, i) => {
-                                                                                            const explanation = WEB_PLUGINS.includes(file.pluginId) ? getErrorExplanation(sample.message, sample.level) : null;
-                                                                                            return (
-                                                                                                <li
-                                                                                                    key={`${sev}-${i}-${sample.message.slice(0, 40)}`}
-                                                                                                    className="text-xs text-gray-300 font-mono pl-2 border-l-2 border-gray-600"
-                                                                                                >
-                                                                                                    <span className="flex items-start gap-1">
-                                                                                                        <span className="text-gray-500 shrink-0">×{sample.count}</span>
-                                                                                                        <span className="truncate flex-1" title={sample.message}>{sample.message}</span>
-                                                                                                        {explanation && (
-                                                                                                            <span
-                                                                                                                className="shrink-0 text-blue-400 cursor-help"
-                                                                                                                title={`${t('dashboard.possibleExplanation')}: ${explanation.explanation}\n${t('dashboard.howToFix')}: ${explanation.howToFix}${explanation.possibleIntrusion ? `\n${t('dashboard.suspiciousIntrusion')}` : ''}`}
-                                                                                                            >
-                                                                                                                <Info size={12} />
-                                                                                                            </span>
-                                                                                                        )}
-                                                                                                    </span>
-                                                                                                </li>
-                                                                                            );
-                                                                                        })}
-                                                                                        {arr.length > 5 && (
-                                                                                            <li className="text-xs text-gray-500 pl-2">+{arr.length - 5} {t('dashboard.moreErrors')}</li>
-                                                                                        )}
-                                                                                    </ul>
-                                                                                </div>
-                                                                            );
-                                                                        })}
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        );
-                                                    })}
+                                                            <span className="w-16 shrink-0 text-right text-xs text-yellow-400 tabular-nums">
+                                                                {file.fileSizeBytes == null ? '-' : formatBytes(file.fileSizeBytes)}
+                                                            </span>
+                                                            <span className="text-xs font-medium text-theme-primary truncate min-w-0 flex-1">{file.fileName}</span>
+                                                            {file.domain ? (
+                                                                <span className="flex items-center gap-1.5 min-w-0 max-w-[45%] shrink">
+                                                                    <DomainInitial domain={file.domain} size={14} />
+                                                                    <span className="text-xs text-gray-300 truncate">{file.domain}</span>
+                                                                    {file.aliases && file.aliases.length > 0 && (
+                                                                        <span className="text-[10px] text-gray-500 shrink-0">+{file.aliases.length}</span>
+                                                                    )}
+                                                                </span>
+                                                            ) : file.machine && (
+                                                                <span className="flex items-center gap-1.5 min-w-0 max-w-[45%] shrink">
+                                                                    <Server size={13} className="text-cyan-400 shrink-0" />
+                                                                    <span className="text-xs text-gray-300 truncate">{file.machine}</span>
+                                                                </span>
+                                                            )}
+                                                            <span className="shrink-0 text-xs font-semibold text-red-400 bg-red-500/10 px-1.5 py-0.5 rounded tabular-nums">
+                                                                {file.errorCount}
+                                                            </span>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => onOpenFile(file.pluginId, file.filePath, file.logType)}
+                                                                className="shrink-0 p-1 rounded hover:bg-emerald-500/20 text-gray-400 hover:text-emerald-400"
+                                                                title={t('dashboard.openInLogViewer')}
+                                                            >
+                                                                <ExternalLink size={14} />
+                                                            </button>
+                                                        </div>
+                                                    ))}
                                                 </div>
                                             </div>
                                         );
@@ -832,7 +687,8 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                     </div>
                 )}
             </div>
-            </div>
+            {detailsFile && (
+                <ErrorFileDetailsModal file={detailsFile} onClose={closeDetails} onOpenFile={onOpenFile} />
             )}
         </div>
     );

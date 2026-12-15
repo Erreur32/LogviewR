@@ -54,6 +54,7 @@ import {
 import { api } from '../api/client';
 import { API_ROUTES, formatBytes } from '../utils/constants';
 import { usePluginStore } from '../stores/pluginStore';
+import { useAnalysisStore } from '../stores/analysisStore';
 import { useNotificationStore, type NotifPrefs } from '../stores/notificationStore';
 import { useUserAuthStore, type User } from '../stores/userAuthStore';
 import { ChangelogBlock } from '../components/ChangelogBlock';
@@ -3799,12 +3800,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     errorSummaryEnabled: boolean;
     enabledPlugins: string[];
     maxFilesPerPlugin: number;
-    linesPerFile: number;
     maxFileSizeBytes: number;
     securityCheckEnabled: boolean;
     securityCheckDepth: 'light' | 'normal' | 'deep';
-    useExternalSecurityBases: boolean;
-    analyzeArchives: boolean;
     suspiciousDetect403: boolean;
     suspiciousDetectInjection: boolean;
     suspiciousDetectBruteforce: boolean;
@@ -3814,12 +3812,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     errorSummaryEnabled: false,
     enabledPlugins: ['host-system'],
     maxFilesPerPlugin: 30,
-    linesPerFile: 1000,
     maxFileSizeBytes: 200 * 1024 * 1024,
     securityCheckEnabled: true,
     securityCheckDepth: 'normal',
-    useExternalSecurityBases: false,
-    analyzeArchives: false,
     suspiciousDetect403: true,
     suspiciousDetectInjection: true,
     suspiciousDetectBruteforce: true,
@@ -3850,12 +3845,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             errorSummaryEnabled: analysisRes.result.errorSummaryEnabled === true,
             enabledPlugins: analysisRes.result.enabledPlugins ?? ['host-system'],
             maxFilesPerPlugin: analysisRes.result.maxFilesPerPlugin ?? 30,
-            linesPerFile: analysisRes.result.linesPerFile ?? 1000,
             maxFileSizeBytes: analysisRes.result.maxFileSizeBytes ?? 200 * 1024 * 1024,
             securityCheckEnabled: analysisRes.result.securityCheckEnabled !== false,
             securityCheckDepth: analysisRes.result.securityCheckDepth ?? 'normal',
-            useExternalSecurityBases: analysisRes.result.useExternalSecurityBases === true,
-            analyzeArchives: analysisRes.result.analyzeArchives === true,
             suspiciousDetect403: analysisRes.result.suspiciousDetect403 !== false,
             suspiciousDetectInjection: analysisRes.result.suspiciousDetectInjection !== false,
             suspiciousDetectBruteforce: analysisRes.result.suspiciousDetectBruteforce !== false,
@@ -3896,7 +3888,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       ])
         .then(([analysisRes, generalRes]) => {
           if (analysisRes.success && generalRes.success) {
-            setAnalysisMessage({ type: 'success', text: t('analysis.savedRefreshDashboard') });
+            useAnalysisStore.getState().setEnabled(analysisConfig.errorSummaryEnabled);
+            setAnalysisMessage({ type: 'success', text: t('analysis.savedNextScan') });
             setTimeout(() => setAnalysisMessage(null), 5000);
           } else {
             setAnalysisMessage({
@@ -4379,9 +4372,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                               </span>
                             </div>
                           </SettingRow>
-                          <SettingRow label={t('analysis.analyzeArchives')} description={t('analysis.analyzeArchivesDesc')}>
-                            <Toggle enabled={analysisConfig.analyzeArchives} onChange={() => {}} disabled />
-                          </SettingRow>
                         </div>
 
                         {/* Security check */}
@@ -4459,9 +4449,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                             </select>
                           </SettingRow>
                           <p className="text-xs text-gray-500 pt-1">{t('analysis.systemLogsLater')}</p>
-                          <SettingRow label={t('analysis.useExternalBases')} description={t('analysis.useExternalBasesComingSoon')}>
-                            <Toggle enabled={false} onChange={() => {}} disabled />
-                          </SettingRow>
                         </div>
                       </div>
 

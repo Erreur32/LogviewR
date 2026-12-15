@@ -33,10 +33,8 @@ import { getErrorSummaryWithMeta, getErrorSummaryProgress, invalidateErrorSummar
 import { getErrorAnalysisConfig } from '../config/errorAnalysisConfig.js';
 import { searchAllLogs } from '../services/logSearchService.js';
 import { getConfiguredBasePath, listPluginLogFiles } from '../services/logFileListService.js';
-import { readNpmProxyHosts } from './plugins.js';
-import { extractVhostFromLogPath, domainFromLogContent, baseLogName } from '../services/logFileDomain.js';
 import { readHostHostname, runningInDocker } from '../utils/hostHostname.js';
-import { apacheVhostsByLogFile } from '../services/apacheVhosts.js';
+import { enrichFileDomains, enrichDomainsFromContent, enrichMachineName } from '../services/logFileDomainEnrich.js';
 
 const router = Router();
 /**
@@ -782,6 +780,18 @@ router.get('/plugins/:pluginId/files-direct', async (req, res) => {
 });
 
 /**
+ * Adds domain / aliases (web logs) or machine (system logs) to error-summary files,
+ * for the Analysis page rows. Works on copies: the cached summary is left untouched.
+ */
+async function withFileDomains<T extends { pluginId: string; filePath: string }>(files: T[]) {
+    const rows = files.map(f => ({ ...f, path: f.filePath, domain: undefined as string | undefined, aliases: undefined as string[] | undefined, machine: undefined as string | undefined }));
+    await enrichFileDomains(rows);
+    await enrichDomainsFromContent(rows);
+    await enrichMachineName(rows);
+    return rows.map(({ path: _path, ...rest }) => rest);
+}
+
+/**
  * POST /api/log-viewer/error-summary/invalidate
  * Invalidates the error-summary cache so the next GET /error-summary will run a full rescan.
  * Used by the dashboard card "Refresh" button to force a fresh scan.
@@ -819,7 +829,7 @@ router.post('/error-summary/analyze-file', async (req, res) => {
             res.json({ success: false, error });
             return;
         }
-        res.json({ success: true, result: summary });
+        res.json({ success: true, result: summary ? (await withFileDomains([summary]))[0] : summary });
     } catch (err) {
         logger.error('LogViewer', 'analyze-file failed:', err);
         res.status(500).json({
@@ -897,7 +907,7 @@ router.get('/error-summary', async (req, res) => {
             success: true,
             result: {
                 enabled: true,
-                files: result.files,
+                files: await withFileDomains(result.files),
                 analysisErrors: result.analysisErrors ?? [],
                 skippedLargeFiles: result.skippedLargeFiles ?? [],
                 enabledPlugins: config.enabledPlugins,
@@ -1383,6 +1393,7 @@ router.get('/largest-files', async (req, res) => {
             isCompressed: boolean;
             domain?: string;
             aliases?: string[];
+            machine?: string;
         }> = [];
 
         // Helper function to check if a file is compressed
@@ -1442,74 +1453,7 @@ router.get('/largest-files', async (req, res) => {
             }
         }
 
-        // Enrich NPM files with domain from SQLite (proxy-host-N → domain_names)
-        const npmSample = allFiles.filter(f => f.pluginId === 'npm');
-        if (npmSample.length > 0) {
-            // Infer logs dir from the first NPM file path (already Docker-resolved)
-            const logsDir = path.dirname(npmSample[0].path);
-            const HOST_ROOT = process.env.HOST_ROOT_PATH || '/host';
-
-            // Build candidates in order of reliability
-            const dbCandidates: string[] = [
-                // Standard NPM layout: database.sqlite is one level up from logs/
-                path.resolve(logsDir, '..', 'database.sqlite'),
-                // DB alongside the logs dir itself (uncommon)
-                path.join(logsDir, 'database.sqlite'),
-            ];
-
-            // Also try fail2ban's npmDataPath setting (most explicit config)
-            const f2bSettings = PluginConfigRepository.findByPluginId('fail2ban')?.settings as Record<string, unknown> | undefined;
-            const rawNpmDataPath = f2bSettings?.npmDataPath as string | undefined;
-            if (rawNpmDataPath) {
-                // Raw host path (e.g. /data)
-                dbCandidates.push(path.join(rawNpmDataPath, 'database.sqlite'));
-                // Docker-resolved: /host + raw path (e.g. /host/data)
-                if (!rawNpmDataPath.startsWith(HOST_ROOT)) {
-                    dbCandidates.push(path.join(HOST_ROOT + rawNpmDataPath, 'database.sqlite'));
-                }
-            }
-
-            let npmIdToDomain: Record<string, string> = {};
-            for (const dbPath of dbCandidates) {
-                if (fsSync.existsSync(dbPath)) {
-                    try {
-                        const Database = (await import('better-sqlite3')).default;
-                        const npmDb = new Database(dbPath, { readonly: true, fileMustExist: true });
-                        const rows = npmDb.prepare('SELECT id, domain_names FROM proxy_host WHERE is_deleted=0').all() as { id: number; domain_names: string }[];
-                        npmDb.close();
-                        for (const row of rows) {
-                            try {
-                                const ns: string[] = JSON.parse(row.domain_names);
-                                if (ns.length) npmIdToDomain[String(row.id)] = ns[0].replace(/^www\./, '').toLowerCase();
-                            } catch { /* bad JSON */ }
-                        }
-                        break; // found and read successfully
-                    } catch { /* DB unreadable — try next candidate */ }
-                }
-            }
-            // No database.sqlite next to the logs (NPM on MySQL/MariaDB): use the NPM plugin's
-            // hosts, read from its database.sqlite or its generated nginx/proxy_host/*.conf files
-            if (Object.keys(npmIdToDomain).length === 0) {
-                try {
-                    for (const host of readNpmProxyHosts() ?? []) {
-                        if (host.domains[0]) npmIdToDomain[String(host.id)] = host.domains[0];
-                    }
-                } catch { /* unreadable: no domain column for NPM */ }
-            }
-            for (const file of npmSample) {
-                const m = path.basename(file.path).match(/^proxy-host-(\d+)/i);
-                if (m) file.domain = npmIdToDomain[m[1]];
-            }
-        }
-
-        // Enrich Apache and Nginx files: Apache config (ServerName / ServerAlias of the vhost that
-        // writes the file) first, then the file name or parent directory
-        const apacheVhosts = allFiles.some(f => f.pluginId === 'apache') ? await apacheVhostsByLogFile() : new Map();
-        for (const file of allFiles.filter(f => f.pluginId === 'apache' || f.pluginId === 'nginx')) {
-            const vhost = file.pluginId === 'apache' ? apacheVhosts.get(baseLogName(file.path)) : undefined;
-            file.domain = vhost?.serverName ?? extractVhostFromLogPath(file.path);
-            file.aliases = vhost?.aliases;
-        }
+        await enrichFileDomains(allFiles);
 
         // Sort by size (descending) and take top N
         const largestFiles = allFiles
@@ -1517,18 +1461,9 @@ router.get('/largest-files', async (req, res) => {
             .slice(0, maxFiles);
 
         // Still no domain (NPM without its database or proxy_host configs, Nginx default names):
-        // read it from the log lines of the shown files only, once per base file
-        const contentDomains = new Map<string, Promise<string | undefined>>();
-        await Promise.all(largestFiles
-            .filter(f => !f.domain && (f.pluginId === 'npm' || f.pluginId === 'nginx'))
-            .map(async f => {
-                const key = path.join(path.dirname(f.path), baseLogName(f.path));
-                if (!contentDomains.has(key)) contentDomains.set(key, domainFromLogContent(f.path));
-                f.domain = await contentDomains.get(key);
-            }));
-
-        // System logs have no domain: show the name of the machine they come from instead
-        const machine = largestFiles.some(f => f.pluginId === 'host-system') ? await readHostHostname(runningInDocker()) : undefined;
+        // read it from the log lines of the shown files only. System logs get the machine name.
+        await enrichDomainsFromContent(largestFiles);
+        await enrichMachineName(largestFiles);
 
         res.json({
             success: true,
@@ -1543,7 +1478,7 @@ router.get('/largest-files', async (req, res) => {
                     isCompressed: file.isCompressed,
                     domain: file.domain,
                     aliases: file.aliases?.length ? file.aliases : undefined,
-                    machine: file.pluginId === 'host-system' ? machine : undefined,
+                    machine: file.machine,
                 })),
                 total: allFiles.length
             }

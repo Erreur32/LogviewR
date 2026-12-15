@@ -5,6 +5,27 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.7] - 2026-12-15
+
+### For users
+
+- **Log analysis has its own page:** the "Analysis / Error logs" card left the dashboard for a dedicated **Analysis** page (`/analysis`). Open it with the new shield icon at the bottom left of the footer, next to the Log stats icon. The icon only shows when the analysis is enabled in **Administration > Analysis**. Admins get a **Settings** button on the page that opens that tab.
+- **Full-page layout, details in a window:** no folding frame any more, the page grows with the results (no inner scroll bar). Each file is one compact row: size first, file name, then the site domain with its favicon (Apache, Nginx, NPM; Apache ServerAlias count) or the machine name (System logs), error count and the open button. Clicking a row opens a window (modal, closed with X, Escape or a click outside) with the counts, top errors, suspicious entries and messages by severity, one log line per row across almost the whole screen width (cut with … only past it, full text on the line title). The expand chevron is gone.
+- **Dashboard:** the search comes first, then the **Quick access** card (favorites / recent files).
+- **Faster dashboard:** the error scan (up to 30 files per plugin, read from the end) used to start on every dashboard load, even with the card folded. It now runs only when the Analysis page is opened (results still cached 60 s, refresh button unchanged).
+- **Off by default on new installs:** the server enabled the analysis by default while the settings said "Off by default". It is now really off on a fresh install. **Upgrade note:** an install that never saved the Analysis settings had it on through that default and now has it off; turn it back on in Administration > Analysis.
+- **Analysis settings cleaned up:** the "Analyze archives (tar.gz)" and "Use external bases" switches did nothing and are gone. Setting texts now talk about the Analysis page instead of the dashboard card.
+
+### Technical
+
+- `src/pages/AnalysisPage.tsx` shows `ErrorFilesCard` as a flat page body (no folding frame, no duplicated title); `src/stores/analysisStore.ts` holds `errorSummaryEnabled` for the footer, updated by the settings tab on save. `App.tsx`: page type `analysis`, `/analysis` route, shared `renderMainHeader` for the Log analytics and Analysis pages.
+- `errorAnalysisConfig.ts`: `errorSummaryEnabled` defaults to `false`; unused `linesPerFile` (the check depth sets the lines read), `analyzeArchives` and `useExternalSecurityBases` removed (stored values are ignored on read).
+- `server/services/logFileDomainEnrich.ts`: NPM / Apache / Nginx domain, log-content fallback and machine name, moved out of the `/largest-files` route and now also applied to `/error-summary` and `/error-summary/analyze-file` files (`domain`, `aliases`, `machine`; the cached summary is not modified).
+- `ErrorFileDetails.tsx`: details modal (96 % of the screen width, one log line per row) opened by a click on a row (stays open until X, Escape or a click outside); `ErrorFilesCard` rows no longer expand in place.
+- Removed the dead `server/plugins/analysis/` prototype (never registered) and its commented import.
+- i18n: `analysisPage.*`, `footer.analysisTooltip`, `analysis.savedNextScan` (was `savedRefreshDashboard`); unused `analysis.inDev*`, `autoAnalysis*`, `anomalyDetection*`, `smartAlerts*`, `analyzeArchives*`, `useExternalBases*`, `linesPerFile` removed.
+- Docs: LOG_VIEWER and SECURITY (EN/FR) describe the Analysis page and the new default.
+
 ## [0.18.6] - 2026-12-15
 
 ### For users

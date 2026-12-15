@@ -10,16 +10,18 @@ import {
   ScrollText,
   Package,
   Zap,
+  ShieldAlert,
 } from 'lucide-react';
 import { usePluginStore } from '../../stores/pluginStore';
 import { useBanviewrStore } from '../../stores/banviewrStore';
+import { useAnalysisStore } from '../../stores/analysisStore';
 import { getPluginIcon } from '../../utils/pluginIcons';
 import { api } from '../../api/client';
 import { Tooltip } from '../ui/Tooltip';
 import { useTranslation } from 'react-i18next';
 import type { LogPluginStats } from '../../types/logViewer';
 
-export type PageType = 'dashboard' | 'log-analytics' | 'settings' | 'plugins' | 'users' | 'logs' | 'log-viewer' | 'log-viewer-test' | 'fail2ban' | 'banviewr' | 'profile';
+export type PageType = 'dashboard' | 'log-analytics' | 'analysis' | 'settings' | 'plugins' | 'users' | 'logs' | 'log-viewer' | 'log-viewer-test' | 'fail2ban' | 'banviewr' | 'profile';
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -41,8 +43,15 @@ interface FooterProps {
 // Only tabs that are actually displayed in the footer
 const allTabs: { id: PageType; label: string; icon: React.ElementType; adminOnly?: boolean }[] = [
   { id: 'dashboard', label: 'LogviewR', icon: Home },
-  { id: 'log-analytics', label: 'Stats Logs', icon: LineChart }
+  { id: 'log-analytics', label: 'Stats Logs', icon: LineChart },
+  // Shown only when the log analysis is enabled (Administration > Analysis)
+  { id: 'analysis', label: 'Analyse', icon: ShieldAlert }
 ];
+
+const TAB_TOOLTIP_KEYS: Partial<Record<PageType, string>> = {
+  'log-analytics': 'footer.logAnalyticsTooltip',
+  analysis: 'footer.analysisTooltip'
+};
 
 export const Footer: React.FC<FooterProps> = ({
   currentPage = 'dashboard',
@@ -56,6 +65,9 @@ export const Footer: React.FC<FooterProps> = ({
   const banviewrReady = useBanviewrStore((s) => s.status?.configured ?? false);
   const fetchBanviewrStatus = useBanviewrStore((s) => s.fetchStatus);
   useEffect(() => { fetchBanviewrStatus(); }, [fetchBanviewrStatus]);
+  const analysisEnabled = useAnalysisStore((s) => s.enabled === true);
+  const fetchAnalysisEnabled = useAnalysisStore((s) => s.fetchEnabled);
+  useEffect(() => { fetchAnalysisEnabled(); }, [fetchAnalysisEnabled]);
   const [osType, setOsType] = useState<string | undefined>(undefined);
   const [logStats, setLogStats] = useState<{ readableFiles: number; totalSize: number; totalSizeGz: number } | null>(null);
   const [loadTimeMs, setLoadTimeMs] = useState<number | null>(null);
@@ -90,10 +102,12 @@ export const Footer: React.FC<FooterProps> = ({
       if (tab.adminOnly && userRole !== 'admin') {
         return false;
       }
-      
+      if (tab.id === 'analysis' && !analysisEnabled) {
+        return false;
+      }
       return true;
     });
-  }, [userRole]);
+  }, [userRole, analysisEnabled]);
 
   // Get enabled log source plugins, sorted in specific order
   const enabledLogPlugins = useMemo(() => {
@@ -197,10 +211,8 @@ export const Footer: React.FC<FooterProps> = ({
           {visibleTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = currentPage === tab.id;
-            const iconOnly = tab.id === 'log-analytics' || tab.id === 'dashboard';
-            const tooltipLabel = tab.id === 'log-analytics'
-              ? t('footer.logAnalyticsTooltip')
-              : tab.label;
+            const iconOnly = tab.id === 'log-analytics' || tab.id === 'dashboard' || tab.id === 'analysis';
+            const tooltipLabel = TAB_TOOLTIP_KEYS[tab.id] ? t(TAB_TOOLTIP_KEYS[tab.id] as string) : tab.label;
 
             return (
               <Tooltip key={tab.id} content={iconOnly ? tooltipLabel : tab.label} position="top">

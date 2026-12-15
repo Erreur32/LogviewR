@@ -1,5 +1,5 @@
 /**
- * Error Analysis configuration for dashboard "Files with errors" card and security checks.
+ * Error Analysis configuration for the Analysis page (/analysis) and its security checks.
  * Stored in AppConfig under key error_analysis_config.
  */
 
@@ -14,18 +14,12 @@ export interface ErrorAnalysisConfig {
     enabledPlugins: string[];
     /** Max error log files to process per plugin */
     maxFilesPerPlugin: number;
-    /** Max lines to read per file (tail) */
-    linesPerFile: number;
     /** Skip files larger than this (bytes) */
     maxFileSizeBytes: number;
     /** Enable suspicious/intrusion pattern detection (errorExplanations) */
     securityCheckEnabled: boolean;
     /** Depth of check: light = fewer lines, normal = default, deep = more lines */
     securityCheckDepth: SecurityCheckDepth;
-    /** Placeholder for future: use external security bases (CVE, threat intel) */
-    useExternalSecurityBases: boolean;
-    /** Placeholder: include .tar.gz/.tgz in scan (not used yet; archives are always excluded) */
-    analyzeArchives: boolean;
     /** Max unique (deduplicated) messages kept per severity in the detailed breakdown */
     maxUniqueMessagesPerSeverity: number;
     /** Max entries kept in the global top-errors list (all severities combined) */
@@ -48,15 +42,12 @@ const CONFIG_KEY = 'error_analysis_config';
 export const ALLOWED_PLUGINS = ['apache', 'nginx', 'npm', 'host-system'] as const;
 
 export const DEFAULT_ERROR_ANALYSIS_CONFIG: ErrorAnalysisConfig = {
-    errorSummaryEnabled: true,
+    errorSummaryEnabled: false,
     enabledPlugins: ['host-system'],
     maxFilesPerPlugin: 30,
-    linesPerFile: 1000,
     maxFileSizeBytes: 200 * 1024 * 1024, // 200 MB
     securityCheckEnabled: true,
     securityCheckDepth: 'normal',
-    useExternalSecurityBases: false,
-    analyzeArchives: false,
     maxUniqueMessagesPerSeverity: 20,
     maxTopErrors: 10,
     suspiciousDetect403: true,
@@ -66,7 +57,7 @@ export const DEFAULT_ERROR_ANALYSIS_CONFIG: ErrorAnalysisConfig = {
     suspiciousIpAllowlist: []
 };
 
-/** Map depth to effective lines per file when depth overrides (optional; can use linesPerFile only) */
+/** Lines read per file (tail) for each check depth */
 export const DEPTH_TO_LINES: Record<SecurityCheckDepth, number> = {
     light: 500,
     normal: 1000,
@@ -109,14 +100,11 @@ function mergeWithDefaults(partial: Partial<ErrorAnalysisConfig>): ErrorAnalysis
         errorSummaryEnabled: partial.errorSummaryEnabled ?? def.errorSummaryEnabled,
         enabledPlugins,
         maxFilesPerPlugin: clamp(partial.maxFilesPerPlugin ?? def.maxFilesPerPlugin, 1, 100),
-        linesPerFile: clamp(partial.linesPerFile ?? def.linesPerFile, 100, 10000),
         maxFileSizeBytes: clamp(partial.maxFileSizeBytes ?? def.maxFileSizeBytes, 1024 * 1024, 512 * 1024 * 1024),
         securityCheckEnabled: partial.securityCheckEnabled ?? def.securityCheckEnabled,
         securityCheckDepth: ['light', 'normal', 'deep'].includes(partial.securityCheckDepth ?? '')
             ? (partial.securityCheckDepth as SecurityCheckDepth)
             : def.securityCheckDepth,
-        useExternalSecurityBases: partial.useExternalSecurityBases ?? def.useExternalSecurityBases,
-        analyzeArchives: partial.analyzeArchives ?? def.analyzeArchives,
         maxUniqueMessagesPerSeverity: clamp(partial.maxUniqueMessagesPerSeverity ?? def.maxUniqueMessagesPerSeverity, 1, 100),
         maxTopErrors: clamp(partial.maxTopErrors ?? def.maxTopErrors, 1, 50),
         suspiciousDetect403: partial.suspiciousDetect403 ?? def.suspiciousDetect403,

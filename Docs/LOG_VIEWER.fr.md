@@ -142,17 +142,17 @@ Le générateur découpe la ligne en morceaux et reconnaît les horodatages entr
 
 ## Résumé des erreurs
 
-Carte **Analyse / Journaux d'erreur** du tableau de bord. Elle parcourt les fichiers de logs des plugins choisis et compte, par fichier, les marqueurs `[error]` / `[warn]` et, pour Apache, Nginx et NPM, les codes HTTP 3xx, 4xx et 5xx. Elle liste les messages uniques par gravité, les erreurs les plus fréquentes et les entrées suspectes (403/401, motifs d'injection, brute force).
+Page **Analyse** (`/analysis`, icône bouclier en bas à gauche du pied de page, à côté de l'icône Stats Logs ; visible seulement si l'analyse est activée). Jusqu'à la v0.18.7 c'était une carte du tableau de bord. Le scan part à l'ouverture de la page, jamais sur le tableau de bord. Elle parcourt les fichiers de logs des plugins choisis et compte, par fichier, les marqueurs `[error]` / `[warn]` et, pour Apache, Nginx et NPM, les codes HTTP 3xx, 4xx et 5xx. Une ligne par fichier (taille, nom, domaine avec favicon ou nom de la machine, nombre d'erreurs) ; un clic sur une ligne ouvre une fenêtre avec les messages uniques par gravité, les erreurs les plus fréquentes et les entrées suspectes (403/401, motifs d'injection, brute force).
 
 - Les résultats sont mis en cache 60 s ; le bouton actualiser (**Relancer le scan (actualiser les résultats)**) force un nouveau scan.
 - Les fichiers `.gz`, `.tgz` et les rotations `.log.N` sont ignorés.
 - Les fichiers au-dessus de la taille limite apparaissent sous **Fichiers non analysés (trop volumineux)**, avec **Analyser** (un fichier) et **Analyser tous les gros fichiers**. Ces boutons lisent le fichier en entier.
 
-Réglages dans **Paramètres > Analyse**, sections **Analyse / Journaux d'erreur (dashboard)** et **Vérification sécurité** :
+Réglages dans **Paramètres > Analyse**, sections **Page Analyse** et **Vérification sécurité** :
 
 | Réglage | Défaut | Effet |
 |---|---|---|
-| **Activer l'analyse des journaux d'erreur** | Activé | Affiche la carte et lance le scan |
+| **Activer l'analyse des journaux d'erreur** | Désactivé (depuis la v0.18.7) | Affiche l'icône du pied de page et autorise le scan |
 | **Plugins à inclure** | `host-system` | Parmi `host-system`, `apache`, `nginx`, `npm` ; le plugin doit aussi être activé |
 | **Max fichiers par plugin** | 30 (1 à 100) | Les logs d'erreur passent avant les logs access |
 | **Taille max par fichier (Mo)** | 200 (1 à 512) | Les fichiers plus gros vont dans la liste « trop volumineux » |
@@ -163,7 +163,6 @@ Réglages dans **Paramètres > Analyse**, sections **Analyse / Journaux d'erreur
 | **Marquer schémas type brute-force / répétition** | Activé | |
 | **Seuil de tentatives brute-force** | 5 (3 à 50) | Nombre de 401/403 depuis une même IP avant signalement |
 | **IP à exclure** | vide | IP ignorées par tous les contrôles (200 au plus) |
-| **Analyser les archives (tar.gz)** | Désactivé | Pas encore utilisé |
 
 ## Fichiers compressés (.gz)
 
@@ -206,7 +205,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 | Une recherche regex se comporte comme du texte | Le motif était invalide ou refusé car dangereux | Simplifiez le motif |
 | « Regex rejected: potential catastrophic backtracking (ReDoS) » à l'enregistrement | Quantificateurs imbriqués comme `(a+)+` | Réécrivez sans répétition imbriquée |
 | Regex enregistrée mais colonnes vides | Les groupes de capture ne sont reportés que pour les logs access Apache | Normal dans cette version ; la regex marque quand même les lignes qui correspondent |
-| Carte **Analyse / Journaux d'erreur** absente | **Activer l'analyse des journaux d'erreur** désactivé, ou aucun plugin de **Plugins à inclure** n'est activé | Paramètres > Analyse |
+| Icône **Analyse** absente du pied de page | **Activer l'analyse des journaux d'erreur** désactivé, ou aucun plugin de **Plugins à inclure** n'est activé | Paramètres > Analyse |
 | Le scan des erreurs expire | Trop de fichiers ou fichiers trop gros | Baissez **Profondeur des contrôles** ou **Max fichiers par plugin** |
 
 ## API

@@ -135,7 +135,7 @@ curl -s -H "Authorization: Bearer $LOGVIEWR_TOKEN" \
 
 ## Entrées suspectes dans vos logs web
 
-C'est une autre fonction : elle ne bloque rien. Pendant l'analyse des erreurs (carte du tableau de bord **Analyse / Journaux d'erreur**), LogviewR parcourt les dernières lignes de vos logs d'accès Apache, Nginx et NPM et signale les entrées suspectes. Les fichiers concernés reçoivent un badge **Suspect** avec le nombre.
+C'est une autre fonction : elle ne bloque rien. Pendant l'analyse des erreurs (page **Analyse**, icône bouclier du pied de page), LogviewR parcourt les dernières lignes de vos logs d'accès Apache, Nginx et NPM et signale les entrées suspectes. Les fichiers concernés reçoivent un badge **Suspect** avec le nombre.
 
 **Paramètres → Analyse → Vérification sécurité**
 

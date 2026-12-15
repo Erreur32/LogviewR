@@ -312,7 +312,7 @@
     "errorSummaryAnalyzeError": "Échec de l'analyse : {{message}}",
     "errorSummaryAnalyzing": "Analyse en cours…",
     "errorSummaryAllAnalyzed": "Tous les fichiers volumineux ont été analysés. Les résultats apparaissent ci-dessus.",
-    "errorSummarySkippedLargeHint": "Les fichiers volumineux sont ignorés dans le scan en lot pour garder le tableau de bord rapide. Vous pouvez lancer une analyse complète de tous les fichiers restants ci-dessous.",
+    "errorSummarySkippedLargeHint": "Les fichiers volumineux sont ignorés dans le scan en lot pour qu'il reste rapide. Vous pouvez lancer une analyse complète de tous les fichiers restants ci-dessous.",
     "errorSummaryAnalyzeAllLarge": "Analyser tous les gros fichiers",
     "errorSummaryAnalyzeAllLargeTooltip": "Lance une analyse individuelle pour tous les fichiers volumineux non encore analysés. Peut prendre plus de temps selon la taille.",
     "errorSummaryAnalyzeAllLargeSuccess": "Analyse terminée pour {{count}} fichier(s) volumineux. Les résultats apparaissent maintenant dans les résultats du scan ci-dessus.",
@@ -336,7 +336,8 @@
     "searchHint": "Entrez un terme et cliquez sur Rechercher pour parcourir tous les logs des plugins actifs.",
     "searchResultsSummary": "{{count}} résultat(s) dans {{files}} fichier(s)",
     "searchFilesScanned": "{{count}} fichier(s) parcouru(s)",
-    "searchOccurrences": "{{count}} occurrence(s)"
+    "searchOccurrences": "{{count}} occurrence(s)",
+    "errorSummaryShowDetails": "Voir le détail des erreurs"
   },
   "security": {
     "subTabs": {
@@ -792,19 +793,16 @@
   },
   "analysis": {
     "title": "Analyse des Logs",
-    "errorSummarySection": "Analyse / Journaux d'erreur (dashboard)",
-    "errorSummaryDesc": "Ces réglages contrôlent la carte « Analyse / Journaux d'erreur » du dashboard.",
+    "errorSummarySection": "Page Analyse",
+    "errorSummaryDesc": "Ces réglages contrôlent la page « Analyse » (icône bouclier en bas à gauche, à côté de Stats Logs).",
     "currentSearchWhatIsSearched": "Recherche actuelle : pour Apache, Nginx et NPM sont analysés les fichiers d'erreur et les fichiers access. Sont comptés : [error]/[warn] et les codes HTTP 3xx, 4xx, 5xx.",
     "enableErrorSummary": "Activer l'analyse des journaux d'erreur",
-    "enableErrorSummaryDesc": "Afficher la carte Analyse / Error logs sur le dashboard. Désactivé par défaut. Les options ci-dessous sont conservées si vous réactivez.",
+    "enableErrorSummaryDesc": "Affiche l'icône Analyse dans le pied de page et autorise le scan des journaux. Désactivé par défaut. Les options ci-dessous sont conservées si vous réactivez.",
     "pluginsToInclude": "Plugins à inclure",
     "maxFilesPerPlugin": "Max fichiers par plugin",
-    "maxFilesPerPluginDesc": "Nombre maximum de fichiers de logs analysés par plugin à chaque analyse du dashboard. Une valeur plus élevée couvre plus de fichiers mais peut rallonger la durée du scan.",
-    "linesPerFile": "Lignes par fichier",
+    "maxFilesPerPluginDesc": "Nombre maximum de fichiers de logs analysés par plugin à chaque scan de la page Analyse. Une valeur plus élevée couvre plus de fichiers mais peut rallonger la durée du scan.",
     "maxFileSizeMb": "Taille max par fichier (Mo)",
-    "maxFileSizeMbDesc": "Taille maximale d'un fichier de log (en Mo) prise en compte dans l'analyse du dashboard. Les fichiers plus gros sont listés comme « trop volumineux » et peuvent être analysés individuellement depuis le dashboard.",
-    "analyzeArchives": "Analyser les archives (tar.gz)",
-    "analyzeArchivesDesc": "Non utilisé pour l'instant — les .tar.gz ne sont pas analysés.",
+    "maxFileSizeMbDesc": "Taille maximale d'un fichier de log (en Mo) prise en compte dans le scan. Les fichiers plus gros sont listés comme « trop volumineux » et peuvent être analysés un par un depuis la page Analyse.",
     "securityCheckSection": "Vérification sécurité",
     "securityCheckSectionDesc": "La profondeur définit le nombre de lignes lues par fichier. Les options d'entrées suspectes (403/401, injection, brute-force) s'appliquent aux logs Apache, Nginx et NPM.",
     "webPluginsErrorsAlways": "Pour Apache, Nginx et NPM : les erreurs sont toujours comptées lorsqu’ils sont inclus dans le scan (pas de on/off).",
@@ -826,22 +824,12 @@
     "depthLight": "Léger (500 lignes)",
     "depthNormal": "Normal (1000 lignes)",
     "depthDeep": "Approfondi (2000 lignes)",
-    "useExternalBases": "Utiliser des bases externes",
-    "useExternalBasesComingSoon": "À venir (CVE, threat intel)",
     "systemLogsLater": "Pour les logs des plugins système (host-system), on verra plus tard.",
     "save": "Sauvegarder",
     "saving": "Enregistrement…",
     "saved": "Configuration enregistrée",
-    "savedRefreshDashboard": "Configuration enregistrée. Actualisez la carte « Analyse / Journaux d'erreur » du tableau de bord pour lancer un nouveau scan.",
-    "pluginsMustBeEnabled": "Pour Apache et Nginx : le plugin doit être activé dans Paramètres > Plugins et le chemin de base doit contenir des fichiers d'erreur (ex. error.log).",
-    "inDevTitle": "En cours de développement",
-    "inDevDesc": "Cette fonctionnalité est en cours de développement. Elle permettra d'analyser vos logs pour détecter automatiquement les problèmes courants, les anomalies et les tendances.",
-    "autoAnalysis": "Analyse automatique",
-    "autoAnalysisDesc": "Activer l'analyse automatique des logs pour détecter les problèmes",
-    "anomalyDetection": "Détection d'anomalies",
-    "anomalyDetectionDesc": "Détecter automatiquement les comportements anormaux dans les logs",
-    "smartAlerts": "Alertes intelligentes",
-    "smartAlertsDesc": "Générer des alertes basées sur l'analyse des patterns"
+    "savedNextScan": "Configuration enregistrée. Le prochain passage sur la page Analyse lancera un nouveau scan.",
+    "pluginsMustBeEnabled": "Pour Apache et Nginx : le plugin doit être activé dans Paramètres > Plugins et le chemin de base doit contenir des fichiers d'erreur (ex. error.log)."
   },
   "notifications": {
     "title": "Notifications",
@@ -1445,7 +1433,8 @@
     "loadTimeSlow": "Lent, vérifier la charge serveur",
     "viewPluginLogs": "Voir les logs {{name}}",
     "fail2banTitle": "Fail2ban, gestion des bannissements",
-    "banviewrTitle": "BanviewR, fail2ban en lecture seule"
+    "banviewrTitle": "BanviewR, fail2ban en lecture seule",
+    "analysisTooltip": "Analyse des journaux (erreurs et entrées suspectes)"
   },
   "login": {
     "title": "Connexion",
@@ -3952,5 +3941,14 @@
     "compressedHelp": "Archive compressée : anciennes lignes, souvent supprimable",
     "rotated": "rotation",
     "rotatedHelp": "Ancienne copie après rotation : le fichier en cours porte le nom sans numéro"
+  },
+  "analysisPage": {
+    "title": "Analyse des journaux",
+    "subtitle": "Fichiers avec erreurs, codes HTTP 3xx/4xx/5xx et entrées suspectes",
+    "back": "Retour",
+    "settings": "Réglages",
+    "disabledTitle": "L'analyse des journaux est désactivée",
+    "disabledHint": "Un administrateur peut l'activer dans Administration > Analyse.",
+    "disabledHintAdmin": "Activez-la avec le bouton Réglages ci-dessus (Administration > Analyse)."
   }
 }

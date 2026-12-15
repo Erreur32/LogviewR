@@ -312,7 +312,7 @@
     "errorSummaryAnalyzeError": "Analysis failed: {{message}}",
     "errorSummaryAnalyzing": "Analyzing…",
     "errorSummaryAllAnalyzed": "All large files have been analyzed. Results appear above.",
-    "errorSummarySkippedLargeHint": "Large files are skipped in batch scan to keep the dashboard fast. You can launch a full analysis of all remaining large files below.",
+    "errorSummarySkippedLargeHint": "Large files are skipped in the batch scan to keep it fast. You can launch a full analysis of all remaining large files below.",
     "errorSummaryAnalyzeAllLarge": "Analyze all large files",
     "errorSummaryAnalyzeAllLargeTooltip": "Runs an individual analysis for all large files not yet analyzed. May take longer depending on file size.",
     "errorSummaryAnalyzeAllLargeSuccess": "Analysis complete for {{count}} large file(s). Results now appear in scan results above.",
@@ -336,7 +336,8 @@
     "searchHint": "Enter a term and click Search to scan all logs from active plugins.",
     "searchResultsSummary": "{{count}} result(s) in {{files}} file(s)",
     "searchFilesScanned": "{{count}} file(s) scanned",
-    "searchOccurrences": "{{count}} occurrence(s)"
+    "searchOccurrences": "{{count}} occurrence(s)",
+    "errorSummaryShowDetails": "Show error details"
   },
   "security": {
     "subTabs": {
@@ -792,19 +793,16 @@
   },
   "analysis": {
     "title": "Log Analysis",
-    "errorSummarySection": "Analysis / Error logs (dashboard)",
-    "errorSummaryDesc": "These settings control the \"Analysis / Error logs\" card on the dashboard.",
+    "errorSummarySection": "Analysis page",
+    "errorSummaryDesc": "These settings control the \"Analysis\" page (shield icon at the bottom left, next to Log stats).",
     "currentSearchWhatIsSearched": "Current search: for Apache, Nginx and NPM both error and access log files are scanned. Counted: [error]/[warn] and HTTP status codes 3xx, 4xx, 5xx.",
     "enableErrorSummary": "Enable error log analysis",
-    "enableErrorSummaryDesc": "Show the Analysis / Error logs card on the dashboard. Off by default. Options below are kept if you re-enable.",
+    "enableErrorSummaryDesc": "Shows the Analysis icon in the footer and allows the log scan. Off by default. Options below are kept if you re-enable.",
     "pluginsToInclude": "Plugins to include",
     "maxFilesPerPlugin": "Max files per plugin",
-    "maxFilesPerPluginDesc": "Maximum number of log files per plugin that will be scanned during each dashboard analysis. Higher values cover more files but can increase scan time.",
-    "linesPerFile": "Lines per file",
+    "maxFilesPerPluginDesc": "Maximum number of log files per plugin scanned each time the Analysis page runs a scan. Higher values cover more files but can increase scan time.",
     "maxFileSizeMb": "Max file size (MB)",
-    "maxFileSizeMbDesc": "Maximum size of a log file (in MB) that will be included in the dashboard analysis. Larger files are listed as \"too large\" and can be analyzed individually from the dashboard.",
-    "analyzeArchives": "Analyze archives (tar.gz)",
-    "analyzeArchivesDesc": "Not used yet — .tar.gz files are not analyzed.",
+    "maxFileSizeMbDesc": "Maximum size of a log file (in MB) included in the scan. Larger files are listed as \"too large\" and can be analyzed one by one from the Analysis page.",
     "securityCheckSection": "Security check",
     "securityCheckSectionDesc": "Depth controls how many lines are read per file. Suspicious entry options (403/401, injection, brute-force) apply to Apache, Nginx and NPM logs.",
     "webPluginsErrorsAlways": "For Apache, Nginx and NPM: errors are always counted when the plugin is included in the scan (no on/off).",
@@ -826,22 +824,12 @@
     "depthLight": "Light (500 lines)",
     "depthNormal": "Normal (1000 lines)",
     "depthDeep": "Deep (2000 lines)",
-    "useExternalBases": "Use external bases",
-    "useExternalBasesComingSoon": "Coming soon (CVE, threat intel)",
     "systemLogsLater": "For system log plugins (host-system), to be handled later.",
     "save": "Save",
     "saving": "Saving…",
     "saved": "Configuration saved",
-    "savedRefreshDashboard": "Configuration saved. Refresh the \"Analysis / Error logs\" card on the dashboard to run a new scan.",
-    "pluginsMustBeEnabled": "For Apache and Nginx: the plugin must be enabled in Settings > Plugins and the base path must contain error log files (e.g. error.log).",
-    "inDevTitle": "Under development",
-    "inDevDesc": "This feature is under development. It will allow you to analyze your logs to automatically detect common issues, anomalies and trends.",
-    "autoAnalysis": "Automatic analysis",
-    "autoAnalysisDesc": "Enable automatic log analysis to detect issues",
-    "anomalyDetection": "Anomaly detection",
-    "anomalyDetectionDesc": "Automatically detect abnormal behavior in logs",
-    "smartAlerts": "Smart alerts",
-    "smartAlertsDesc": "Generate alerts based on pattern analysis"
+    "savedNextScan": "Configuration saved. The next visit to the Analysis page runs a new scan.",
+    "pluginsMustBeEnabled": "For Apache and Nginx: the plugin must be enabled in Settings > Plugins and the base path must contain error log files (e.g. error.log)."
   },
   "notifications": {
     "title": "Notifications",
@@ -1446,7 +1434,8 @@
     "loadTimeSlow": "Slow, check server load",
     "viewPluginLogs": "View {{name}} logs",
     "fail2banTitle": "Fail2ban, ban management",
-    "banviewrTitle": "BanviewR, read-only fail2ban"
+    "banviewrTitle": "BanviewR, read-only fail2ban",
+    "analysisTooltip": "Log analysis (errors and suspicious entries)"
   },
   "login": {
     "title": "Login",
@@ -3953,5 +3942,14 @@
     "compressedHelp": "Compressed archive: old lines, often safe to delete",
     "rotated": "rotated",
     "rotatedHelp": "Old copy after rotation: the current file has the name without a number"
+  },
+  "analysisPage": {
+    "title": "Log analysis",
+    "subtitle": "Files with errors, HTTP 3xx/4xx/5xx codes and suspicious entries",
+    "back": "Back",
+    "settings": "Settings",
+    "disabledTitle": "Log analysis is disabled",
+    "disabledHint": "An administrator can enable it in Administration > Analysis.",
+    "disabledHintAdmin": "Enable it with the Settings button above (Administration > Analysis)."
   }
 }
