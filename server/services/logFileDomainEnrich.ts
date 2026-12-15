@@ -1,0 +1,122 @@
+/**
+ * Adds the site domain (web logs) or the machine name (system logs) to a list of log files.
+ * Shared by the dashboard "Largest log files" card and the Analysis page.
+ *
+ * - NPM: proxy-host-N -> first domain of proxy host N (database.sqlite next to the logs,
+ *   fail2ban's npmDataPath, then the NPM plugin's hosts for MySQL/MariaDB installs)
+ * - Apache: ServerName / ServerAlias of the vhost writing the file, else the file or dir name
+ * - Nginx: file or dir name
+ * - Still nothing (NPM / Nginx): read from the log lines, once per base file
+ * - host-system: name of the host machine
+ */
+
+import * as fsSync from 'node:fs';
+import * as path from 'node:path';
+import { PluginConfigRepository } from '../database/models/PluginConfig.js';
+import { readNpmProxyHosts } from '../routes/plugins.js';
+import { extractVhostFromLogPath, domainFromLogContent, baseLogName } from './logFileDomain.js';
+import { apacheVhostsByLogFile } from './apacheVhosts.js';
+import { readHostHostname, runningInDocker } from '../utils/hostHostname.js';
+
+export interface DomainEnrichable {
+    path: string;
+    pluginId: string;
+    domain?: string;
+    aliases?: string[];
+    machine?: string;
+}
+
+/** NPM proxy host id -> first domain (without www.), from NPM's database.sqlite. */
+async function npmDomainsFromSqlite(logsDir: string): Promise<Record<string, string>> {
+    const HOST_ROOT = process.env.HOST_ROOT_PATH || '/host';
+    const dbCandidates: string[] = [
+        // Standard NPM layout: database.sqlite is one level up from logs/
+        path.resolve(logsDir, '..', 'database.sqlite'),
+        path.join(logsDir, 'database.sqlite'),
+    ];
+    // fail2ban's npmDataPath setting (most explicit config), raw and Docker-resolved
+    const f2bSettings = PluginConfigRepository.findByPluginId('fail2ban')?.settings as Record<string, unknown> | undefined;
+    const rawNpmDataPath = f2bSettings?.npmDataPath as string | undefined;
+    if (rawNpmDataPath) {
+        dbCandidates.push(path.join(rawNpmDataPath, 'database.sqlite'));
+        if (!rawNpmDataPath.startsWith(HOST_ROOT)) {
+            dbCandidates.push(path.join(HOST_ROOT + rawNpmDataPath, 'database.sqlite'));
+        }
+    }
+
+    const idToDomain: Record<string, string> = {};
+    for (const dbPath of dbCandidates) {
+        if (!fsSync.existsSync(dbPath)) continue;
+        try {
+            const Database = (await import('better-sqlite3')).default;
+            const npmDb = new Database(dbPath, { readonly: true, fileMustExist: true });
+            const rows = npmDb.prepare('SELECT id, domain_names FROM proxy_host WHERE is_deleted=0').all() as { id: number; domain_names: string }[];
+            npmDb.close();
+            for (const row of rows) {
+                try {
+                    const names: string[] = JSON.parse(row.domain_names);
+                    if (names.length) idToDomain[String(row.id)] = names[0].replace(/^www\./, '').toLowerCase();
+                } catch { /* bad JSON */ }
+            }
+            break; // found and read successfully
+        } catch { /* DB unreadable: try next candidate */ }
+    }
+    return idToDomain;
+}
+
+async function enrichNpm(files: DomainEnrichable[]): Promise<void> {
+    if (files.length === 0) return;
+    let idToDomain = await npmDomainsFromSqlite(path.dirname(files[0].path));
+    // No database.sqlite next to the logs (NPM on MySQL/MariaDB): use the NPM plugin's
+    // hosts, read from its database.sqlite or its generated nginx/proxy_host/*.conf files
+    if (Object.keys(idToDomain).length === 0) {
+        try {
+            idToDomain = {};
+            for (const host of readNpmProxyHosts() ?? []) {
+                if (host.domains[0]) idToDomain[String(host.id)] = host.domains[0];
+            }
+        } catch { /* unreadable: no domain for NPM */ }
+    }
+    for (const file of files) {
+        const m = path.basename(file.path).match(/^proxy-host-(\d+)/i);
+        if (m) file.domain = idToDomain[m[1]];
+    }
+}
+
+async function enrichApacheNginx(files: DomainEnrichable[]): Promise<void> {
+    const apacheVhosts = files.some(f => f.pluginId === 'apache') ? await apacheVhostsByLogFile() : new Map();
+    for (const file of files) {
+        const vhost = file.pluginId === 'apache' ? apacheVhosts.get(baseLogName(file.path)) : undefined;
+        file.domain = vhost?.serverName ?? extractVhostFromLogPath(file.path);
+        file.aliases = vhost?.aliases?.length ? vhost.aliases : undefined;
+    }
+}
+
+/**
+ * Sets `domain` / `aliases` on every web log file of `files` (NPM, Apache, Nginx), from
+ * configs only. Then call enrichDomainsFromContent on the files actually shown.
+ */
+export async function enrichFileDomains<T extends DomainEnrichable>(files: T[]): Promise<void> {
+    await enrichNpm(files.filter(f => f.pluginId === 'npm'));
+    await enrichApacheNginx(files.filter(f => f.pluginId === 'apache' || f.pluginId === 'nginx'));
+}
+
+/** Content fallback for NPM / Nginx files still without a domain, read once per base file. */
+export async function enrichDomainsFromContent<T extends DomainEnrichable>(files: T[]): Promise<void> {
+    const contentDomains = new Map<string, Promise<string | undefined>>();
+    await Promise.all(files
+        .filter(f => !f.domain && (f.pluginId === 'npm' || f.pluginId === 'nginx'))
+        .map(async f => {
+            const key = path.join(path.dirname(f.path), baseLogName(f.path));
+            if (!contentDomains.has(key)) contentDomains.set(key, domainFromLogContent(f.path));
+            f.domain = await contentDomains.get(key);
+        }));
+}
+
+/** System logs have no domain: sets the name of the machine they come from. */
+export async function enrichMachineName<T extends DomainEnrichable>(files: T[]): Promise<void> {
+    const systemFiles = files.filter(f => f.pluginId === 'host-system');
+    if (systemFiles.length === 0) return;
+    const machine = await readHostHostname(runningInDocker());
+    for (const f of systemFiles) f.machine = machine;
+}

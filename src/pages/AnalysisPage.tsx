@@ -70,7 +70,6 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = ({ onBack, onOpenFile, 
                     </div>
                 ) : enabled === true && (
                     <ErrorFilesCard
-                        defaultExpanded
                         onOpenFile={onOpenFile}
                         onNavigateToAnalysis={onOpenSettings}
                     />

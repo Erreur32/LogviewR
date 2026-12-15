@@ -142,7 +142,7 @@ The generator splits the line into tokens and recognises bracketed and ISO times
 
 ## Error summary
 
-**Analysis** page (`/analysis`, shield icon at the bottom left of the footer, next to the Log stats icon; shown only when the analysis is enabled). Until v0.18.7 it was a dashboard card. The scan runs when the page is opened, never on the dashboard. It scans log files of the selected plugins and counts, per file, `[error]` / `[warn]` tags and, for Apache, Nginx and NPM, HTTP 3xx, 4xx and 5xx codes. It lists unique messages per severity, the top errors and suspicious entries (403/401, injection patterns, brute force).
+**Analysis** page (`/analysis`, shield icon at the bottom left of the footer, next to the Log stats icon; shown only when the analysis is enabled). Until v0.18.7 it was a dashboard card. The scan runs when the page is opened, never on the dashboard. It scans log files of the selected plugins and counts, per file, `[error]` / `[warn]` tags and, for Apache, Nginx and NPM, HTTP 3xx, 4xx and 5xx codes. One row per file (size, name, domain with favicon or machine name, error count); hovering a row shows the unique messages per severity, the top errors and suspicious entries (403/401, injection patterns, brute force).
 
 - Results are cached 60 s; the refresh button (**Run a new scan (refresh results)**) forces a new scan.
 - `.gz`, `.tgz` and rotated `.log.N` files are skipped.

@@ -730,6 +730,15 @@ const App: React.FC = () => {
             </div>
           ) : (
             <>
+              {/* Accès rapide (favoris / récents), en premier */}
+              <div className="mb-8">
+                <LogHistoryCard
+                  onOpenLog={(entry) => {
+                    navigate(`/log/${entry.pluginId}?file=${encodeURIComponent(entry.filePath)}`);
+                  }}
+                />
+              </div>
+
               {/* Recherche globale dans tous les logs actifs */}
               <div className="mb-8">
                 <DashboardSearchCard
@@ -761,14 +770,6 @@ const App: React.FC = () => {
                 </div>
               )}
 
-              {/* Historique des logs */}
-              <div className="mb-8">
-                <LogHistoryCard
-                  onOpenLog={(entry) => {
-                    navigate(`/log/${entry.pluginId}?file=${encodeURIComponent(entry.filePath)}`);
-                  }}
-                />
-              </div>
 
               {/* Statistiques rapides des plugins de logs (repliées par défaut) */}
               <QuickPluginStatsCard />
