@@ -2725,7 +2725,7 @@ export class Fail2banPlugin extends BasePlugin {
             res.json({ success: true, result: this.syncService?.getStatus() ?? { phase: 'idle', message: '', detail: '', progress: -1, updatedAt: 0 } });
         });
 
-        router.get('/audit', requireAuth, auditRateLimit, asyncHandler(async (req, res) => {
+        router.get('/audit', auditRateLimit, requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const limit      = intQuery(req.query.limit, 200, 1, 1000);
             const daysParam  = Number.parseInt(String(req.query.days  ?? '0'),  10);
@@ -3007,7 +3007,7 @@ export class Fail2banPlugin extends BasePlugin {
         // GET /audit/attempts  — historique des tentatives (Found events) depuis fail2ban.log.
         // Appelé uniquement par l'UI quand le filtre "tentatives" est activé
         // (pas de fetch par défaut → zéro coût tant que l'utilisateur n'active pas ce filtre).
-        router.get('/audit/attempts', requireAuth, auditRateLimit, asyncHandler(async (req, res) => {
+        router.get('/audit/attempts', auditRateLimit, requireAuth, asyncHandler(async (req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             const days  = Math.max(1, Math.min(Number.parseInt(String(req.query.days  ?? '1'),  10), 30));
             const limit = intQuery(req.query.limit, 200, 1, 500);
@@ -3429,7 +3429,7 @@ export class Fail2banPlugin extends BasePlugin {
         }));
 
         // GET /firewall-audit — cohérence fail2ban ↔ iptables ↔ ipset/nftables (lecture seule, suggestions uniquement)
-        router.get('/firewall-audit', requireAuth, auditRateLimit, asyncHandler(async (_req, res) => {
+        router.get('/firewall-audit', auditRateLimit, requireAuth, asyncHandler(async (_req, res) => {
             if (!this.isEnabled()) throw createError('Plugin disabled', 503, 'PLUGIN_DISABLED');
             if (!this.client) return res.json({ success: true, result: { ok: false, error: 'client not initialized' } });
             const _cached = this._cachePeek<unknown>('firewall:audit', 30_000);

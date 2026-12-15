@@ -47,6 +47,24 @@ function stopSubscriptions(ws: ClientWebSocket): void {
     ws.subscriptions?.clear();
 }
 
+/** Why this socket cannot take one more subscription for `fileId`, or null */
+function slotRefusal(ws: ClientWebSocket, fileId: string): string | null {
+    if (ws.subscriptions?.has(fileId)) return 'Already subscribed to this file';
+    if ((ws.subscriptions?.size ?? 0) >= MAX_SUBSCRIPTIONS_PER_SOCKET) return 'Too many active subscriptions';
+    return null;
+}
+
+/** Same rule as the HTTP read routes: only files under the plugin's log directories, no '..' segment */
+function pathRefusal(pluginId: string, filePath: unknown): string | null {
+    const plugin = pluginManager.getPlugin(pluginId);
+    if (!isLogSourcePlugin(plugin) || typeof filePath !== 'string'
+        || filePath.split(/[\\/]/).includes('..')
+        || !isPathUnderRoots(filePath, allowedLogRoots(pluginId, plugin))) {
+        return new LogPathDeniedError().message;
+    }
+    return null;
+}
+
 /** True when the socket went over its message budget for the current window */
 function overRateLimit(ws: ClientWebSocket, now: number): boolean {
     if (now - (ws.msgWindowStart ?? 0) > WS_RATE_WINDOW_MS) {
@@ -213,26 +231,9 @@ class LogViewerWebSocketService {
         const { fileId, pluginId, filePath, logType, follow = true, fromLine = 0 } = message;
 
         try {
-            // Check if already subscribed
-            if (ws.subscriptions?.has(fileId)) {
-                this.sendMessage(ws, {
-                    type: 'error',
-                    fileId,
-                    message: 'Already subscribed to this file'
-                });
-                return;
-            }
-            // Same rule as the HTTP read routes: only files under the plugin's configured log directories
-            const plugin = pluginManager.getPlugin(pluginId);
-            // '..' segments are refused outright, like validatePathSafe on the HTTP side
-            if (!isLogSourcePlugin(plugin) || typeof filePath !== 'string'
-                || filePath.split(/[\\/]/).includes('..')
-                || !isPathUnderRoots(filePath, allowedLogRoots(pluginId, plugin))) {
-                this.sendMessage(ws, {
-                    type: 'error',
-                    fileId,
-                    message: new LogPathDeniedError().message
-                });
+            const refused = slotRefusal(ws, fileId) ?? pathRefusal(pluginId, filePath);
+            if (refused) {
+                this.sendMessage(ws, { type: 'error', fileId, message: refused });
                 return;
             }
 
@@ -247,14 +248,10 @@ class LogViewerWebSocketService {
                 return;
             }
 
-            // Checked after the last await: concurrent subscribes would all pass an earlier check
-            if (ws.readyState !== WebSocket.OPEN || ws.subscriptions?.has(fileId)
-                || (ws.subscriptions?.size ?? 0) >= MAX_SUBSCRIPTIONS_PER_SOCKET) {
-                this.sendMessage(ws, {
-                    type: 'error',
-                    fileId,
-                    message: ws.subscriptions?.has(fileId) ? 'Already subscribed to this file' : 'Too many active subscriptions'
-                });
+            // Checked again after the last await: concurrent subscribes all passed the first check
+            const lateRefusal = slotRefusal(ws, fileId);
+            if (lateRefusal || ws.readyState !== WebSocket.OPEN) {
+                this.sendMessage(ws, { type: 'error', fileId, message: lateRefusal ?? 'Socket closed' });
                 return;
             }
 

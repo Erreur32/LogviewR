@@ -512,6 +512,27 @@ export class LogReaderService {
             if (!timer && !stopped) timer = setInterval(() => { void readNewLines(); }, pollInterval);
         };
 
+        /** Read and deliver what was appended since lastSize (restart from the top after a truncation) */
+        const readPass = async (): Promise<void> => {
+            const stats = await fs.stat(filePath);
+            if (stats.size < lastSize) {
+                lastSize = 0;
+                currentLineNumber = startLineNumber;
+                pending = true;
+                return;
+            }
+            if (stats.size === lastSize) return;
+            const stream = createReadStream(filePath, { encoding, start: lastSize, end: stats.size - 1 });
+            const rl = createInterface({ input: stream, crlfDelay: Infinity });
+            for await (const line of rl) {
+                if (stopped) { rl.close(); stream.destroy(); return; }
+                currentLineNumber++;
+                callback({ line, lineNumber: currentLineNumber, filePath });
+            }
+            lastSize = stats.size;
+            errorCount = 0;
+        };
+
         const readNewLines = async (): Promise<void> => {
             // One read at a time per follow; a change during a read triggers one more pass
             if (reading) { pending = true; return; }
@@ -519,24 +540,7 @@ export class LogReaderService {
             try {
                 do {
                     pending = false;
-                    if (stopped) return;
-                    const stats = await fs.stat(filePath);
-                    if (stats.size > lastSize) {
-                        const stream = createReadStream(filePath, { encoding, start: lastSize, end: stats.size - 1 });
-                        const rl = createInterface({ input: stream, crlfDelay: Infinity });
-                        for await (const line of rl) {
-                            if (stopped) { rl.close(); stream.destroy(); return; }
-                            currentLineNumber++;
-                            callback({ line, lineNumber: currentLineNumber, filePath });
-                        }
-                        lastSize = stats.size;
-                        errorCount = 0;
-                    } else if (stats.size < lastSize) {
-                        // Truncated or rotated: start again from the top
-                        lastSize = 0;
-                        currentLineNumber = startLineNumber;
-                        pending = true;
-                    }
+                    if (!stopped) await readPass();
                 } while (pending && !stopped);
             } catch (error) {
                 errorCount++;

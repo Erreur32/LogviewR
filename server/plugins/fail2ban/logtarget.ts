@@ -23,8 +23,11 @@ export function isAllowedLogtarget(value: unknown): value is string {
 export function disallowedLogtargets(content: string): string[] {
     const bad: string[] = [];
     for (const line of content.split(/\r?\n/)) {
-        const m = /^\s*logtarget\s*=\s*(.*?)\s*$/i.exec(line);
-        if (m && !isAllowedLogtarget(m[1])) bad.push(m[1]);
+        // No regex: a `\s*(.*?)\s*$` pattern backtracks polynomially on long runs of spaces
+        const eq = line.indexOf('=');
+        if (eq < 0 || line.slice(0, eq).trim().toLowerCase() !== 'logtarget') continue;
+        const value = line.slice(eq + 1).trim();
+        if (!isAllowedLogtarget(value)) bad.push(value);
     }
     return bad;
 }
