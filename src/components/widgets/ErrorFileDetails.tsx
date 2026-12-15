@@ -112,6 +112,9 @@ export const ErrorFileDetailsModal: React.FC<ErrorFileDetailsModalProps> = ({ fi
                             <p className="text-xs text-gray-500 font-mono break-all">{file.filePath}</p>
                             <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-gray-300">
                                 {file.fileSizeBytes != null && <span className="text-yellow-400">{formatBytes(file.fileSizeBytes)}</span>}
+                                {file.analyzedLastLines != null && (
+                                    <span className="text-gray-400">{t('dashboard.errorSummaryAnalyzedLastLines', { count: file.analyzedLastLines.toLocaleString() })}</span>
+                                )}
                                 {file.domain && (
                                     <span className="flex items-center gap-1.5">
                                         <DomainInitial domain={file.domain} size={14} />

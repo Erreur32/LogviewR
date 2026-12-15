@@ -14,11 +14,8 @@ const MCP_ENABLED_KEY = 'mcp_enabled';
 const MCP_HTTP_ENABLED_KEY = 'mcp_http_enabled';
 const MCP_HTTP_ALLOWED_IPS_KEY = 'mcp_http_allowed_ips';
 const MCP_LAST_SEEN_KEY = 'mcp_last_seen';
-const MCP_WRITE_ENABLED_KEY = 'mcp_write_enabled';
-const MCP_APPROVAL_MODE_KEY = 'mcp_approval_mode';
 export const MCP_DISABLED_MESSAGE = 'MCP is disabled from the LogviewR admin panel: enable it before retrying.';
 export const MCP_HTTP_DISABLED_MESSAGE = 'MCP remote HTTP access is disabled from the LogviewR admin panel: enable it before retrying.';
-export const MCP_WRITE_DISABLED_MESSAGE = 'MCP write actions are disabled from the LogviewR admin panel (Settings > MCP): enable them before retrying.';
 
 /**
  * Applied when no /mcp allowlist is configured: loopback + private LAN ranges only.
@@ -27,15 +24,6 @@ export const MCP_WRITE_DISABLED_MESSAGE = 'MCP write actions are disabled from t
 export const MCP_DEFAULT_PRIVATE_RANGES = [
     '127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '::1', 'fc00::/7', 'fe80::/10',
 ];
-
-/**
- * Which write tools need a human approval in the LogviewR UI before running:
- * - 'weakening' (default): actions that lower protection (unban, jail stop)
- * - 'all': every write tool
- * - 'none': legacy behavior, confirm:true from the agent is enough
- */
-export type McpApprovalMode = 'weakening' | 'all' | 'none';
-export const MCP_APPROVAL_MODES: readonly McpApprovalMode[] = ['weakening', 'all', 'none'];
 
 /** Absence of the key means disabled — MCP is opt-in and must be enabled explicitly from the admin panel. */
 export function isMcpEnabled(): boolean {
@@ -53,28 +41,6 @@ export function isMcpHttpEnabled(): boolean {
 
 export function setMcpHttpEnabled(enabled: boolean): boolean {
     return AppConfigRepository.set(MCP_HTTP_ENABLED_KEY, enabled ? 'true' : 'false');
-}
-
-/**
- * Global kill switch for every MCP write tool (both transports). Off by default: log content
- * reaching the agent is attacker-controlled (User-Agent, URLs, whois), so an indirect prompt
- * injection must not be able to drive fail2ban unless the admin opted in.
- */
-export function isMcpWriteEnabled(): boolean {
-    return AppConfigRepository.get(MCP_WRITE_ENABLED_KEY) === 'true';
-}
-
-export function setMcpWriteEnabled(enabled: boolean): boolean {
-    return AppConfigRepository.set(MCP_WRITE_ENABLED_KEY, enabled ? 'true' : 'false');
-}
-
-export function getMcpApprovalMode(): McpApprovalMode {
-    const raw = AppConfigRepository.get(MCP_APPROVAL_MODE_KEY);
-    return MCP_APPROVAL_MODES.includes(raw as McpApprovalMode) ? (raw as McpApprovalMode) : 'weakening';
-}
-
-export function setMcpApprovalMode(mode: McpApprovalMode): boolean {
-    return AppConfigRepository.set(MCP_APPROVAL_MODE_KEY, mode);
 }
 
 /** Allowlist actually enforced on /mcp: the configured one, or private ranges when nothing is configured. */

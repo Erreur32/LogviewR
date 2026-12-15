@@ -7,7 +7,7 @@
 
 <img src="LogviewR_banner.svg" alt="LogviewR" width="512" height="256" />
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.18.15-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.18.16-111827?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-DEVELOPMENT-374151?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
@@ -375,8 +375,8 @@ Since v0.18.3 the app runs as uid/gid **65532** by default. The image's `node` u
 ### Guides
 
 - **[Fail2ban with BanviewR](Docs/BANVIEWR.md)** - move to BanviewR in 4 steps: install, token, setup, where each old tab went
-- **[MCP Server](Docs/MCP_SERVER.md)** - control fail2ban and query logs from an AI agent (Claude Code, Claude Desktop, etc.)
-  - ⚠️ With the default approval mode, agent bans run without human approval. If you reach your server from outside, add your public IP to the trusted list (Settings > Analysis) or set the MCP approval mode to "all writes", otherwise a manipulated agent could ban your own IP. See [Prompt injection and write actions](Docs/MCP_SERVER.md#prompt-injection-and-write-actions).
+- **[MCP Server](Docs/MCP_SERVER.md)** - read-only: query fail2ban state and logs from an AI agent (Claude Code, Claude Desktop, etc.)
+  - Since v0.18.16 there is no MCP write tool (no ban, unban or jail start/stop): bans are handled by BanviewR. Log content stays untrusted data for the agent, see [Prompt injection](Docs/MCP_SERVER.md#prompt-injection).
 - **[REST API index](Docs/API.md)** - every route group with its auth and rate limit, response envelope, WebSocket paths
 - **[Log viewer](Docs/LOG_VIEWER.md)** - sources, filters, live tail, search across all logs, custom regex and generator, error summary
 - **[Security](Docs/SECURITY.md)** - login lockout, audit log, trusted IPs, reverse proxy, hardening checklist

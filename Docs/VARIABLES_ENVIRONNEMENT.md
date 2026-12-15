@@ -49,9 +49,9 @@ Details, client setup and security model: [MCP_SERVER.md](./MCP_SERVER.md).
 
 | Variable | Default | Effect |
 |---|---|---|
-| `LOGVIEWR_MCP_ACTOR` | `unknown-mcp-agent` | stdio transport: actor name recorded in the audit trail for write actions. HTTP calls use `http:<token name>` instead. |
-| `LOGVIEWR_MCP_SCOPE` | `read` | stdio transport: only `read_write` enables write tools (ban/unban, start/stop jail); any other value means read-only. Write actions also need to be enabled in Settings > MCP. |
-| `LOGVIEWR_MCP_WRITE_RATE_LIMIT` | `5` | Max confirmed write actions per 60 s window. |
+| `LOGVIEWR_MCP_ACTOR` | `unknown-mcp-agent` | stdio transport: actor name identifying the stdio caller (audit trail, `logviewr://mcp/audit/recent`). HTTP calls use `http:<token name>` instead. |
+| `LOGVIEWR_MCP_SCOPE` | none | Ignored since v0.18.16: every MCP tool is read-only. |
+| `LOGVIEWR_MCP_WRITE_RATE_LIMIT` | none | Ignored since v0.18.16 (no MCP write tool left). |
 | `LOGVIEWR_MCP_TOKEN` | none | Not read by LogviewR: client-side variable used in the MCP client config examples to hold the HTTP bearer token. |
 | `MCP_HTTP_ALLOWED_IPS` | none (private LAN ranges and loopback when no allowlist exists at all) | Comma-separated IPs/CIDRs allowed on `/mcp`, merged with the allowlist set in Settings > MCP (cannot be relaxed from the UI). Has no effect while the HTTP transport is disabled (default). |
 | `MCP_HTTP_ALLOWED_ORIGINS` | none | Comma-separated `Origin` values accepted on `/mcp`, only for browser-based clients (DNS rebinding protection). Native clients send no `Origin`. |

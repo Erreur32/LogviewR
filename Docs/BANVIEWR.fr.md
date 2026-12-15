@@ -34,7 +34,8 @@ Le plugin Fail2ban intégré à LogviewR fonctionne encore en 0.17, mais **il es
 | **0.17.3** | Une fois le plugin Fail2ban désactivé, `/fail2ban` est servi par BanviewR. Les anciens liens `/banviewr` y redirigent. |
 | **0.17.4, 0.17.5** | Icône BanviewR dans l'en-tête (résumé sur 24 h), carte BanviewR sur le tableau de bord, graphique « Bans dans le temps ». |
 | **0.17.6** (dernière version) | Drapeaux affichés en images, une couleur par machine, le jeton doit commencer par `bvr_`. |
-| **0.18.0** | Le plugin Fail2ban est retiré, avec ses capteurs MQTT, ses métriques Prometheus, les événements webhook `ban` et les outils MCP `f2b_*`. |
+| **0.18.16** | Les outils MCP `f2b_*` d'écriture (ban, unban, démarrage et arrêt de jail) sont retirés : le MCP est en lecture seule. |
+| **Plus tard** | Le plugin Fail2ban est retiré, avec ses capteurs MQTT, ses métriques Prometheus, les événements webhook `ban` et les outils MCP `f2b_*` de lecture. |
 
 ## Mise en place en 4 étapes
 
@@ -120,7 +121,7 @@ Les badges « IP bannie » du visualiseur de logs viennent de BanviewR dès que 
 - **Une fois migré** (plugin Fail2ban désactivé), LogviewR arrête ses capteurs MQTT fail2ban, ses métriques Prometheus fail2ban et ses événements webhook `ban`. Les outils MCP `f2b_*` ne voient plus que l'historique déjà importé.
 - **BanviewR** prend le relais : il sait envoyer chaque nouveau ban et chaque action vers un broker MQTT (**Administration → Notifications**), sous forme d'événements.
 - LogviewR garde ses propres statistiques de logs (MQTT, API) : elles ne changent pas.
-- **En 0.18.0**, le plugin Fail2ban est retiré, avec ces capteurs, ces métriques, le webhook `ban` et les outils MCP `f2b_*`.
+- **Depuis 0.18.16**, les outils MCP `f2b_*` d'écriture ont disparu. **Plus tard**, le plugin Fail2ban sera retiré, avec ces capteurs, ces métriques, le webhook `ban` et les outils MCP `f2b_*` de lecture.
 
 ## En cas de problème
 

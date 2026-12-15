@@ -47,6 +47,8 @@ export interface ErrorFileSummary {
     aliases?: string[];
     /** System logs: name of the machine */
     machine?: string;
+    /** Single-file analysis kept only the newest lines (their number) */
+    analyzedLastLines?: number;
 }
 
 /** 403/401, injection-pattern, and bruteforce findings (access log plugins only, when securityCheckEnabled). */

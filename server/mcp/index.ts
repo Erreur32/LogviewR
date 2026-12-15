@@ -3,8 +3,7 @@
  * LogviewR MCP server entrypoint (stdio transport)
  *
  * Launched by the MCP client (Claude Code / Claude Desktop config), not by
- * `npm run dev`. Exposes read-only fail2ban tools plus confirm+audit gated
- * write tools. See server/mcp/auditGate.ts and CLAUDE.md for conventions.
+ * `npm run dev`. Exposes read-only tools only (logs, fail2ban state, favicons).
  */
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';

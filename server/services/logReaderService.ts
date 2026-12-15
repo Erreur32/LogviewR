@@ -12,6 +12,7 @@ import { createInterface } from 'readline';
 import * as zlib from 'node:zlib';
 import * as path from 'node:path';
 import { pipeline } from 'stream/promises';
+import type { Readable } from 'node:stream';
 
 export interface FileInfo {
     path: string;
@@ -183,8 +184,10 @@ export class LogReaderService {
                 return lines;
             }
 
-            // Handle compressed files
+            // Handle compressed files. Every stream opened here is destroyed in the finally below:
+            // leaving the loop early (maxLines) would otherwise keep a paused stream and its fd open.
             let stream: NodeJS.ReadableStream;
+            const opened: Array<{ destroy(): void }> = [];
             if (fileInfo.compressed) {
                 if (!readCompressed) {
                     // Compressed files are not supported when readCompressed is false
@@ -196,7 +199,9 @@ export class LogReaderService {
                 if (ext === '.gz') {
                     // Use zlib to decompress .gz files
                     const fileStream = createReadStream(filePath);
-                    stream = fileStream.pipe(zlib.createGunzip());
+                    const gunzip = zlib.createGunzip();
+                    opened.push(fileStream, gunzip);
+                    stream = fileStream.pipe(gunzip);
                 } else {
                     // Other compression formats (.bz2, .xz) are not supported yet
                     return lines;
@@ -204,6 +209,7 @@ export class LogReaderService {
             } else {
                 // Regular uncompressed file
                 stream = createReadStream(filePath, { encoding });
+                opened.push(stream as Readable);
             }
 
             // Create readline interface
@@ -254,6 +260,9 @@ export class LogReaderService {
                 }
                 // Re-throw other errors
                 throw readError;
+            } finally {
+                rl.close();
+                for (const s of opened) s.destroy();
             }
 
             // If we had a decompression error, handle it
@@ -337,9 +346,10 @@ export class LogReaderService {
         for await (const line of rl) {
             lineNumber++;
             sliding.push({ line, lineNumber, filePath });
-            if (sliding.length > maxLines) sliding.shift();
+            // Trim in batches: shift() per line is O(n) on large arrays
+            if (sliding.length >= maxLines * 2) sliding.splice(0, sliding.length - maxLines);
         }
-        return sliding;
+        return sliding.length > maxLines ? sliding.slice(-maxLines) : sliding;
     }
 
     /**

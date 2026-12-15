@@ -34,7 +34,8 @@ The Fail2ban plugin built into LogviewR still works in 0.17, but **it is depreca
 | **0.17.3** | Once the Fail2ban plugin is off, `/fail2ban` is served by BanviewR. Old `/banviewr` links redirect there. |
 | **0.17.4, 0.17.5** | BanviewR icon in the header (24 h summary), BanviewR card on the dashboard, "Bans over time" chart. |
 | **0.17.6** (last release) | Flags shown as images, one color per machine, the token must start with `bvr_`. |
-| **0.18.0** | The Fail2ban plugin is removed, with its MQTT sensors, Prometheus metrics, `ban` webhook events and `f2b_*` MCP tools. |
+| **0.18.16** | The `f2b_*` MCP write tools (ban, unban, jail start/stop) are removed: MCP is read-only. |
+| **Later** | The Fail2ban plugin is removed, with its MQTT sensors, Prometheus metrics, `ban` webhook events and `f2b_*` MCP read tools. |
 
 ## Setup in 4 steps
 
@@ -120,7 +121,7 @@ The log viewer's "banned IP" badges come from BanviewR as soon as the integratio
 - **Once migrated** (Fail2ban plugin off), LogviewR stops its fail2ban MQTT sensors, its Prometheus fail2ban metrics and its `ban` webhook events. The `f2b_*` MCP tools only see the history already imported.
 - **BanviewR** handles that itself: it can send each new ban and each action to an MQTT broker (**Administration → Notifications**), as events.
 - LogviewR keeps its own log stats (MQTT, API): they do not change.
-- **In 0.18.0**, the Fail2ban plugin is removed, with these sensors, metrics, the `ban` webhook and the `f2b_*` MCP tools.
+- **Since 0.18.16**, the `f2b_*` MCP write tools are gone. **Later**, the Fail2ban plugin is removed, with these sensors, metrics, the `ban` webhook and the `f2b_*` MCP read tools.
 
 ## Troubleshooting
 

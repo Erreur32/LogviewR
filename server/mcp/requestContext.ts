@@ -5,7 +5,7 @@
  * (LOGVIEWR_MCP_ACTOR) was enough to identify the caller. The HTTP transport
  * shares one process across many concurrent requests, each authenticated by
  * a different bearer token: AsyncLocalStorage carries that token's identity
- * through to auditGate.ts without threading it through every tool handler.
+ * to the tool handlers and the audit trail without threading it through every call.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
