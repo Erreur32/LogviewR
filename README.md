@@ -7,7 +7,7 @@
 
 <img src="LogviewR_banner.svg" alt="LogviewR" width="512" height="256" />
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.18.1-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.18.2-111827?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-DEVELOPMENT-374151?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
@@ -60,6 +60,7 @@
 <summary><strong>🖥️ Host System</strong> - Linux/Unix system logs</summary>
 
 - Syslog, auth, kernel, daemon, mail, custom logs
+- Nextcloud: `nextcloud.log` (JSON: level, app, user, IP, URL, exception) and occ maintenance scripts (`date [LEVEL] message`), `/var/log/nextcloud/` scanned
 - Automatic Docker environment detection
 - RFC 3164 / RFC 5424 support
 - Configurable base path (`/var/log` or `/host/logs` in Docker)

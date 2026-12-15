@@ -60,6 +60,7 @@
 <summary><strong>🖥️ Host System</strong> — logs système Linux/Unix</summary>
 
 - Syslog, auth, kernel, daemon, mail, logs personnalisés
+- Nextcloud : `nextcloud.log` (JSON : niveau, app, utilisateur, IP, URL, exception) et scripts de maintenance occ (`date [NIVEAU] message`), dossier `/var/log/nextcloud/` scanné
 - Détection automatique de l'environnement Docker
 - Support RFC 3164 / RFC 5424
 - Chemin de base configurable (`/var/log` ou `/host/logs` en Docker)

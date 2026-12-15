@@ -162,6 +162,10 @@ Jan 1 12:00:00 hostname app[1234]: message
 - **KernLogParser** : Logs kernel (`/var/log/kern.log`)
 - **DaemonLogParser** : Logs daemon (`/var/log/daemon.log`)
 - **MailLogParser** : Logs mail (`/var/log/mail.log`)
+- **NextcloudLogParser** : logs Nextcloud (type `nextcloud`, fichiers nommés `nextcloud*`, le dossier `/var/log/nextcloud/` est scanné sur un niveau)
+  - `nextcloud.log` (JSON, une entrée par ligne) : niveaux 0 à 4 affichés debug, info, warn, error, crit ; colonnes timestamp, level, app, user, ipAddress, method, url, message ; les `--` sont ignorés ; une `exception` ajoute sa classe et son message au message
+  - Lignes de script `AAAA-MM-JJ HH:MM:SS [NIVEAU] message` (scripts de maintenance occ) ; les lignes de suite indentées restent brutes
+  - Le format script est aussi essayé en premier pour les fichiers de type inconnu
 
 ### Fonctions
 

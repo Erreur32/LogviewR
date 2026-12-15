@@ -13,6 +13,7 @@ import { MailLogParser } from './MailLogParser.js';
 import { Fail2banHostLogParser } from './Fail2banHostLogParser.js';
 import { CustomLogParser, type CustomParserConfig } from './CustomLogParser.js';
 import { parseJournaldJson, isJournaldJson } from './JournaldJsonParser.js';
+import { parseNextcloudLine, parseScriptLogLine } from './NextcloudLogParser.js';
 import { detectOS, getDefaultLogFiles, getDefaultFilePatterns } from './OSDetector.js';
 import { detectLogFormatFromLines, validateDetectedFormat } from './LogFormatDetector.js';
 import { logReaderService } from '../../services/logReaderService.js';
@@ -28,8 +29,14 @@ import { globToLogRegex } from '../../utils/globToRegex.js';
 const SYSTEM_BASE_FILE_TYPES = ['syslog', 'journald', 'auth', 'kern', 'daemon', 'mail', 'fail2ban'] as const;
 export type SystemBaseFileType = typeof SYSTEM_BASE_FILE_TYPES[number];
 
-const AUTO_DETECTED_FILE_TYPES = ['syslog', 'auth', 'kern', 'daemon', 'mail', 'fail2ban', 'custom'] as const;
+const AUTO_DETECTED_FILE_TYPES = ['syslog', 'auth', 'kern', 'daemon', 'mail', 'fail2ban', 'nextcloud', 'custom'] as const;
 export type AutoDetectedFileType = typeof AUTO_DETECTED_FILE_TYPES[number];
+
+/**
+ * Application folders of /var/log scanned one level deep even though host-system skips
+ * subdirectories: their files have a dedicated parser.
+ */
+const KNOWN_APP_LOG_DIRS = new Set(['nextcloud']);
 
 export interface HostSystemPluginConfig {
     // Catégorie 1 : Fichiers Système de Base
@@ -216,13 +223,14 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
             const actualPatterns = patterns.length > 0 ? patterns : this.getDefaultFilePatterns();
 
             const regexPatterns = actualPatterns.map(p => globToLogRegex(p));
+            const excludeFilters = (this.config?.settings as unknown as HostSystemPluginConfig | undefined)?.excludeFilters;
 
             // For host-system: only scan the base directory, not subdirectories
             // System log files are already detected via logging service detection
             // User can manually add files/directories if needed
             const scanDirectory = async (dir: string, depth: number = 0): Promise<void> => {
-                // Only scan base directory (depth 0), skip all subdirectories by default
-                if (depth > 0) {
+                // Only scan base directory (depth 0) and the known application folders (depth 1)
+                if (depth > 1) {
                     return;
                 }
 
@@ -231,7 +239,14 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                     
                     for (const entry of entries) {
                         const fullPath = path.join(dir, entry.name);
-                        
+
+                        if (depth === 0 && entry.isDirectory() && KNOWN_APP_LOG_DIRS.has(entry.name.toLowerCase())) {
+                            if (!this.shouldExcludeByFilters(fullPath, entry.name, true, excludeFilters)) {
+                                await scanDirectory(fullPath, depth + 1);
+                            }
+                            continue;
+                        }
+
                         // Check exclusion filters first (includes default directory exclusion for host-system)
                         if (this.shouldExclude(fullPath, entry.name, entry.isDirectory(), actualBasePath)) {
                             continue;
@@ -306,8 +321,8 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
             return null;
         }
 
-        // Check if line is JSON format (journald JSON) - auto-detect
-        if (isJournaldJson(line)) {
+        // Check if line is JSON format (journald JSON) - auto-detect (nextcloud.log is JSON too)
+        if (logType !== 'nextcloud' && isJournaldJson(line)) {
             const jsonResult = parseJournaldJson(line);
             if (jsonResult) {
                 return jsonResult;
@@ -342,18 +357,20 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                 return MailLogParser.parseMailLine(line);
             case 'fail2ban':
                 return Fail2banHostLogParser.parseFail2banLine(line);
+            case 'nextcloud':
+                return parseNextcloudLine(line);
             case 'custom':
                 if (customParserConfig) {
                     return CustomLogParser.parseCustomLine(line, customParserConfig);
                 }
-                // Fallback: try syslog format first, then raw message
-                return SyslogParser.parseSyslogLine(line) || {
+                // Fallback: "date [LEVEL] message" (shell scripts, strict), then syslog, then raw message
+                return parseScriptLogLine(line) || SyslogParser.parseSyslogLine(line) || {
                     message: line.trim(),
                     level: 'info'
                 };
             default:
-                // Try syslog format first, fallback to raw message
-                return SyslogParser.parseSyslogLine(line) || {
+                // "date [LEVEL] message" (shell scripts, strict), then syslog, then raw message
+                return parseScriptLogLine(line) || SyslogParser.parseSyslogLine(line) || {
                     message: line.trim(),
                     level: 'info'
                 };
@@ -375,6 +392,8 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                 return ['timestamp', 'hostname', 'service', 'level', 'action', 'ipAddress', 'queueId', 'message'];
             case 'fail2ban':
                 return ['timestamp', 'level', 'jail', 'action', 'ipAddress', 'message'];
+            case 'nextcloud':
+                return ['timestamp', 'level', 'app', 'user', 'ipAddress', 'method', 'url', 'message'];
             case 'custom':
             default:
                 return ['timestamp', 'level', 'message'];
@@ -783,6 +802,11 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
         // fail2ban patterns (check first, before generic auth/syslog fallbacks)
         if (baseFilename.startsWith('fail2ban')) {
             return 'fail2ban';
+        }
+
+        // Nextcloud: nextcloud.log (JSON), its archives and the occ maintenance script logs
+        if (baseFilename.startsWith('nextcloud')) {
+            return 'nextcloud';
         }
 
         // auth patterns (check first to avoid false matches)
