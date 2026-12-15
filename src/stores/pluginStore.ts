@@ -175,7 +175,7 @@ export const usePluginStore = create<PluginState>((set, get) => ({
             return Promise.resolve(); // Use cached data
         }
         // Concurrent callers (App + dashboard cards on mount) share the request in flight
-        if (pluginsInFlight && !force) return pluginsInFlight;
+        if (pluginsInFlight !== null && !force) return pluginsInFlight;
         const request = loadPlugins(set).finally(() => {
             if (pluginsInFlight === request) pluginsInFlight = null;
         });
