@@ -7,6 +7,7 @@
  * one row per user with the delete action in the fixed right column.
  */
 
+import { dateLocale } from '../utils/dateLocale';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Trash2, Shield, User as UserIcon, Users, Mail, Calendar, Clock, CheckCircle, XCircle, Loader2, RefreshCw } from 'lucide-react';
@@ -21,7 +22,7 @@ interface UsersPageProps {
 
 const formatDate = (dateString?: string): string => {
     if (!dateString) return '-';
-    try { return new Date(dateString).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }); }
+    try { return new Date(dateString).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' }); }
     catch { return '-'; }
 };
 

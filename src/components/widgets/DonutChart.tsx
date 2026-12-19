@@ -4,6 +4,7 @@
  * Pure SVG, no external dependencies. Displays two segments with legend.
  */
 
+import { useTranslation } from 'react-i18next';
 import React from 'react';
 
 interface DonutSegment {
@@ -27,11 +28,12 @@ export const DonutChart: React.FC<DonutChartProps> = ({
     centerLabel,
     centerValue
 }) => {
+    const { t } = useTranslation();
     const total = segments.reduce((s, seg) => s + seg.value, 0);
     if (total === 0) {
         return (
             <div className="flex items-center justify-center text-gray-500 text-sm" style={{ width: size, height: size }}>
-                No data
+                {t('charts.noData')}
             </div>
         );
     }

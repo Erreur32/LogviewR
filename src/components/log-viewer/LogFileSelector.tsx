@@ -490,9 +490,9 @@ export function LogFileSelector({
         if (isRotatedFile(filePath)) {
             const rotationNum = getRotationNumber(filePath);
             const isCompressed = filePath.endsWith('.gz');
-            return `#${rotationNum}${isCompressed ? ' (compressé)' : ''}`;
+            return `#${rotationNum}${isCompressed ? ` ${t('logFiles.compressedShort')}` : ''}`;
         }
-        return 'Actuel';
+        return t('logFiles.current');
     };
 
     // Auto-scroll to selected file and expand necessary categories/groups
@@ -552,13 +552,13 @@ export function LogFileSelector({
                         <div className="flex items-center justify-between mb-2">
                             <h3 className="text-base font-semibold text-white flex items-center gap-2">
                                 <FileText size={18} />
-                                Fichiers de logs ({readableFiles.length}
+                                {t('header.logFiles')} ({readableFiles.length}
                                 {unreadableFiles.length > 0 && (
                                     <span className="text-gray-500">/{files.length}</span>
                                 )})
                             </h3>
                             {unreadableFiles.length > 0 && (
-                                <Tooltip content={showUnreadable ? 'Masquer les fichiers non accessibles' : 'Afficher les fichiers non accessibles'}>
+                                <Tooltip content={showUnreadable ? t('logFiles.hideUnreadable') : t('logFiles.showUnreadable')}>
                                     <button
                                         onClick={() => setShowUnreadable(!showUnreadable)}
                                         className="text-xs px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 flex items-center gap-1 transition-colors cursor-help"
@@ -566,12 +566,12 @@ export function LogFileSelector({
                                         {showUnreadable ? (
                                             <>
                                                 <EyeOff size={12} />
-                                                Masquer
+                                                {t('common.hide')}
                                             </>
                                         ) : (
                                             <>
                                                 <Eye size={12} />
-                                                Voir ({unreadableFiles.length})
+                                                {t('common.show')} ({unreadableFiles.length})
                                             </>
                                         )}
                                     </button>
@@ -594,7 +594,7 @@ export function LogFileSelector({
                     <button
                         onClick={onToggleCollapse}
                         className={`p-2 rounded-lg hover:bg-gray-800 transition-colors ${collapsed ? 'w-full' : 'ml-2'}`}
-                        title={collapsed ? 'Afficher le menu' : 'Masquer le menu'}
+                        title={collapsed ? t('logFiles.showMenu') : t('logFiles.hideMenu')}
                     >
                         {collapsed ? (
                             <Menu size={18} className="text-gray-400" />
@@ -610,7 +610,7 @@ export function LogFileSelector({
                 <div className="max-h-[600px] overflow-y-auto">
                 {groupedParsedFiles.length === 0 && groupedUnparsedFiles.length === 0 ? (
                     <div className="p-8 text-center text-gray-500">
-                        Aucun fichier disponible
+                        {t('logFiles.none')}
                     </div>
                 ) : (
                     <div className="divide-y divide-gray-800">
@@ -708,7 +708,7 @@ export function LogFileSelector({
                                                                             <Lock size={16} className="text-gray-600 cursor-help" />
                                                                         </Tooltip>
                                                                     ) : isCompressedFile(currentFile?.path || '') ? (
-                                                                        <Tooltip content="Fichier compressé (.gz)">
+                                                                        <Tooltip content={t('logFiles.compressed')}>
                                                                             <Archive size={16} className="text-orange-500 cursor-help" />
                                                                         </Tooltip>
                                                                     ) : (
@@ -747,17 +747,17 @@ export function LogFileSelector({
                                                                     )}
                                                                     {currentFile?.readable === false && (
                                                                         <span className="text-xs text-red-500/70">
-                                                                            (non accessible)
+                                                                            {t('logFiles.unreadable')}
                                                                         </span>
                                                                     )}
                                                                     {currentFile?.size === 0 && currentFile?.readable !== false && (
                                                                         <span className="text-xs text-gray-600">
-                                                                            (vide)
+                                                                            {t('logFiles.empty')}
                                                                         </span>
                                                                     )}
                                                                     {group.isRotated && rotatedFiles.length > 0 && (
                                                                         <span className="text-xs text-gray-500">
-                                                                            <span className="text-yellow-50">+{rotatedFiles.length}</span> archives
+                                                                            <span className="text-yellow-50">+{rotatedFiles.length}</span>{' '}{t('logFiles.archives')}
                                                                         </span>
                                                                     )}
                                                                 </div>
@@ -819,7 +819,7 @@ export function LogFileSelector({
                                                                                 </Tooltip>
                                                                             )}
                                                                             {file.readable !== false && file.size > 0 && isCompressedFile(file.path) && (
-                                                                                <Tooltip content="Fichier compressé (.gz)">
+                                                                                <Tooltip content={t('logFiles.compressed')}>
                                                                                     <Archive size={12} className="text-orange-500 cursor-help" />
                                                                                 </Tooltip>
                                                                             )}
@@ -830,7 +830,7 @@ export function LogFileSelector({
                                                                                 </span>
                                                                             )}
                                                                             {file.size === 0 && file.readable !== false && (
-                                                                                <span className="text-xs text-gray-600 ml-1">(vide)</span>
+                                                                                <span className="text-xs text-gray-600 ml-1">{t('logFiles.empty')}</span>
                                                                             )}
                                                                         </span>
                                                                         <span className={`${file.readable === false || file.size === 0 ? 'text-gray-700' : 'text-yellow-200'}`}>
@@ -867,10 +867,10 @@ export function LogFileSelector({
                                             <ChevronRight size={16} className="text-orange-500" />
                                         )}
                                         <span className="text-base font-medium text-white">
-                                            Autres fichiers
+                                            {t('logFiles.others')}
                                         </span>
                                         <span className="text-sm text-gray-500">
-                                            ({groupedUnparsedFiles.length} groupe{groupedUnparsedFiles.length > 1 ? 's' : ''})
+                                            ({t('logFiles.groups', { count: groupedUnparsedFiles.length })})
                                         </span>
                                     </div>
                                 </button>
@@ -919,7 +919,7 @@ export function LogFileSelector({
                                                                         <Lock size={16} className="text-gray-600 cursor-help" />
                                                                     </Tooltip>
                                                                 ) : isCompressedFile(currentFile?.path || '') ? (
-                                                                    <Tooltip content="Fichier compressé (.gz)">
+                                                                    <Tooltip content={t('logFiles.compressed')}>
                                                                         <Archive size={16} className="text-orange-500 cursor-help" />
                                                                     </Tooltip>
                                                                 ) : (
@@ -933,17 +933,17 @@ export function LogFileSelector({
                                                                 )}
                                                                 {currentFile?.readable === false && (
                                                                     <span className="text-xs text-red-500/70">
-                                                                        (non accessible)
+                                                                        {t('logFiles.unreadable')}
                                                                     </span>
                                                                 )}
                                                                 {currentFile?.size === 0 && currentFile?.readable !== false && (
                                                                     <span className="text-xs text-gray-600">
-                                                                        (vide)
+                                                                        {t('logFiles.empty')}
                                                                     </span>
                                                                 )}
                                                                 {rotatedFiles.length > 0 && (
                                                                     <span className="text-xs text-gray-500">
-                                                                        <span className="text-yellow-50">+{rotatedFiles.length}</span> archives
+                                                                        <span className="text-yellow-50">+{rotatedFiles.length}</span>{' '}{t('logFiles.archives')}
                                                                     </span>
                                                                 )}
                                                             </div>
@@ -1005,7 +1005,7 @@ export function LogFileSelector({
                                                                             </Tooltip>
                                                                         )}
                                                                         {file.readable !== false && file.size > 0 && isCompressedFile(file.path) && (
-                                                                            <Tooltip content="Fichier compressé (.gz)">
+                                                                            <Tooltip content={t('logFiles.compressed')}>
                                                                                 <Archive size={12} className="text-orange-500 cursor-help" />
                                                                             </Tooltip>
                                                                         )}
@@ -1016,7 +1016,7 @@ export function LogFileSelector({
                                                                             </span>
                                                                         )}
                                                                         {file.size === 0 && file.readable !== false && (
-                                                                            <span className="text-xs text-gray-600 ml-1">(vide)</span>
+                                                                            <span className="text-xs text-gray-600 ml-1">{t('logFiles.empty')}</span>
                                                                         )}
                                                                     </span>
                                                                     <span className={`${file.readable === false || file.size === 0 ? 'text-gray-700' : 'text-yellow-200'}`}>

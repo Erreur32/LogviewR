@@ -6,6 +6,8 @@
  * Modelled after the old Fail2ban stats heatmap.
  */
 
+import i18n from '../../i18n';
+import { useTranslation } from 'react-i18next';
 import React, { useMemo, useState } from 'react';
 import { useContainerWidth } from '../../hooks/useContainerWidth';
 import { fitHeatmapCellSize } from './heatmapCellSize';
@@ -39,12 +41,13 @@ interface WeekCell {
 
 export const HeatmapChart: React.FC<HeatmapChartProps> = ({
     data,
-    noDataText    = 'No data',
+    noDataText    = i18n.t('charts.noData'),
     dayLabels     = DEFAULT_DAY_LABELS,
     cellRgb       = DEFAULT_RGB,
     accentColor   = DEFAULT_COLOR,
     requestsLabel = 'Requests',
 }) => {
+    const { t } = useTranslation();
     const [tip, setTip] = useState<{ x: number; y: number; content: React.ReactNode } | null>(null);
 
     const { cells, weeks, maxCount, monthLabels } = useMemo(() => {
@@ -123,11 +126,11 @@ export const HeatmapChart: React.FC<HeatmapChartProps> = ({
             </div>
             {cell.count > 0 && total > 0 && (
                 <div style={{ fontSize: '.7rem', color: '#6b7280' }}>
-                    {Math.round(ratio * 100)}% du maximum
+                    {t('charts.shareOfMax', { percent: Math.round(ratio * 100) })}
                 </div>
             )}
             {cell.count === 0 && (
-                <div style={{ fontSize: '.7rem', color: '#6b7280' }}>Aucune activité</div>
+                <div style={{ fontSize: '.7rem', color: '#6b7280' }}>{t('charts.noActivity')}</div>
             )}
         </div>
     );

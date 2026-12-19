@@ -6,6 +6,7 @@
  * Pure SVG/CSS, no external dependency.
  */
 
+import { useTranslation } from 'react-i18next';
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { RankBadge } from './RankBadge';
@@ -58,6 +59,7 @@ export const DualBarChart: React.FC<DualBarChartProps> = ({
     renderKeyIcon,
     renderKeySub
 }) => {
+    const { t } = useTranslation();
     const [hoveredKey, setHoveredKey] = useState<string | null>(null);
     const [tooltipRect, setTooltipRect] = useState<DOMRect | null>(null);
 
@@ -103,7 +105,7 @@ export const DualBarChart: React.FC<DualBarChartProps> = ({
     if (!data || data.length === 0) {
         return (
             <div className="text-sm text-gray-500 py-4 text-center">
-                No data
+                {t('charts.noData')}
             </div>
         );
     }
@@ -124,12 +126,12 @@ export const DualBarChart: React.FC<DualBarChartProps> = ({
                 </div>
             </div>
             {/* Y-axis hint */}
-            <div className="text-[10px] text-gray-500 mb-1 flex items-center gap-2" title="Scale: 0 to max value">
+            <div className="text-[10px] text-gray-500 mb-1 flex items-center gap-2" title={t('charts.scaleHelp')}>
                 <span>0 ← → {scaleMax.toLocaleString()}</span>
                 {useSqrtScale && (
                     <span
                         className="px-1 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[9px] uppercase tracking-wider"
-                        title="Échelle √ (racine carrée) : utilisée quand l'écart max/min est très grand, pour que les petites valeurs restent visibles."
+                        title={t('charts.sqrtHelp')}
                     >
                         √
                     </span>

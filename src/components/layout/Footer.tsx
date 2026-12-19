@@ -54,9 +54,9 @@ interface FooterProps {
 // Only tabs that are actually displayed in the footer
 const allTabs: { id: PageType; label: string; icon: React.ElementType; adminOnly?: boolean }[] = [
   { id: 'dashboard', label: 'LogviewR', icon: Home },
-  { id: 'log-analytics', label: 'Stats Logs', icon: LineChart },
+  { id: 'log-analytics', label: 'footer.tabStats', icon: LineChart },
   // Shown only when the log analysis is enabled (Administration > Analysis)
-  { id: 'analysis', label: 'Analyse', icon: ShieldAlert }
+  { id: 'analysis', label: 'footer.tabAnalysis', icon: ShieldAlert }
 ];
 
 const TAB_TOOLTIP_KEYS: Partial<Record<PageType, string>> = {
@@ -226,10 +226,10 @@ export const Footer: React.FC<FooterProps> = ({
             const Icon = tab.icon;
             const isActive = currentPage === tab.id;
             const iconOnly = tab.id === 'log-analytics' || tab.id === 'dashboard' || tab.id === 'analysis';
-            const tooltipLabel = TAB_TOOLTIP_KEYS[tab.id] ? t(TAB_TOOLTIP_KEYS[tab.id] as string) : tab.label;
+            const tooltipLabel = TAB_TOOLTIP_KEYS[tab.id] ? t(TAB_TOOLTIP_KEYS[tab.id] as string) : t(tab.label);
 
             return (
-              <Tooltip key={tab.id} content={iconOnly ? tooltipLabel : tab.label} position="top">
+              <Tooltip key={tab.id} content={iconOnly ? tooltipLabel : t(tab.label)} position="top">
                 <button
                   onClick={() => handleTabClick(tab.id)}
                   className={`flex items-center gap-3 rounded-lg border transition-all duration-150 active:brightness-90 ${
@@ -241,7 +241,7 @@ export const Footer: React.FC<FooterProps> = ({
                   }`}
                 >
                   <Icon size={18} />
-                  {!iconOnly && <span className="text-sm font-medium whitespace-nowrap">{tab.label}</span>}
+                  {!iconOnly && <span className="text-sm font-medium whitespace-nowrap">{t(tab.label)}</span>}
                 </button>
               </Tooltip>
             );

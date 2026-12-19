@@ -7,6 +7,7 @@
  * same baseline as the search input that LogTable renders before it.
  */
 
+import { dateLocale } from '../../utils/dateLocale';
 import React, { useState, useEffect, useMemo } from 'react';
 import { X, Calendar, ChevronLeft, ChevronRight, EyeOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -326,8 +327,9 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
     }, [filters.dateFrom, filters.dateTo, showDatePicker]);
 
     const calendarDays = useMemo(() => getDaysInMonth(currentMonth), [currentMonth, logDateRange]);
-    const monthNames = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
-    const dayNames = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
+    // 2023-01-01 is a Sunday: the week of the calendar starts on it
+    const monthNames = Array.from({ length: 12 }, (_, month) => new Date(2023, month, 1).toLocaleDateString(dateLocale(), { month: 'long' }));
+    const dayNames = Array.from({ length: 7 }, (_, day) => new Date(2023, 0, 1 + day).toLocaleDateString(dateLocale(), { weekday: 'short' }));
 
 
     return (
@@ -346,10 +348,10 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
                     className={`${CHIP_BASE} flex items-center gap-1.5 ${filters.dateFrom && filters.dateTo ? CHIP_ON : CHIP_OFF}`}
                     title={
                         filters.dateFrom && filters.dateTo
-                            ? 'Réinitialiser le filtre de date'
+                            ? t('logFilters.resetDate')
                             : logDateRange?.min && logDateRange?.max
-                                ? `Fichier log: ${new Date(logDateRange.min).toLocaleDateString('fr-FR')} - ${new Date(logDateRange.max).toLocaleDateString('fr-FR')} - Cliquez pour filtrer par date`
-                                : 'Cliquez pour filtrer par date'
+                                ? `${t('logFilters.file')}: ${new Date(logDateRange.min).toLocaleDateString(dateLocale())} - ${new Date(logDateRange.max).toLocaleDateString(dateLocale())} - ${t('logFilters.clickToFilter')}`
+                                : t('logFilters.clickToFilter')
                     }
                 >
                     <Calendar size={14} />
@@ -364,10 +366,10 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
                                 
                                 if (daysDiff > 0) {
                                     // Multiple days - show range
-                                    return `${fromDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })} - ${toDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}`;
+                                    return `${fromDate.toLocaleDateString(dateLocale(), { day: '2-digit', month: '2-digit' })} - ${toDate.toLocaleDateString(dateLocale(), { day: '2-digit', month: '2-digit' })}`;
                                 } else {
                                     // Single day
-                                    return fromDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+                                    return fromDate.toLocaleDateString(dateLocale(), { day: '2-digit', month: '2-digit' });
                                 }
                             })()}
                         </span>
@@ -382,15 +384,15 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
                                 
                                 if (daysDiff > 0) {
                                     // Multiple days - show range (informational only)
-                                    return `${minDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })} - ${maxDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}`;
+                                    return `${minDate.toLocaleDateString(dateLocale(), { day: '2-digit', month: '2-digit' })} - ${maxDate.toLocaleDateString(dateLocale(), { day: '2-digit', month: '2-digit' })}`;
                                 } else {
                                     // Single day
-                                    return minDate.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+                                    return minDate.toLocaleDateString(dateLocale(), { day: '2-digit', month: '2-digit' });
                                 }
                             })()}
                         </span>
                     ) : (
-                        <span>Date</span>
+                        <span>{t('logFilters.date')}</span>
                     )}
                 </button>
                 {/* Calendar Date Picker Dropdown */}
@@ -405,7 +407,7 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
                                     setCurrentMonth(prevMonth);
                                 }}
                                 className="p-1 hover:bg-gray-700 rounded transition-colors"
-                                title="Mois précédent"
+                                title={t('logFilters.previousMonth')}
                             >
                                 <ChevronLeft size={18} className="text-gray-400" />
                             </button>
@@ -419,7 +421,7 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
                                     setCurrentMonth(nextMonth);
                                 }}
                                 className="p-1 hover:bg-gray-700 rounded transition-colors"
-                                title="Mois suivant"
+                                title={t('logFilters.nextMonth')}
                             >
                                 <ChevronRight size={18} className="text-gray-400" />
                             </button>
@@ -480,9 +482,9 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
                                         `}
                                         title={
                                             !day.isAvailable 
-                                                ? 'Date non disponible dans le fichier log'
+                                                ? t('logFilters.notInFile')
                                                 : day.isCurrentMonth
-                                                    ? dateOnly.toLocaleDateString('fr-FR')
+                                                    ? dateOnly.toLocaleDateString(dateLocale())
                                                     : ''
                                         }
                                     >
@@ -498,11 +500,11 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
                                 <div className="text-xs text-gray-400 mb-2">
                                     {selectingRange.start && selectingRange.end ? (
                                         <>
-                                            Sélection : {selectingRange.start.toLocaleDateString('fr-FR')} - {selectingRange.end.toLocaleDateString('fr-FR')}
+                                            {t('logFilters.selection')}: {selectingRange.start.toLocaleDateString(dateLocale())} - {selectingRange.end.toLocaleDateString(dateLocale())}
                                         </>
                                     ) : selectingRange.start ? (
                                         <>
-                                            Sélectionnez la date de fin
+                                            {t('logFilters.pickEnd')}
                                         </>
                                     ) : null}
                                 </div>
@@ -518,14 +520,14 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
                                 className="flex-1"
                                 disabled={!selectingRange.start || !selectingRange.end}
                             >
-                                Appliquer
+                                {t('logFilters.apply')}
                             </Button>
                             <Button
                                 onClick={clearDateRange}
                                 variant="ghost"
                                 size="sm"
                             >
-                                Réinitialiser
+                                {t('logFilters.reset')}
                             </Button>
                         </div>
 
@@ -533,7 +535,7 @@ export const LogFilters: React.FC<LogFiltersProps> = ({
                         {logDateRange?.min && logDateRange?.max && (
                             <div className="mt-3 pt-3 border-t border-gray-700">
                                 <div className="text-xs text-gray-500 text-center">
-                                    Fichier log : {logDateRange.min.toLocaleDateString('fr-FR')} - {logDateRange.max.toLocaleDateString('fr-FR')}
+                                    {t('logFilters.file')}: {logDateRange.min.toLocaleDateString(dateLocale())} - {logDateRange.max.toLocaleDateString(dateLocale())}
                                 </div>
                             </div>
                         )}

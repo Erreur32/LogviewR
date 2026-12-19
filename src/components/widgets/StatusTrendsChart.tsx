@@ -8,6 +8,7 @@
  * Pure SVG + HTML, no external dependencies.
  */
 
+import { useTranslation } from 'react-i18next';
 import React, { useMemo, useState, useRef, useId } from 'react';
 import type { AnalyticsStatusGroups } from '../../types/analytics';
 
@@ -139,6 +140,7 @@ export const StatusTrendsChart: React.FC<StatusTrendsChartProps> = ({
         }));
     }, [maxTotal, height]);
 
+    const { t } = useTranslation();
     const seriesLabels: Record<string, string> = {
         s2xx: labels?.s2xx ?? '2xx',
         s3xx: labels?.s3xx ?? '3xx',
@@ -170,7 +172,7 @@ export const StatusTrendsChart: React.FC<StatusTrendsChartProps> = ({
                             type="button"
                             onClick={() => toggleSeries(s.key)}
                             className={`flex items-center gap-1.5 select-none transition-opacity hover:opacity-80 ${isHidden ? 'opacity-40' : ''}`}
-                            title={isHidden ? `Afficher ${seriesLabels[s.key]}` : `Masquer ${seriesLabels[s.key]}`}
+                            title={isHidden ? `${t('common.show')} ${seriesLabels[s.key]}` : `${t('common.hide')} ${seriesLabels[s.key]}`}
                         >
                             <div className="w-2.5 h-2.5 rounded-full ring-1 ring-white/10" style={{ backgroundColor: s.color }} />
                             <span className={`text-gray-400 ${isHidden ? 'line-through' : ''}`}>{seriesLabels[s.key]}</span>

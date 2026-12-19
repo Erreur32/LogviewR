@@ -5,6 +5,7 @@
  * generator from a pasted log line. Layout: one card per topic (model: /settings/analysis).
  */
 
+import { dateLocale } from '../utils/dateLocale';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Code, Edit2, Trash2, Play, Copy, CheckCircle2, AlertCircle, Loader2, Sparkles } from 'lucide-react';
@@ -224,7 +225,7 @@ export const RegexManagementSection: React.FC = () => {
                                                                 {t('regex.type')}: {regex.logType}
                                                                 {regex.updatedAt && (
                                                                     <span className="ml-2">
-                                                                        • {new Date(regex.updatedAt).toLocaleDateString(i18n.language === 'fr' ? 'fr-FR' : 'en-GB')}
+                                                                        • {new Date(regex.updatedAt).toLocaleDateString(i18n.language === 'fr' ? dateLocale() : 'en-GB')}
                                                                     </span>
                                                                 )}
                                                             </div>

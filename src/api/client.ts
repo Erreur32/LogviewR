@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import type { ApiResponse } from '../types/api';
 
 /** Sanitize external data before logging to prevent log injection */
@@ -62,7 +63,7 @@ class ApiClient {
           success: false,
           error: {
             code: 'INVALID_RESPONSE',
-            message: `Réponse invalide du serveur: ${response.status} ${response.statusText}`
+            message: i18n.t('apiErrors.invalidAnswer', { status: `${response.status} ${response.statusText}` })
           }
         };
       }
@@ -77,7 +78,7 @@ class ApiClient {
           success: false,
           error: {
             code: 'AUTH_REQUIRED',
-            message: 'Votre session a expiré. Veuillez vous reconnecter.'
+            message: i18n.t('apiErrors.sessionExpired')
           }
         };
       }
@@ -90,7 +91,7 @@ class ApiClient {
           success: false,
           error: {
             code: 'DEPRECATED',
-            message: data.msg || 'Cette fonctionnalité n\'est plus disponible'
+            message: data.msg || i18n.t('apiErrors.deprecated')
           }
         };
       }
@@ -112,7 +113,7 @@ class ApiClient {
             success: false,
             error: {
               code: 'NETWORK_ERROR',
-              message: 'Impossible de contacter le serveur. Vérifiez votre connexion réseau.'
+              message: i18n.t('apiErrors.unreachable')
             }
           };
         }
@@ -139,7 +140,7 @@ class ApiClient {
             success: false,
             error: {
               code: 'CLIENT_ERROR',
-              message: data?.error?.message || data?.msg || `Erreur ${response.status}: ${response.statusText}`
+              message: data?.error?.message || data?.msg || i18n.t('apiErrors.http', { status: `${response.status} ${response.statusText}` })
             }
           };
         }
@@ -149,7 +150,7 @@ class ApiClient {
           success: false,
           error: {
             code: data?.error?.code || data?.error_code || 'HTTP_ERROR',
-            message: data?.error?.message || data?.msg || `Erreur HTTP ${response.status}: ${response.statusText}`
+            message: data?.error?.message || data?.msg || i18n.t('apiErrors.http', { status: `${response.status} ${response.statusText}` })
           }
         };
       }
@@ -179,17 +180,17 @@ class ApiClient {
       }
       
       // Provide more detailed error messages
-      let userErrorMessage = 'Erreur réseau';
+      let userErrorMessage = i18n.t('apiErrors.network');
       let errorCode = 'NETWORK_ERROR';
       let isTemporary = false;
       
       if (isConnectionRefused) {
         // Backend is not available (restarting, not started, etc.)
         errorCode = 'CONNECTION_REFUSED';
-        userErrorMessage = 'Le serveur n\'est pas disponible. Reconnexion en cours...';
+        userErrorMessage = i18n.t('apiErrors.reconnecting');
         isTemporary = true;
       } else if (error instanceof TypeError && errorMessage.includes('fetch')) {
-        userErrorMessage = 'Impossible de contacter le serveur. Vérifiez que le serveur est démarré et accessible.';
+        userErrorMessage = i18n.t('apiErrors.notStarted');
         isTemporary = true;
       } else if (error instanceof Error) {
         userErrorMessage = errorMessage;
@@ -197,15 +198,15 @@ class ApiClient {
         // Handle socket errors specifically
         if (errorMessage.includes('socket') || errorMessage.includes('ended') || errorMessage.includes('ECONNRESET')) {
           errorCode = 'SOCKET_ERROR';
-          userErrorMessage = 'Connexion interrompue. Veuillez réessayer.';
+          userErrorMessage = i18n.t('apiErrors.interrupted');
           isTemporary = true;
         } else if (errorMessage.includes('timeout') || errorMessage.includes('TIMEOUT')) {
           errorCode = 'TIMEOUT_ERROR';
-          userErrorMessage = 'La requête a expiré. Veuillez réessayer.';
+          userErrorMessage = i18n.t('apiErrors.timeout');
           isTemporary = true;
         } else if (errorMessage.includes('aborted') || errorMessage.includes('ABORTED')) {
           errorCode = 'ABORTED_ERROR';
-          userErrorMessage = 'Requête annulée.';
+          userErrorMessage = i18n.t('apiErrors.aborted');
         }
       }
       

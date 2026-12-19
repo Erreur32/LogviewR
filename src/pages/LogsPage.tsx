@@ -4,6 +4,8 @@
  * Page for viewing activity logs (admin only)
  */
 
+import { useTranslation } from 'react-i18next';
+import { dateLocale } from '../utils/dateLocale';
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Filter, RefreshCw, Calendar, AlertCircle, Info, AlertTriangle } from 'lucide-react';
 import { api } from '../api/client';
@@ -16,6 +18,7 @@ interface LogsPageProps {
 }
 
 export const LogsPage: React.FC<LogsPageProps> = ({ onBack }) => {
+    const { t } = useTranslation();
     const { user: currentUser } = useUserAuthStore();
     const [logs, setLogs] = useState<ActivityLog[]>([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -79,7 +82,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ onBack }) => {
             <div className="min-h-screen bg-[#050505] text-gray-300 flex items-center justify-center">
                 <div className="text-center">
                     <AlertCircle size={48} className="mx-auto text-gray-600 mb-4" />
-                    <p className="text-gray-400">Accès administrateur requis</p>
+                    <p className="text-gray-400">{t('activityLogs.adminRequired')}</p>
                 </div>
             </div>
         );
@@ -96,18 +99,18 @@ export const LogsPage: React.FC<LogsPageProps> = ({ onBack }) => {
                     >
                         <ArrowLeft size={20} />
                     </button>
-                    <h1 className="text-2xl font-semibold">Logs d'Activité</h1>
+                    <h1 className="text-2xl font-semibold">{t('activityLogs.title')}</h1>
                     <button
                         onClick={fetchLogs}
                         className="ml-auto p-2 hover:bg-[#1a1a1a] rounded transition-colors"
-                        title="Actualiser"
+                        title={t('common.refresh')}
                     >
                         <RefreshCw size={20} />
                     </button>
                 </div>
 
                 {/* Filters */}
-                <Card title="Filtres" className="mb-6">
+                <Card title={t('activityLogs.filters')} className="mb-6">
                     <div className="flex flex-wrap gap-2">
                         {(['all', 'info', 'warning', 'error'] as const).map((level) => (
                             <button
@@ -119,7 +122,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ onBack }) => {
                                         : 'bg-[#1a1a1a] border-gray-700 text-gray-400 hover:bg-[#252525]'
                                 }`}
                             >
-                                {level === 'all' ? 'Tous' : level.toUpperCase()}
+                                {level === 'all' ? t('activityLogs.all') : level.toUpperCase()}
                             </button>
                         ))}
                     </div>
@@ -127,7 +130,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ onBack }) => {
 
                 {/* Logs List */}
                 {isLoading ? (
-                    <div className="text-center py-12 text-gray-500">Chargement...</div>
+                    <div className="text-center py-12 text-gray-500">{t('common.loading')}</div>
                 ) : (
                     <div className="space-y-2">
                         {logs.map((log) => (
@@ -143,7 +146,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ onBack }) => {
                                         <span className="text-sm font-medium text-white">
                                             {formatAction(log.action)}
                                         </span>
-                                        <span className="text-xs text-gray-500">sur</span>
+                                        <span className="text-xs text-gray-500">{t('activityLogs.on')}</span>
                                         <span className="text-sm text-gray-400">{log.resource}</span>
                                         {log.pluginId && (
                                             <span className="px-1.5 py-0.5 bg-purple-900/30 border border-purple-700 rounded text-xs text-purple-400">
@@ -153,9 +156,9 @@ export const LogsPage: React.FC<LogsPageProps> = ({ onBack }) => {
                                     </div>
                                     <div className="flex items-center gap-3 text-xs text-gray-500">
                                         {log.username && (
-                                            <span>Par {log.username}</span>
+                                            <span>{t('activityLogs.by', { name: log.username })}</span>
                                         )}
-                                        <span>{new Date(log.timestamp).toLocaleString('fr-FR')}</span>
+                                        <span>{new Date(log.timestamp).toLocaleString(dateLocale())}</span>
                                         {log.ipAddress && (
                                             <span>IP: {log.ipAddress}</span>
                                         )}
@@ -165,7 +168,7 @@ export const LogsPage: React.FC<LogsPageProps> = ({ onBack }) => {
                         ))}
                         {logs.length === 0 && (
                             <div className="text-center py-12 text-gray-500">
-                                Aucun log trouvé
+                                {t('activityLogs.none')}
                             </div>
                         )}
                     </div>

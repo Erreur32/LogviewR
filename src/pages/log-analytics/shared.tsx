@@ -28,23 +28,31 @@ export const PeriodBadge: React.FC<{ label: string }> = ({ label }) => (
 );
 
 /** Info badge marking charts whose window is independent of the timeRange selector. */
-export const FixedWindowBadge: React.FC<{ label?: string }> = ({ label = '12 mois' }) => (
+export const FixedWindowBadge: React.FC<{ label?: string }> = ({ label }) => {
+    const { t } = useTranslation();
+    return (
     <span
         className="text-[.6rem] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
-        title="Fenêtre d'agrégation du graphique — indépendant du sélecteur de période"
+        title={t('logAnalytics.liveWindowHelp')}
     >
-        {label}
+        {label ?? t('logAnalytics.twelveMonths')}
     </span>
-);
+    );
+};
 
 export type LiveWindow = '24H' | 'SEMAINE';
-const LIVE_WINDOW_LONG: Record<LiveWindow, string> = { '24H': '24h', 'SEMAINE': '7 jours' };
+/** i18n keys: short name on the button, sentence in its tooltip */
+const LIVE_WINDOW_KEYS: Record<LiveWindow, { short: string; help: string }> = {
+    '24H': { short: 'logAnalytics.live24h', help: 'logAnalytics.showLive24h' },
+    'SEMAINE': { short: 'logAnalytics.liveWeek', help: 'logAnalytics.showLiveWeek' }
+};
 
 /** Toggle between the 12-month aggregate and a shorter "live" window (24h or 7d). */
 export const LiveToggle: React.FC<{ live: boolean; onToggle: () => void; window: LiveWindow }> = ({ live, onToggle, window }) => {
+    const { t } = useTranslation();
     const title = live
-        ? 'Revenir à la moyenne 12 mois'
-        : `Afficher les dernières ${LIVE_WINDOW_LONG[window]} (live)`;
+        ? t('logAnalytics.backToYear')
+        : t(LIVE_WINDOW_KEYS[window].help);
     const cls = live
         ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
         : 'border-gray-600/50 bg-gray-800/40 text-gray-400 hover:text-cyan-300 hover:border-cyan-500/40';
@@ -55,13 +63,14 @@ export const LiveToggle: React.FC<{ live: boolean; onToggle: () => void; window:
             className={`text-[.6rem] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border transition-colors ${cls}`}
             title={title}
         >
-            {live ? `LIVE ${window}` : window}
+            {live ? `LIVE ${t(LIVE_WINDOW_KEYS[window].short)}` : t(LIVE_WINDOW_KEYS[window].short)}
         </button>
     );
 };
 
 /** Exclusive 2-button switch between the 12-month aggregate and a shorter "live" window (24h or 7d). */
-export const WindowSwitch: React.FC<{ live: boolean; onToggle: () => void; window: LiveWindow; fixedLabel?: string }> = ({ live, onToggle, window, fixedLabel = '12 mois' }) => {
+export const WindowSwitch: React.FC<{ live: boolean; onToggle: () => void; window: LiveWindow; fixedLabel?: string }> = ({ live, onToggle, window, fixedLabel }) => {
+    const { t } = useTranslation();
     const base = 'text-[.6rem] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded border transition-colors';
     const activeCls = 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300';
     const inactiveCls = 'border-gray-700/50 bg-gray-800/20 text-gray-600 hover:text-gray-400';
@@ -71,19 +80,19 @@ export const WindowSwitch: React.FC<{ live: boolean; onToggle: () => void; windo
                 type="button"
                 onClick={() => { if (live) onToggle(); }}
                 className={`${base} ${!live ? activeCls : inactiveCls}`}
-                title="Moyenne sur 12 mois"
+                title={t('logAnalytics.yearAverage')}
                 aria-pressed={!live}
             >
-                {fixedLabel}
+                {fixedLabel ?? t('logAnalytics.twelveMonths')}
             </button>
             <button
                 type="button"
                 onClick={() => { if (!live) onToggle(); }}
                 className={`${base} ${live ? activeCls : inactiveCls}`}
-                title={`Afficher les dernières ${LIVE_WINDOW_LONG[window]} (live)`}
+                title={t(LIVE_WINDOW_KEYS[window].help)}
                 aria-pressed={live}
             >
-                {window}
+                {t(LIVE_WINDOW_KEYS[window].short)}
             </button>
         </div>
     );
@@ -295,6 +304,7 @@ export const RequestedFileTableRow: React.FC<{
     item: AnalyticsTopUrlItem;
     idx: number;
 }> = ({ item, idx }) => {
+    const { t } = useTranslation();
     const [hovered, setHovered] = useState(false);
     const [tooltipRect, setTooltipRect] = useState<DOMRect | null>(null);
     return (
@@ -327,10 +337,10 @@ export const RequestedFileTableRow: React.FC<{
                         }}
                     >
                         <div className="font-medium text-white break-all mb-1.5">{item.key}</div>
-                        <div className="text-gray-300">Hits: {item.count}</div>
-                        <div className="text-emerald-600">Visitors: {item.uniqueVisitors}</div>
+                        <div className="text-gray-300">{t('logAnalytics.hits')}: {item.count}</div>
+                        <div className="text-emerald-600">{t('logAnalytics.visitors')}: {item.uniqueVisitors}</div>
                         {item.txAmount != null && item.txAmount > 0 && (
-                            <div className="text-purple-300 mt-0.5">Traffic: {formatBytes(item.txAmount)}</div>
+                            <div className="text-purple-300 mt-0.5">{t('charts.traffic')}: {formatBytes(item.txAmount)}</div>
                         )}
                     </div>,
                     document.body

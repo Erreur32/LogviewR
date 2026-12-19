@@ -4,6 +4,8 @@
  * Modal for creating the first admin user when no users exist
  */
 
+import i18n from '../../i18n';
+import { useTranslation } from 'react-i18next';
 import React, { useState, useEffect } from 'react';
 import { X, UserPlus, AlertCircle, CheckCircle, AlertTriangle, Eye, EyeOff } from 'lucide-react';
 import { api } from '../../api/client';
@@ -19,9 +21,9 @@ function pwdStrength(pwd: string): { score: number; label: string; color: string
     if (/[A-Z]/.test(pwd)) s++;
     if (/[0-9]/.test(pwd)) s++;
     if (/[^a-zA-Z0-9]/.test(pwd)) s++;
-    if (s <= 1) return { score: 1, label: 'Faible', color: '#ef4444' };
-    if (s <= 3) return { score: 2, label: 'Moyen', color: '#f59e0b' };
-    return { score: 3, label: 'Fort', color: '#22c55e' };
+    if (s <= 1) return { score: 1, label: i18n.t('account.weak'), color: '#ef4444' };
+    if (s <= 3) return { score: 2, label: i18n.t('account.medium'), color: '#f59e0b' };
+    return { score: 3, label: i18n.t('account.strong'), color: '#22c55e' };
 }
 
 interface UserRegistrationModalProps {
@@ -31,6 +33,7 @@ interface UserRegistrationModalProps {
 }
 
 export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ isOpen, onClose, onSuccess }) => {
+    const { t } = useTranslation();
     const { login } = useUserAuthStore();
     const [formData, setFormData] = useState({
         username: '',
@@ -80,14 +83,14 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
 
         // Validation
         if (!formData.username || !formData.email || !formData.password) {
-            setError('Tous les champs sont requis');
+            setError(t('account.allRequired'));
             return;
         }
-        if (formData.username.length < 3) { setError('Le nom d\'utilisateur doit contenir au moins 3 caractères'); return; }
-        if (!USERNAME_RE.test(formData.username)) { setError('Nom d\'utilisateur invalide (lettres, chiffres, _, ., - uniquement)'); return; }
-        if (formData.password.length < 8) { setError('Le mot de passe doit contenir au moins 8 caractères'); return; }
-        if (formData.password.length > 72) { setError('Le mot de passe ne peut pas dépasser 72 caractères'); return; }
-        if (formData.password !== formData.confirmPassword) { setError('Les mots de passe ne correspondent pas'); return; }
+        if (formData.username.length < 3) { setError(t('account.usernameTooShort')); return; }
+        if (!USERNAME_RE.test(formData.username)) { setError(t('account.usernameInvalid')); return; }
+        if (formData.password.length < 8) { setError(t('account.passwordTooShort')); return; }
+        if (formData.password.length > 72) { setError(t('account.passwordTooLong')); return; }
+        if (formData.password !== formData.confirmPassword) { setError(t('account.passwordMismatch')); return; }
 
         setIsLoading(true);
 
@@ -113,10 +116,10 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                     }
                 }, 1000);
             } else {
-                setError(response.error?.message || 'Erreur lors de la création du compte');
+                setError(response.error?.message || t('account.createFailed'));
             }
         } catch (err: any) {
-            const errorMessage = err?.error?.message || err?.message || 'Erreur lors de la création du compte';
+            const errorMessage = err?.error?.message || err?.message || t('account.createFailed');
             setError(errorMessage);
         } finally {
             setIsLoading(false);
@@ -129,7 +132,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                 <div className="flex items-center justify-between mb-6">
                     <h2 className="text-xl font-semibold text-white flex items-center gap-2">
                         <UserPlus size={20} />
-                        Créer le compte administrateur
+                        {t('account.createAdmin')}
                     </h2>
                     <button
                         onClick={onClose}
@@ -146,29 +149,29 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                             <AlertTriangle size={20} className="text-amber-400 mt-0.5 flex-shrink-0" />
                             <div className="flex-1">
                                 <h3 className="text-sm font-semibold text-amber-400 mb-2">
-                                    ⚠️ JWT_SECRET trop court
+                                    {t('account.secretTooShort')}
                                 </h3>
                                 <p className="text-xs text-amber-300 mb-3">
-                                    JWT_SECRET fait moins de 32 caractères : un jeton de session pourrait être forgé.
-                                    <strong className="text-amber-200"> Remplacez-le par une valeur aléatoire.</strong>
+                                    {t('account.secretRisk')}
+                                    <strong className="text-amber-200">{' '}{t('account.secretReplace')}</strong>
                                 </p>
                                 <div className="bg-amber-950/50 border border-amber-800 rounded p-3 mb-3">
-                                    <p className="text-xs font-semibold text-amber-200 mb-2">Comment corriger :</p>
+                                    <p className="text-xs font-semibold text-amber-200 mb-2">{t('account.howToFix')}</p>
                                     <ol className="text-xs text-amber-300 space-y-1.5 list-decimal list-inside">
                                         <li>
-                                            <strong>Générer un secret sécurisé :</strong>
+                                            <strong>{t('account.generateSecret')}</strong>
                                             <code className="block mt-1 px-2 py-1 bg-black/50 rounded text-amber-100 font-mono text-[10px]">
                                                 openssl rand -base64 32
                                             </code>
                                         </li>
                                         <li>
-                                            <strong>Docker Compose :</strong> Ajouter dans votre fichier <code className="text-amber-200">.env</code> ou <code className="text-amber-200">docker-compose.yml</code> :
+                                            <strong>Docker Compose :</strong>{' '}{t('account.addToFile')}{' '}<code className="text-amber-200">.env</code>{' '}{t('account.or')}{' '}<code className="text-amber-200">docker-compose.yml</code> :
                                             <code className="block mt-1 px-2 py-1 bg-black/50 rounded text-amber-100 font-mono text-[10px]">
                                                 JWT_SECRET=votre_secret_genere_ici
                                             </code>
                                         </li>
                                         <li>
-                                            <strong>Redémarrer le conteneur :</strong>
+                                            <strong>{t('account.restart')}</strong>
                                             <code className="block mt-1 px-2 py-1 bg-black/50 rounded text-amber-100 font-mono text-[10px]">
                                                 docker-compose restart
                                             </code>
@@ -176,7 +179,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                                     </ol>
                                 </div>
                                 <p className="text-xs text-amber-300/80 italic">
-                                    💡 Le message disparaîtra automatiquement une fois le JWT_SECRET correctement configuré et le conteneur redémarré.
+                                    {t('account.secretWillClear')}
                                 </p>
                             </div>
                         </div>
@@ -188,16 +191,16 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                         <div className="bg-green-900/30 border border-green-700 rounded p-4 flex items-start gap-3">
                             <CheckCircle size={20} className="text-green-400 mt-0.5 flex-shrink-0" />
                             <div>
-                                <p className="text-green-400 font-medium">Compte créé avec succès !</p>
-                                <p className="text-green-300 text-sm mt-1">Connexion en cours...</p>
+                                <p className="text-green-400 font-medium">{t('account.created')}</p>
+                                <p className="text-green-300 text-sm mt-1">{t('account.loggingIn')}</p>
                             </div>
                         </div>
                     </div>
                 ) : (
                     <form onSubmit={handleSubmit} className="space-y-4">
                         <div className="bg-blue-900/30 border border-blue-700 rounded p-3 text-blue-300 text-sm">
-                            <p className="font-medium mb-1">Premier utilisateur</p>
-                            <p>Créez le compte administrateur pour commencer à utiliser LogviewR.</p>
+                            <p className="font-medium mb-1">{t('account.firstUser')}</p>
+                            <p>{t('account.firstUserHelp')}</p>
                         </div>
 
                         {error && (
@@ -209,7 +212,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
 
                         <div>
                             <label htmlFor="username" className="block text-sm text-gray-400 mb-2">
-                                Nom d'utilisateur *
+                                {t('account.username')}
                             </label>
                             <input
                                 id="username"
@@ -219,8 +222,8 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                                 onChange={(e) => {
                                     const v = e.target.value;
                                     setFormData({ ...formData, username: v });
-                                    if (v.length > 0 && v.length < 3) setUsernameError('Minimum 3 caractères');
-                                    else if (!USERNAME_RE.test(v)) setUsernameError('Lettres, chiffres, _, ., - uniquement');
+                                    if (v.length > 0 && v.length < 3) setUsernameError(t('account.min3'));
+                                    else if (!USERNAME_RE.test(v)) setUsernameError(t('account.charsOnly'));
                                     else setUsernameError(null);
                                 }}
                                 className={`w-full bg-[#1a1a1a] border rounded px-3 py-2 text-white focus:outline-none focus:border-blue-500 ${usernameError ? 'border-red-600' : 'border-gray-700'}`}
@@ -230,12 +233,12 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                                 maxLength={30}
                             />
                             {usernameError && <p className="text-xs text-red-400 mt-1">{usernameError}</p>}
-                            {!usernameError && <p className="text-xs text-gray-600 mt-1">3-30 caractères, lettres, chiffres, _, ., -</p>}
+                            {!usernameError && <p className="text-xs text-gray-600 mt-1">{t('account.usernameHelp')}</p>}
                         </div>
 
                         <div>
                             <label htmlFor="email" className="block text-sm text-gray-400 mb-2">
-                                Email *
+                                {t('account.email')}
                             </label>
                             <input
                                 id="email"
@@ -252,7 +255,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
 
                         <div>
                             <label htmlFor="password" className="block text-sm text-gray-400 mb-2">
-                                Mot de passe *
+                                {t('account.password')}
                             </label>
                             <div className="relative">
                                 <input
@@ -286,12 +289,12 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                                     </div>
                                 );
                             })()}
-                            {!formData.password && <p className="text-xs text-gray-600 mt-1">Minimum 8 caractères</p>}
+                            {!formData.password && <p className="text-xs text-gray-600 mt-1">{t('account.min8')}</p>}
                         </div>
 
                         <div>
                             <label htmlFor="confirmPassword" className="block text-sm text-gray-400 mb-2">
-                                Confirmer le mot de passe *
+                                {t('account.confirmPassword')}
                             </label>
                             <div className="relative">
                                 <input
@@ -313,10 +316,10 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                                 </button>
                             </div>
                             {formData.confirmPassword && formData.confirmPassword !== formData.password && (
-                                <p className="text-xs text-red-400 mt-1">Les mots de passe ne correspondent pas</p>
+                                <p className="text-xs text-red-400 mt-1">{t('account.passwordMismatch')}</p>
                             )}
                             {formData.confirmPassword && formData.confirmPassword === formData.password && (
-                                <p className="text-xs text-green-500 mt-1">✓ Mots de passe identiques</p>
+                                <p className="text-xs text-green-500 mt-1">{t('account.passwordsMatch')}</p>
                             )}
                         </div>
 
@@ -327,14 +330,14 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                                 className="flex-1 px-4 py-2 bg-[#1a1a1a] border border-gray-700 rounded text-gray-300 hover:bg-[#252525] transition-colors disabled:opacity-50"
                                 disabled={isLoading}
                             >
-                                Annuler
+                                {t('common.cancel')}
                             </button>
                             <button
                                 type="submit"
                                 disabled={isLoading}
                                 className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded text-white font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
-                                {isLoading ? 'Création...' : 'Créer le compte'}
+                                {isLoading ? t('account.creating') : t('account.create')}
                             </button>
                         </div>
                     </form>

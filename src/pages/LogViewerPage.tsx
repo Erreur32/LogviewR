@@ -451,13 +451,13 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                     }
                 } else {
                     if (!isCancelled) {
-                        setError(response.error?.message || 'Failed to load files');
+                        setError(response.error?.message || t('common.errors.loadFailed'));
                         setAvailableFiles([]);
                     }
                 }
             } catch (err) {
                 if (!isCancelled) {
-                    const errorMessage = err instanceof Error ? err.message : 'Failed to load files';
+                    const errorMessage = err instanceof Error ? err.message : t('common.errors.loadFailed');
                     setError(errorMessage);
                     console.error('[LogViewerPage] Error loading files:', err);
                     // Log more details for debugging
@@ -518,11 +518,11 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                 setRawLogs(response.result.lines);
                 setOlderCursor(response.result.olderCursor);
             } else {
-                setError(response.error?.message || 'Failed to load raw logs');
+                setError(response.error?.message || t('common.errors.loadFailed'));
             }
         } catch (err) {
             if (!isStillOpen(filePath)) return;
-            const errorMessage = err instanceof Error ? err.message : 'Failed to load raw logs';
+            const errorMessage = err instanceof Error ? err.message : t('common.errors.loadFailed');
             console.error('[LogViewerPage] Exception loading raw logs:', err);
             setError(errorMessage);
         } finally {
@@ -602,13 +602,13 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                     console.warn('[LogViewerPage] No columns in response');
                 }
             } else {
-                const errorMsg = response.error?.message || 'Failed to load logs';
+                const errorMsg = response.error?.message || t('common.errors.loadFailed');
                 console.error('[LogViewerPage] API error:', errorMsg, response.error);
                 setError(errorMsg);
             }
         } catch (err) {
             if (!isStillOpen(filePath)) return;
-            const errorMessage = err instanceof Error ? err.message : 'Failed to load logs';
+            const errorMessage = err instanceof Error ? err.message : t('common.errors.loadFailed');
             console.error('[LogViewerPage] Exception loading logs:', err);
             setError(errorMessage);
         } finally {
@@ -1034,7 +1034,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                 onClick={() => goToRawPage(1)}
                 disabled={currentPage === 1}
                 className={rawPagBtn}
-                title="Première page"
+                title={t('logViewer.firstPage')}
             >
                 «
             </button>
@@ -1042,7 +1042,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                 onClick={() => goToRawPage(currentPage - 1)}
                 disabled={currentPage === 1}
                 className={rawPagBtn}
-                title="Page précédente"
+                title={t('logViewer.previousPage')}
             >
                 ←
             </button>
@@ -1053,7 +1053,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                 onClick={() => goToRawPage(currentPage + 1)}
                 disabled={currentPage >= totalRawPages}
                 className={rawPagBtn}
-                title="Page suivante"
+                title={t('logViewer.nextPage')}
             >
                 →
             </button>
@@ -1061,7 +1061,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                 onClick={() => goToRawPage(totalRawPages)}
                 disabled={currentPage >= totalRawPages}
                 className={rawPagBtn}
-                title="Dernière page"
+                title={t('logViewer.lastPage')}
             >
                 »
             </button>
@@ -1099,12 +1099,12 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                                                 <>
                                                     <div className="bg-[#0a0a0a] border-b border-gray-800 px-4 py-3 flex items-center justify-between flex-wrap gap-4">
                                                         <span className="text-xs text-gray-400">
-                                                            {rawLogs.length} ligne{rawLogs.length > 1 ? 's' : ''} brute{rawLogs.length > 1 ? 's' : ''} (Page {currentPage} sur {totalRawPages})
+                                                            {t('logViewer.rawLines', { count: rawLogs.length })} ({t('logViewer.pageOf', { current: currentPage, total: totalRawPages })})
                                                         </span>
                                                         <div className="flex items-center gap-3 text-xs text-gray-400 flex-wrap">
                                                             {rawPaginationControls}
                                                             <div className="flex items-center gap-2">
-                                                                <span>Lignes par page:</span>
+                                                                <span>{t('logViewer.perPage')}</span>
                                                                 <select
                                                                     value={pageSize}
                                                                     onChange={(e) => {
@@ -1141,7 +1141,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                                                     {rawLogs.length > pageSize && (
                                                         <div className="px-4 py-4 bg-[#0d1518] border-t-2 border-cyan-500/40 flex items-center justify-between flex-wrap gap-4 shadow-[0_-4px_12px_-4px_rgba(34,211,238,0.15)]">
                                                             <div className="text-xs text-gray-300">
-                                                                <span className={rawPagAccent}>{rawLogs.length}</span> lignes — page <span className={rawPagAccent}>{currentPage}</span> sur <span className={rawPagAccent}>{totalRawPages}</span>
+                                                                <span className={rawPagAccent}>{t('logViewer.rawLines', { count: rawLogs.length })}</span> · {t('logViewer.pageOf', { current: currentPage, total: totalRawPages })}
                                                             </div>
                                                             {rawPaginationControls}
                                                         </div>
@@ -1149,8 +1149,8 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                                                 </>
                                             ) : (
                                                 <div className="p-12 text-center">
-                                                    <div className="text-gray-500 text-lg mb-2">Aucun log brut disponible</div>
-                                                    <div className="text-gray-600 text-sm">Les logs bruts seront affichés ici</div>
+                                                    <div className="text-gray-500 text-lg mb-2">{t('logViewer.noRaw')}</div>
+                                                    <div className="text-gray-600 text-sm">{t('logViewer.rawHere')}</div>
                                                 </div>
                                             )}
                                         </div>
@@ -1190,13 +1190,13 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                                             </div>
                                         ) : (
                                             <div className="bg-[#121212] border border-gray-800 rounded-xl p-12 text-center">
-                                                <div className="text-gray-500 text-lg mb-2">Aucune colonne disponible</div>
-                                                <div className="text-gray-600 text-sm">Les colonnes seront définies une fois les logs chargés</div>
+                                                <div className="text-gray-500 text-lg mb-2">{t('logViewer.noColumn')}</div>
+                                                <div className="text-gray-600 text-sm">{t('logViewer.columnsLater')}</div>
                                                 <button
                                                     onClick={() => setViewMode('raw')}
                                                     className="mt-4 px-4 py-2 bg-purple-500/20 border border-purple-500/50 text-purple-400 rounded-lg hover:bg-purple-500/30 transition-colors"
                                                 >
-                                                    Afficher en mode brut
+                                                    {t('logViewer.showRaw')}
                                                 </button>
                                             </div>
                                         )
@@ -1205,8 +1205,8 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                             ) : (
                                 <div className="flex items-center justify-center bg-[#121212] border border-gray-800 rounded-xl p-12">
                                     <div className="text-center">
-                                        <div className="text-gray-500 text-lg mb-2">Aucun fichier sélectionné</div>
-                                        <div className="text-gray-600 text-sm">Sélectionnez un fichier dans le menu du header pour afficher ses logs</div>
+                                        <div className="text-gray-500 text-lg mb-2">{t('logFiles.noneSelected')}</div>
+                                        <div className="text-gray-600 text-sm">{t('logFiles.pickInHeader')}</div>
                                     </div>
                                 </div>
                             )}
@@ -1227,7 +1227,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
             {!selectedPluginId && (
                 <div className="text-center p-12 bg-theme-tertiary rounded-lg border border-theme-border">
                     <p className="text-theme-secondary">
-                        Sélectionnez un plugin pour commencer à visualiser les logs
+                        {t('logViewer.pickPlugin')}
                     </p>
                 </div>
             )}

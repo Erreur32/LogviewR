@@ -4,6 +4,8 @@
  * Pure CSS/HTML, no external dependencies.
  */
 
+import i18n from '../../i18n';
+import { useTranslation } from 'react-i18next';
 import React from 'react';
 import type { AnalyticsResponseTimeBucket } from '../../types/analytics';
 
@@ -39,8 +41,9 @@ export const ResponseTimeChart: React.FC<ResponseTimeChartProps> = ({
     p99,
     max,
     buckets,
-    noDataText = 'No data'
+    noDataText = i18n.t('charts.noData')
 }) => {
+    const { t } = useTranslation();
     const maxCount = Math.max(...buckets.map((b) => b.count), 1);
     const hasData = buckets.some((b) => b.count > 0);
 
@@ -56,7 +59,7 @@ export const ResponseTimeChart: React.FC<ResponseTimeChartProps> = ({
         <div className="space-y-4">
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
                 {[
-                    { label: 'Avg', value: avg, color: 'text-white' },
+                    { label: t('charts.avg'), value: avg, color: 'text-white' },
                     { label: 'P50', value: p50, color: 'text-emerald-400' },
                     { label: 'P95', value: p95, color: 'text-amber-400' },
                     { label: 'P99', value: p99, color: 'text-red-400' },

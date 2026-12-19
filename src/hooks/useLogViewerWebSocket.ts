@@ -4,6 +4,7 @@
  * Hook React pour gérer la connexion WebSocket et le streaming temps réel des logs
  */
 
+import i18n from '../i18n';
 import { useEffect, useRef, useCallback } from 'react';
 import { useLogViewerStore } from '../stores/logViewerStore.js';
 import type { LogEntry } from '../types/logViewer.js';
@@ -192,7 +193,7 @@ export const useLogViewerWebSocket = () => {
 
                         case 'error':
                             console.error('[LogViewerWS] Error:', message.message);
-                            setError(message.message || 'WebSocket error');
+                            setError(message.message || i18n.t('logViewer.liveError'));
                             break;
 
                         default:
@@ -291,7 +292,7 @@ export const useLogViewerWebSocket = () => {
             console.log('[LogViewerWS] Subscribed to:', filePath, 'follow:', follow);
         } catch (error) {
             console.error('[LogViewerWS] Error subscribing:', error);
-            setError('Failed to subscribe to log file');
+            setError(i18n.t('logViewer.liveFailed'));
         }
     }, [setFollowing, setError]);
 

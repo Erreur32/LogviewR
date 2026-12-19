@@ -6,6 +6,7 @@
  * No external chart library dependency.
  */
 
+import { useTranslation } from 'react-i18next';
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -98,6 +99,7 @@ export const DualLineChart: React.FC<DualLineChartProps> = ({
     xAxisTicks = 5,
     showGrid = true
 }) => {
+    const { t } = useTranslation();
     const width = 100; // viewBox width
     const paddingX = 0; // no horizontal padding: curves fill full width
     const paddingY = 4; // vertical padding for top/bottom margins
@@ -135,7 +137,7 @@ export const DualLineChart: React.FC<DualLineChartProps> = ({
                 className="flex items-center justify-center rounded-lg border border-gray-800/50 bg-[#151515] text-gray-500 text-sm"
                 style={{ height }}
             >
-                No data
+                {t('charts.noData')}
             </div>
         );
     }
@@ -190,8 +192,8 @@ export const DualLineChart: React.FC<DualLineChartProps> = ({
             {/* Chart area with Y-axis and SVG - gap-1 to keep Y-axis close to curves */}
             <div className="flex items-stretch gap-1">
                 <div className="flex flex-col justify-between text-[10px] text-gray-500 shrink-0 py-1" style={{ height: height - 36 }}>
-                    <span title="Maximum value">{maxVal}</span>
-                    <span title="Zero">0</span>
+                    <span title={t('charts.maxValue')}>{maxVal}</span>
+                    <span title={t('charts.zero')}>0</span>
                 </div>
             <div className="flex-1 relative min-w-0">
             <svg

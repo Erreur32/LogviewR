@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import React, { useState } from 'react';
 import type { NetworkStat } from '../../types';
 
@@ -21,6 +22,7 @@ export const BarChart: React.FC<BarChartProps> = ({
   trend
 }) => {
   // Get values for sparkline - ensure data is valid
+  const { t } = useTranslation();
   if (!data || data.length === 0) {
     return (
       <div className="flex flex-col h-full bg-[#151515] rounded-xl p-4 border border-gray-800/50 relative overflow-hidden group">
@@ -32,7 +34,7 @@ export const BarChart: React.FC<BarChartProps> = ({
           </div>
         </div>
         <div className="h-6 mt-1 flex items-center justify-center">
-          <span className="text-xs text-gray-500">Aucune donnée disponible</span>
+          <span className="text-xs text-gray-500">{t('charts.noData')}</span>
         </div>
       </div>
     );
@@ -55,7 +57,7 @@ export const BarChart: React.FC<BarChartProps> = ({
           </div>
         </div>
         <div className="h-6 mt-1 flex items-center justify-center">
-          <span className="text-xs text-gray-500">En attente de données...</span>
+          <span className="text-xs text-gray-500">{t('charts.waiting')}</span>
         </div>
       </div>
     );

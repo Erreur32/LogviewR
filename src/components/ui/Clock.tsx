@@ -1,3 +1,4 @@
+import { dateLocale } from '../../utils/dateLocale';
 import React, { useEffect, useState } from 'react';
 
 interface ClockProps {
@@ -52,7 +53,7 @@ export const Clock: React.FC<ClockProps> = ({
             )}
             <div className="flex flex-col items-end">
                 <div className="text-xs font-mono text-theme-primary font-semibold">
-                    {currentTime.toLocaleTimeString('fr-FR', { 
+                    {currentTime.toLocaleTimeString(dateLocale(), { 
                         hour: '2-digit', 
                         minute: '2-digit',
                         second: '2-digit'
@@ -60,7 +61,7 @@ export const Clock: React.FC<ClockProps> = ({
                 </div>
                 {showDate && (
                     <div className="text-[10px] text-theme-secondary">
-                        {currentTime.toLocaleDateString('fr-FR', { 
+                        {currentTime.toLocaleDateString(dateLocale(), { 
                             weekday: 'short', 
                             day: '2-digit', 
                             month: 'short' 

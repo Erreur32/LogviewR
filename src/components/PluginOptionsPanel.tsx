@@ -691,13 +691,13 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                 // Auto-fill NPM basePath (logs dir)
                 handleInputChange('basePath', result.logsPath);
 
-                addAction('NPM détecté : basePath mis à jour.', true);
+                addAction(t('pluginOptions.npmDetected'), true);
             } else if (result) {
-                addAction(result.message || 'Layout NPM non détecté', false);
+                addAction(result.message || t('pluginOptions.npmNotDetected'), false);
             }
         } catch {
-            setNpmLayoutDetect({ found: false, message: 'Erreur réseau' });
-            addAction('Erreur lors de la détection NPM', false);
+            setNpmLayoutDetect({ found: false, message: t('common.errors.network') });
+            addAction(t('pluginOptions.npmDetectFailed'), false);
         }
         finally { setNpmLayoutDetecting(false); }
     };
@@ -862,8 +862,8 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         const ok = await updatePluginConfig(pluginId, { settings: buildSettings(current) });
         if (!ok) {
             setSaveStatus('error');
-            setTestResult({ success: false, message: 'Erreur lors de l\'enregistrement de la configuration' });
-            addAction(`${pluginId} : erreur de sauvegarde`, false);
+            setTestResult({ success: false, message: t('pluginOptions.configSaveFailed') });
+            addAction(`${pluginId}: ${t('common.errors.saveFailed')}`, false);
             return false;
         }
         if (editVersionRef.current === version) setSaveStatus('saved');
@@ -880,8 +880,8 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
 
     const handleSave = async () => {
         if (await saveNow()) {
-            showInlineNotification('Configuration enregistrée avec succès');
-            addAction(`${pluginId} : configuration sauvegardée`, true);
+            showInlineNotification(t('pluginOptions.configSaved'));
+            addAction(`${pluginId}: ${t('pluginOptions.configSaved')}`, true);
         }
     };
 
@@ -928,24 +928,24 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
             const result = await testPluginConnection(pluginId, configToTest);
             if (result) {
                 if (result.connected) {
-                    const msg = 'Test réussi ! Connexion OK.';
+                    const msg = t('pluginOptions.testOk');
                     setTestResult({ success: true, message: msg });
                     showToast(msg, true);
-                    addAction(`${pluginId} : connexion OK`, true);
+                    addAction(`${pluginId}: ${t('pluginOptions.connectionOk')}`, true);
                 } else {
-                    const msg = result.message || 'Échec du test. Vérifiez le chemin et les permissions.';
+                    const msg = result.message || t('pluginOptions.testFailed');
                     setTestResult({ success: false, message: msg });
                     showToast(msg, false);
                     addAction(`${pluginId} : ${msg}`, false);
                 }
             } else {
-                const msg = 'Test de connexion impossible (voir logs backend)';
+                const msg = t('pluginOptions.testImpossibleHelp');
                 setTestResult({ success: false, message: msg });
                 showToast(msg, false);
-                addAction(`${pluginId} : test impossible`, false);
+                addAction(`${pluginId}: ${t('pluginOptions.testImpossible')}`, false);
             }
         } catch (error) {
-            const msg = error instanceof Error ? error.message : 'Erreur lors du test de connexion';
+            const msg = error instanceof Error ? error.message : t('pluginOptions.testError');
             setTestResult({ success: false, message: msg });
             setTestToast({ message: msg, ok: false });
             setTimeout(() => setTestToast(null), 5000);
@@ -991,13 +991,13 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                         <div className="flex items-center gap-2">
                             <span className="text-sm font-medium text-white break-all" title={file.path}>{file.path.split('/').pop()}</span>
                             {rotation?.inConfig && (
-                                <span className="text-[11px] px-1.5 py-0.5 bg-yellow-500/15 text-yellow-400 rounded border border-yellow-500/30" title="Configuré dans logrotate">
-                                    Rotation
+                                <span className="text-[11px] px-1.5 py-0.5 bg-yellow-500/15 text-yellow-400 rounded border border-yellow-500/30" title={t('pluginOptions.inLogrotate')}>
+                                    {t('pluginOptions.rotation')}
                                 </span>
                             )}
                         </div>
                         <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-2">
-                            <span>Type: {file.type}</span>
+                            <span>{t('pluginOptions.type')}: {file.type}</span>
                             <span className="text-gray-700">•</span>
                             <span className="text-gray-400 tabular-nums">{(file.size / 1024).toFixed(1)} KB</span>
                             {rotation?.pattern && (
@@ -1034,14 +1034,14 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                             <div className="flex items-center gap-2">
                                 <button type="button" onClick={() => saveRegex(file, currentRegex)} className={`${SMALL_BUTTON} !border-emerald-500/40 !text-emerald-300`}>
                                     <Save size={12} />
-                                    Sauvegarder
+                                    {t('common.save')}
                                 </button>
                                 <button type="button" onClick={() => setEditingRegex(null)} className={SMALL_BUTTON}>
-                                    Annuler
+                                    {t('common.cancel')}
                                 </button>
                                 {(file.isCustom || file.regex !== file.defaultRegex) && (
                                     <button type="button" onClick={() => resetRegex(file)} className={`${SMALL_BUTTON} !border-red-500/40 !text-red-300`}>
-                                        Réinitialiser
+                                        {t('pluginOptions.reset')}
                                     </button>
                                 )}
                             </div>
@@ -1053,7 +1053,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                             </div>
                             <button type="button" onClick={() => setEditingRegex({ filePath: file.path, regex: currentRegex })} className={`${SMALL_BUTTON} !border-cyan-500/40 !text-cyan-300`}>
                                 <Code size={12} />
-                                Éditer
+                                {t('pluginOptions.editRegex')}
                             </button>
                         </div>
                     )}
@@ -1128,9 +1128,9 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
             pattern: logRotationInfo?.configuredLogFiles?.find(f => f.path === file.path)?.rotationPattern
         });
         const categories = [
-            { files: systemFiles, label: `Système (${systemFiles.length})`, icon: FileText, iconClass: 'text-cyan-400', open: isSystemFilesExpanded, toggle: () => setIsSystemFilesExpanded(!isSystemFilesExpanded) },
-            { files: rotationFiles, label: `Rotation (${rotationFiles.length})`, icon: RotateCw, iconClass: 'text-yellow-400', open: isRotationDetectedFilesExpanded, toggle: () => setIsRotationDetectedFilesExpanded(!isRotationDetectedFilesExpanded) },
-            { files: supplementaryFiles, label: `Supplémentaires (${supplementaryFiles.length})`, icon: Plus, iconClass: 'text-green-400', open: isSupplementaryFilesExpanded, toggle: () => setIsSupplementaryFilesExpanded(!isSupplementaryFilesExpanded) }
+            { files: systemFiles, label: `${t('pluginOptions.systemFiles')} (${systemFiles.length})`, icon: FileText, iconClass: 'text-cyan-400', open: isSystemFilesExpanded, toggle: () => setIsSystemFilesExpanded(!isSystemFilesExpanded) },
+            { files: rotationFiles, label: `${t('pluginOptions.rotation')} (${rotationFiles.length})`, icon: RotateCw, iconClass: 'text-yellow-400', open: isRotationDetectedFilesExpanded, toggle: () => setIsRotationDetectedFilesExpanded(!isRotationDetectedFilesExpanded) },
+            { files: supplementaryFiles, label: `${t('pluginOptions.extraFiles')} (${supplementaryFiles.length})`, icon: Plus, iconClass: 'text-green-400', open: isSupplementaryFilesExpanded, toggle: () => setIsSupplementaryFilesExpanded(!isSupplementaryFilesExpanded) }
         ];
         return (
             <>
@@ -1269,15 +1269,15 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                 {/* NPM root auto-discover */}
                                 {pluginId === 'npm' && (
                                     <SettingBlock
-                                        label="Chemin racine NPM"
+                                        label={t('pluginOptions.npmRoot')}
                                         icon={Search}
-                                        help={<>Dossier racine NPM contenant <code className="text-cyan-300">data/</code> (ex. <code className="text-cyan-300">/home/docker/nginx_proxy</code>). « Découvrir » auto-remplit le chemin des logs et la DB.</>}
+                                        help={t('pluginOptions.npmRootHelp')}
                                     >
                                         <div className="flex gap-2">
                                             <input
                                                 id="npm-root-input"
                                                 type="text"
-                                                aria-label="Chemin racine NPM"
+                                                aria-label={t('pluginOptions.npmRoot')}
                                                 value={npmRootInput}
                                                 onChange={(e) => setNpmRootInput(e.target.value)}
                                                 placeholder="/home/docker/nginx_proxy"
@@ -1290,7 +1290,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-xs font-medium text-cyan-200 hover:bg-cyan-500/25 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                                             >
                                                 {npmLayoutDetecting ? <RefreshCw size={12} className="animate-spin" /> : <Search size={12} />}
-                                                Découvrir
+                                                {t('pluginOptions.discover')}
                                             </button>
                                         </div>
                                         {npmLayoutDetect && (
@@ -1565,7 +1565,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                             />
                                             <select
                                                 value={newLogFile.type}
-                                                aria-label="Type"
+                                                aria-label={t('pluginOptions.type')}
                                                 onChange={(e) => setNewLogFile({ ...newLogFile, type: e.target.value })}
                                                 className={`w-32 ${FIELD_CLASS}`}
                                             >

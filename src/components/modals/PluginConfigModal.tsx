@@ -5,6 +5,7 @@
  * Reusable for any plugin that needs configuration
  */
 
+import { dateLocale } from '../../utils/dateLocale';
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, Settings, CheckCircle, XCircle, RefreshCw, AlertCircle, Save, Eye, EyeOff, Plus, Trash2, FileText, Code } from 'lucide-react';
@@ -957,7 +958,7 @@ export const PluginConfigModal: React.FC<PluginConfigModalProps> = ({ isOpen, on
                                                                     </div>
                                                                     {item.updatedAt && (
                                                                         <div className="text-xs text-gray-500 mt-0.5">
-                                                                            Modifié: {new Date(item.updatedAt).toLocaleString('fr-FR')}
+                                                                            Modifié: {new Date(item.updatedAt).toLocaleString(dateLocale())}
                                                                         </div>
                                                                     )}
                                                                 </div>

@@ -22,7 +22,7 @@ const formatCycleDuration = (s: number): string => {
 const ParamControl: React.FC<{ param: AnimationParameter; ctx: AnimationParametersContextValue }> = ({ param, ctx }) => {
     const { t } = useTranslation();
     const value = ctx.parameters[param.name];
-    const label = param.description ?? param.name;
+    const label = param.descriptionKey ? t(param.descriptionKey) : param.name;
 
     if (param.type === 'array' && param.name === 'cycleAnimations') {
         const selectedIds: string[] = Array.isArray(value) ? value : (Array.isArray(param.default) ? (param.default as string[]) : []);

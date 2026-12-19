@@ -113,7 +113,7 @@ export const LogFileSelectorModal: React.FC<LogFileSelectorModalProps> = ({
                         </div>
                         <div>
                             <h2 className="text-2xl font-semibold text-white">
-                                Fichiers de logs {pluginName && `- ${pluginName}`}
+                                {t('header.logFiles')} {pluginName && `- ${pluginName}`}
                             </h2>
                         </div>
                     </div>
@@ -136,7 +136,7 @@ export const LogFileSelectorModal: React.FC<LogFileSelectorModalProps> = ({
                                 type="text"
                                 value={fileSearchQuery}
                                 onChange={(e) => setFileSearchQuery(e.target.value)}
-                                placeholder="Rechercher un fichier de log..."
+                                placeholder={t('logFiles.search')}
                                 className="flex-1 px-3 py-2 bg-[#1a1a1a] border border-gray-700 rounded-lg text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
                             />
                         </div>
@@ -167,7 +167,7 @@ export const LogFileSelectorModal: React.FC<LogFileSelectorModalProps> = ({
                         <div className="text-center py-8 text-gray-500">
                             <FileText size={48} className="mx-auto mb-4 text-gray-600" />
                             <p className="text-lg font-medium mb-2">
-                                Aucun fichier disponible
+                                {t('logFiles.none')}
                             </p>
                         </div>
                     ) : (

@@ -159,7 +159,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ machineId, onOpe
                 scannedAt: Date.now() - (res.cacheAgeMs ?? 0)
             });
             } else {
-                setError(response.error?.message ?? 'Failed to load error summary');
+                setError(response.error?.message ?? t('dashboard.errorSummaryFailed'));
             }
         } catch (err) {
             if (isDev) {
@@ -167,8 +167,8 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ machineId, onOpe
             }
             const isAbort = err instanceof Error && err.name === 'AbortError';
             setError(isAbort
-                ? (t('dashboard.errorSummaryTimeout') ?? 'Request timed out. Reduce check depth or file count in Settings > Analysis.')
-                : (err instanceof Error ? err.message : 'Failed to load error summary'));
+                ? t('dashboard.errorSummaryTimeout')
+                : (err instanceof Error ? err.message : t('dashboard.errorSummaryFailed')));
         } finally {
             clearTimeout(timeoutId);
             setIsLoading(false);
@@ -410,7 +410,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ machineId, onOpe
                                     setEnableMorePluginsDismissed(true);
                                 }}
                                 className="absolute right-2 top-2 p-1 rounded hover:bg-cyan-500/20 text-cyan-400/80 hover:text-cyan-300 transition-colors"
-                                title={t('common.close') || 'Fermer'}
+                                title={t('common.close')}
                             >
                                 <X size={16} />
                             </button>

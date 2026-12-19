@@ -5,6 +5,7 @@
  * Provides a button to clear the history list.
  */
 
+import { dateLocale } from '../../utils/dateLocale';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, FileText, History, Trash2 } from 'lucide-react';
@@ -48,7 +49,7 @@ export const LogFileHistoryModal: React.FC<LogFileHistoryModalProps> = ({
 
     const formatDate = (ts: number) => {
         const d = new Date(ts);
-        return d.toLocaleString('fr-FR', {
+        return d.toLocaleString(dateLocale(), {
             day: '2-digit',
             month: '2-digit',
             year: 'numeric',
@@ -121,7 +122,7 @@ export const LogFileHistoryModal: React.FC<LogFileHistoryModalProps> = ({
                                         <p className="text-sm font-medium text-gray-200 truncate flex items-center gap-2" title={displayPath(entry.filePath)}>
                                             <span className="truncate">{logFileName(entry.filePath)}</span>
                                             <MachineBadge filePath={entry.filePath} />
-                                            <span className="flex-shrink-0 text-xs font-normal text-amber-400/90 bg-amber-500/10 px-1.5 py-0.5 rounded" title="Nombre de fois affiché">
+                                            <span className="flex-shrink-0 text-xs font-normal text-amber-400/90 bg-amber-500/10 px-1.5 py-0.5 rounded" title={t('favorites.viewCount')}>
                                                 ×{entry.viewCount ?? 1}
                                             </span>
                                         </p>

@@ -77,7 +77,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onLogout, onSe
     const v = e.target.value;
     setEmail(v);
     if (!v.trim()) { setEmailError(null); return; }
-    setEmailError(validateEmail(v) ? null : 'Format d\'email invalide');
+    setEmailError(validateEmail(v) ? null : t('account.emailInvalid'));
   };
 
   const handleSave = async () => {
@@ -87,21 +87,21 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onLogout, onSe
     setEmailError(null);
 
     try {
-      if (!currentUser?.id) { setError('Vous devez être connecté'); setIsSaving(false); return; }
+      if (!currentUser?.id) { setError(t('account.mustBeLoggedIn')); setIsSaving(false); return; }
       if (!username.trim() || username.trim().length < 3) {
-        setError('Le nom d\'utilisateur doit contenir au moins 3 caractères'); setIsSaving(false); return;
+        setError(t('account.usernameTooShort')); setIsSaving(false); return;
       }
       if (!/^[\w.\-]+$/.test(username.trim())) {
-        setError('Caractères autorisés : lettres, chiffres, point, tiret, underscore'); setIsSaving(false); return;
+        setError(t('account.allowedChars')); setIsSaving(false); return;
       }
       if (email !== currentUser.email) {
-        if (!email.trim()) { setEmailError('L\'email ne peut pas être vide'); setError('Veuillez corriger les erreurs'); setIsSaving(false); return; }
-        if (!validateEmail(email)) { setEmailError('Format d\'email invalide'); setError('Veuillez corriger les erreurs'); setIsSaving(false); return; }
+        if (!email.trim()) { setEmailError(t('account.emailEmpty')); setError(t('account.fixErrors')); setIsSaving(false); return; }
+        if (!validateEmail(email)) { setEmailError(t('account.emailInvalid')); setError(t('account.fixErrors')); setIsSaving(false); return; }
       }
       if (showPasswordFields && newPassword) {
-        if (newPassword.length < 8) { setError('Le mot de passe doit contenir au moins 8 caractères'); setIsSaving(false); return; }
-        if (newPassword !== confirmPassword) { setError('Les mots de passe ne correspondent pas'); setIsSaving(false); return; }
-        if (!oldPassword) { setError('Veuillez entrer votre mot de passe actuel'); setIsSaving(false); return; }
+        if (newPassword.length < 8) { setError(t('account.passwordTooShort')); setIsSaving(false); return; }
+        if (newPassword !== confirmPassword) { setError(t('account.passwordMismatch')); setIsSaving(false); return; }
+        if (!oldPassword) { setError(t('account.currentPassword')); setIsSaving(false); return; }
       }
 
       const updateData: Record<string, string> = {};
@@ -111,21 +111,21 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onLogout, onSe
         updateData.password = newPassword;
         updateData.oldPassword = oldPassword;
       }
-      if (Object.keys(updateData).length === 0) { setError('Aucune modification à sauvegarder'); setIsSaving(false); return; }
+      if (Object.keys(updateData).length === 0) { setError(t('account.nothingToSave')); setIsSaving(false); return; }
 
       const response = await api.put(`/api/users/${currentUser.id}`, updateData);
       if (response.success) {
-        setSuccessMessage('Profil mis à jour avec succès');
+        setSuccessMessage(t('account.updated'));
         setOldPassword(''); setNewPassword(''); setConfirmPassword('');
         setShowPasswordFields(false);
         const fresh = (response.result as { token?: string } | undefined)?.token;
         if (fresh) setToken(fresh);
         await checkAuth();
       } else {
-        setError(response.error?.message || 'Échec de la mise à jour');
+        setError(response.error?.message || t('account.updateFailed'));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur lors de la mise à jour');
+      setError(err instanceof Error ? err.message : t('account.updateError'));
     } finally {
       setIsSaving(false);
     }
@@ -139,24 +139,24 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onLogout, onSe
     try {
       const base64String = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
-        reader.onerror = () => reject(new Error('Erreur lors de la lecture du fichier'));
+        reader.onerror = () => reject(new Error(t('account.readFailed')));
         reader.onloadend = () => {
           if (reader.result && typeof reader.result === 'string') resolve(reader.result);
-          else reject(new Error('Impossible de convertir le fichier en base64'));
+          else reject(new Error(t('account.convertFailed')));
         };
         reader.readAsDataURL(avatarFile);
       });
-      if (base64String.length > 10 * 1024 * 1024) { setError('L\'image est trop volumineuse'); setIsUploadingAvatar(false); return; }
+      if (base64String.length > 10 * 1024 * 1024) { setError(t('account.imageTooLarge')); setIsUploadingAvatar(false); return; }
       const response = await api.put(`/api/users/${currentUser.id}`, { avatar: base64String });
       if (response.success) {
         setSuccessMessage(t('admin.general.profile.avatarUpdatedSuccess'));
         setAvatarFile(null);
         await checkAuth();
       } else {
-        setError(response.error?.message || 'Échec de la mise à jour de l\'avatar');
+        setError(response.error?.message || t('account.avatarFailed'));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur lors de la mise à jour de l\'avatar');
+      setError(err instanceof Error ? err.message : t('account.avatarError'));
     } finally {
       setIsUploadingAvatar(false);
     }
@@ -390,14 +390,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onLogout, onSe
                     className={`w-48 ${FIELD_CLASS}`}
                   >
                     {PRESET_TIMEZONES.map(tz => <option key={tz} value={tz}>{tz}</option>)}
-                    <option value="__custom__">Autre…</option>
+                    <option value="__custom__">{t('account.otherTimezone')}</option>
                   </select>
                   {tzIsCustom && (
                     <input
                       type="text"
                       value={customTz}
                       onChange={e => { setCustomTz(e.target.value); setTimezone(e.target.value || '__custom__'); }}
-                      placeholder="ex: America/Toronto"
+                      placeholder={t('account.timezoneExample')}
                       aria-label={t('admin.general.timezone')}
                       className={`w-48 font-mono placeholder-gray-600 ${FIELD_CLASS}`}
                     />

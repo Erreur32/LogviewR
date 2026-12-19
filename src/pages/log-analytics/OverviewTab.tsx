@@ -9,6 +9,7 @@
  * day-of-week, calendar heatmap, hour×day heatmap, bandwidth.
  */
 
+import { dateLocale } from '../../utils/dateLocale';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -132,7 +133,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                         </span>
                         {overview?.dateFrom && overview?.dateTo && (() => {
                             const fmt = (d: string) => {
-                                try { return new Date(d).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }); }
+                                try { return new Date(d).toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' }); }
                                 catch { return '—'; }
                             };
                             return (
@@ -240,10 +241,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                             {[
                                 { label: t('logAnalytics.totalRequests'), value: timeseriesStats.total.toLocaleString(), color: '#10b981' },
                                 { label: t('logAnalytics.uniqueVisitors'), value: timeseriesStats.totalVisitors.toLocaleString(), color: '#60a5fa' },
-                                { label: 'Moy. / jour', value: Math.round(timeseriesStats.avgPerDay).toLocaleString(), color: '#34d399' },
-                                { label: 'Moy. / heure', value: Math.round(timeseriesStats.avgPerHour).toLocaleString(), color: '#22d3ee' },
-                                { label: 'Pic (jour)', value: dayLabels[timeseriesStats.peakDayIdx] ?? '—', sub: timeseriesStats.peakDayCount.toLocaleString() + ' req.', color: '#f59e0b' },
-                                { label: 'Pic (heure)', value: `${timeseriesStats.peakHourIdx}h`, sub: timeseriesStats.peakHourCount.toLocaleString() + ' req.', color: '#a78bfa' },
+                                { label: t('logAnalytics.avgPerDay'), value: Math.round(timeseriesStats.avgPerDay).toLocaleString(), color: '#34d399' },
+                                { label: t('logAnalytics.avgPerHour'), value: Math.round(timeseriesStats.avgPerHour).toLocaleString(), color: '#22d3ee' },
+                                { label: t('logAnalytics.peakDayShort'), value: dayLabels[timeseriesStats.peakDayIdx] ?? '—', sub: timeseriesStats.peakDayCount.toLocaleString() + ` ${t('logAnalytics.requestsShort')}`, color: '#f59e0b' },
+                                { label: t('logAnalytics.peakHourShort'), value: `${timeseriesStats.peakHourIdx}h`, sub: timeseriesStats.peakHourCount.toLocaleString() + ` ${t('logAnalytics.requestsShort')}`, color: '#a78bfa' },
                             ].map((stat) => (
                                 <div key={stat.label} style={{ background: '#0a0a0a', border: '1px solid #1f2937', borderRadius: 8, padding: '.5rem .6rem', textAlign: 'center' }}>
                                     <div style={{ fontSize: '.6rem', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '.05em', marginBottom: '.25rem' }}>{stat.label}</div>

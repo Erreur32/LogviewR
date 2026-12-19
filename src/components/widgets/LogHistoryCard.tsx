@@ -6,6 +6,7 @@
  * starred from here. Clicking an entry opens it in the log viewer.
  */
 
+import { dateLocale } from '../../utils/dateLocale';
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { History, FileText, Star } from 'lucide-react';
@@ -50,7 +51,7 @@ function loadHistoryFromStorage(): LogFileHistoryEntry[] {
     }
 }
 
-const formatDate = (ts: number) => new Date(ts).toLocaleString('fr-FR', {
+const formatDate = (ts: number) => new Date(ts).toLocaleString(dateLocale(), {
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',
