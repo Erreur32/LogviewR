@@ -1,0 +1,63 @@
+/**
+ * Database of the logs received from other machines, apart from the main one: the receiver, which
+ * answers the network, never opens the accounts and secrets of LogviewR. It sits with the logs, in
+ * the only directory the two share.
+ */
+
+import Database from 'better-sqlite3';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+let db: Database.Database | null = null;
+
+/** Real path, as compared with the file opened (the data directory itself may be reached by a link) */
+export function remoteLogsDirectory(): string {
+    const main = process.env.DATABASE_PATH || path.resolve(process.cwd(), 'data', 'dashboard.db');
+    const dir = process.env.REMOTE_LOGS_DIR || path.join(path.dirname(path.resolve(main)), 'remote');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return fs.realpathSync(dir);
+}
+
+function databaseFile(): string {
+    if (process.env.DATABASE_PATH === ':memory:' && !process.env.REMOTE_LOGS_DIR) return ':memory:';
+    const file = path.join(remoteLogsDirectory(), 'remote.db');
+    fs.closeSync(fs.openSync(file, 'a', 0o600)); // created readable by its owner only
+    return file;
+}
+
+export function getRemoteDatabase(): Database.Database {
+    if (db) return db;
+    db = new Database(databaseFile());
+    db.pragma('journal_mode = WAL');
+    db.pragma('foreign_keys = ON');
+    db.pragma('busy_timeout = 5000');
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS machines (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            secret_hash TEXT,
+            enroll_hash TEXT UNIQUE,
+            enroll_expires_at INTEGER,
+            last_seen_at INTEGER,
+            created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+        );
+        CREATE TABLE IF NOT EXISTS remote_streams (
+            id TEXT PRIMARY KEY,
+            machine_id TEXT NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+            plugin_id TEXT NOT NULL,
+            log_type TEXT NOT NULL,
+            origin_path TEXT NOT NULL,
+            position INTEGER NOT NULL DEFAULT 0,
+            day TEXT NOT NULL DEFAULT '',
+            day_bytes INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+            UNIQUE(machine_id, plugin_id, origin_path)
+        );
+    `);
+    return db;
+}
+
+export function closeRemoteDatabase(): void {
+    db?.close();
+    db = null;
+}

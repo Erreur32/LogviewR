@@ -1,0 +1,170 @@
+/**
+ * Reception of the logs sent by the agents: enrollment, then blocks appended at the expected position.
+ *
+ * Uses Node.js built-in test runner (node:test + node:assert).
+ */
+
+import { describe, it, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import type { AddressInfo } from 'node:net';
+
+const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'logviewr-receiver-')));
+process.env.DATABASE_PATH = ':memory:';
+process.env.NODE_ENV = 'test';
+process.env.REMOTE_LOGS_DIR = dir;
+
+const { remoteLogStore } = await import('../../services/remoteLogStore.js');
+const { remoteAgents } = await import('../../services/remoteAgents.js');
+const { closeRemoteDatabase } = await import('../../database/remoteDatabase.js');
+const { createReceiver, RECEIVER_LIMITS } = await import('../receiver.js');
+
+type Answer = { status: number; body: { machineId?: string; secret?: string; position?: number; error?: string } };
+
+describe('reception of the logs of other machines', () => {
+    let server: http.Server;
+    let port = 0;
+    let count = 0;
+    let agent = { machineId: '', secret: '' };
+
+    function post(url: string, headers: Record<string, string>, body: Buffer): Promise<Answer> {
+        return new Promise((resolve, reject) => {
+            const req = http.request({ port, host: '127.0.0.1', method: 'POST', path: url, headers: { ...headers, 'content-length': String(body.length) } }, (res) => {
+                const parts: Buffer[] = [];
+                res.on('data', (part: Buffer) => parts.push(part));
+                res.on('end', () => resolve({ status: res.statusCode ?? 0, body: JSON.parse(Buffer.concat(parts).toString() || '{}') }));
+            });
+            req.on('error', reject);
+            req.end(body);
+        });
+    }
+    const enroll = (code: string): Promise<Answer> => post('/v1/enroll', { 'content-type': 'application/json' }, Buffer.from(JSON.stringify({ code })));
+    const append = (position: number, text: string | Buffer, over: Record<string, string> = {}): Promise<Answer> => post('/v1/append', {
+        authorization: `Bearer ${agent.machineId}.${agent.secret}`,
+        'x-log-plugin': 'nginx', 'x-log-type': 'access', 'x-log-path': '/var/log/nginx/access.log', 'x-log-position': String(position), ...over
+    }, gzipSync(text));
+    const stored = (): string => {
+        const [file] = remoteLogStore.listFiles(agent.machineId, 'nginx');
+        const located = file && remoteLogStore.locate('nginx', file.path);
+        return located ? fs.readFileSync(located.path, 'utf8') : '';
+    };
+
+    before(async () => {
+        server = createReceiver((handler) => http.createServer(handler));
+        server.listen(0, '127.0.0.1');
+        await new Promise<void>((r) => { server.once('listening', () => r()); });
+        port = (server.address() as AddressInfo).port;
+    });
+    beforeEach(async () => {
+        const { body } = await enroll(remoteAgents.createEnrollCode(`machine-${++count}`).code);
+        agent = { machineId: body.machineId ?? '', secret: body.secret ?? '' };
+    });
+    after(async () => {
+        await new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections(); });
+        closeRemoteDatabase();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('enrolls once with a code, for 15 minutes', async () => {
+        const { code } = remoteAgents.createEnrollCode('tower');
+        assert.equal((await enroll(code)).status, 200);
+        assert.equal((await enroll(code)).status, 401);
+        const late = remoteAgents.createEnrollCode('late', Date.now() - 15 * 60_000 - 1).code;
+        assert.equal((await enroll(late)).status, 401);
+        assert.equal((await enroll('')).status, 401);
+    });
+
+    it('keeps neither the code nor the secret in its database', () => {
+        const { code } = remoteAgents.createEnrollCode('nothing-in-clear');
+        const bytes = fs.readdirSync(dir).filter((name) => name.startsWith('remote.db')).map((name) => fs.readFileSync(path.join(dir, name), 'latin1')).join('');
+        assert.ok(bytes.length > 0);
+        assert.ok(!bytes.includes(code) && !bytes.includes(agent.secret));
+    });
+
+    it('appends blocks, and says the expected position for any other one', async () => {
+        assert.deepEqual(await append(0, 'one\n'), { status: 200, body: { position: 4 } });
+        assert.deepEqual(await append(4, 'two\n'), { status: 200, body: { position: 8 } });
+        assert.deepEqual(await append(4, 'two\n'), { status: 409, body: { error: 'POSITION', position: 8 } });
+        assert.deepEqual(await append(100, 'gap\n'), { status: 409, body: { error: 'POSITION', position: 8 } });
+        assert.equal(stored(), 'one\ntwo\n');
+    });
+
+    it('drops the bytes of a write that was not confirmed', async () => {
+        await append(0, 'one\n');
+        const [file] = remoteLogStore.listFiles(agent.machineId, 'nginx');
+        fs.appendFileSync(remoteLogStore.locate('nginx', file.path)!.path, 'tw'); // stopped in the middle
+        assert.equal((await append(4, 'two\n')).status, 200);
+        assert.equal(stored(), 'one\ntwo\n');
+    });
+
+    it('refuses a wrong, replaced or revoked secret', async () => {
+        assert.equal((await append(0, 'x\n', { authorization: `Bearer ${agent.machineId}.${'0'.repeat(64)}` })).status, 401);
+        assert.equal((await append(0, 'x\n', { authorization: '' })).status, 401);
+        remoteAgents.revoke(agent.machineId);
+        assert.equal((await append(0, 'x\n')).status, 401);
+        assert.equal(stored(), '');
+    });
+
+    it('refuses a block whose machine is revoked while it is sent', async () => {
+        const body = gzipSync('late\n');
+        const answer = await new Promise<number>((resolve, reject) => {
+            const req = http.request({ port, host: '127.0.0.1', method: 'POST', path: '/v1/append', headers: {
+                authorization: `Bearer ${agent.machineId}.${agent.secret}`, 'content-length': String(body.length),
+                'x-log-plugin': 'nginx', 'x-log-type': 'access', 'x-log-path': '/var/log/nginx/access.log', 'x-log-position': '0'
+            } }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+            req.on('error', reject);
+            req.write(body.subarray(0, 5));
+            setTimeout(() => { remoteAgents.revoke(agent.machineId); req.end(body.subarray(5)); }, 100);
+        });
+        assert.equal(answer, 401);
+        assert.equal(stored(), '');
+    });
+
+    it('refuses what is not whole lines of a declared log', async () => {
+        for (const [text, over] of [
+            ['no end of line', {}],
+            ['nul\0byte\n', {}],
+            ['', {}],
+            ['x\n', { 'x-log-path': '/var/log/../../etc/passwd' }],
+            ['x\n', { 'x-log-plugin': '../nginx' }],
+            ['x\n', { 'x-log-plugin': 'unknown' }],
+            ['x\n', { 'x-log-type': 'a b' }],
+            ['x\n', { 'x-log-position': '-1' }],
+            ['x\n', { 'x-log-position': '1e3' }]
+        ] as [string, Record<string, string>][]) {
+            assert.equal((await append(0, text, over)).status, 400, JSON.stringify([text, over]));
+        }
+        assert.equal((await post('/v1/other', {}, Buffer.alloc(0))).status, 404);
+    });
+
+    it('refuses a small block that grows too much, and a block too big', async () => {
+        assert.equal((await append(0, Buffer.alloc(RECEIVER_LIMITS.blockBytes + 1, 'a\n'))).status, 413);
+        const answer = await post('/v1/append', {
+            authorization: `Bearer ${agent.machineId}.${agent.secret}`,
+            'x-log-plugin': 'nginx', 'x-log-type': 'access', 'x-log-path': '/var/log/nginx/access.log', 'x-log-position': '0'
+        }, Buffer.alloc(RECEIVER_LIMITS.compressedBytes + 1)).catch(() => ({ status: 413 }));
+        assert.equal(answer.status, 413);
+        assert.equal(stored(), '');
+    });
+
+    it('stops a log at its daily limit', async () => {
+        const before = RECEIVER_LIMITS.dayBytesPerLog;
+        RECEIVER_LIMITS.dayBytesPerLog = 6;
+        try {
+            assert.equal((await append(0, 'one\n')).status, 200);
+            assert.deepEqual(await append(4, 'two\n'), { status: 429, body: { error: 'DAY_LIMIT', position: 4 } });
+        } finally {
+            RECEIVER_LIMITS.dayBytesPerLog = before;
+        }
+    });
+
+    it('slows down an address that keeps failing to sign in', async () => {
+        let status = 0;
+        for (let i = 0; i <= RECEIVER_LIMITS.failuresPerMinute; i++) ({ status } = await enroll('wrong'));
+        assert.equal(status, 429);
+    });
+});
