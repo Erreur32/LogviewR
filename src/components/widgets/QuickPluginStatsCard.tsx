@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Plug,
@@ -30,13 +30,13 @@ const StatTile: React.FC<{ icon: React.ElementType; iconClass: string; label: st
   </div>
 );
 
-export const QuickPluginStatsCard: React.FC = () => {
+/** `machineId`: machine whose logs are counted, or ALL_MACHINES */
+export const QuickPluginStatsCard: React.FC<{ machineId: string }> = ({ machineId }) => {
   const { t } = useTranslation();
   const { plugins, fetchPlugins } = usePluginStore();
   const [isExpanded, setIsExpanded] = useState(false);
   const [pluginStatsMap, setPluginStatsMap] = useState<Record<string, LogPluginStats>>({});
   const [isLoadingStats, setIsLoadingStats] = useState(false);
-  const [hasFetched, setHasFetched] = useState(false);
 
   useEffect(() => {
     fetchPlugins();
@@ -48,63 +48,41 @@ export const QuickPluginStatsCard: React.FC = () => {
     [plugins]
   );
 
-  // Fetched lazily on first expand, not on mount, so the dashboard doesn't pay
-  // for 4 plugin-stats API calls until the user actually opens this section.
-  const fetchStats = useCallback(() => {
-    const cacheKey = enabledLogPlugins.map(p => p.id).sort().join(',');
+  // Fetched when the section is open only, so the dashboard doesn't pay for 4 plugin-stats API calls
+  // until then. Quick figures first (no compressed file), then the complete ones.
+  const pluginKey = enabledLogPlugins.map(p => p.id).sort((a, b) => a.localeCompare(b)).join(',');
+  useEffect(() => {
+    if (!isExpanded || !pluginKey) return;
+    const cacheKey = `${machineId}|${pluginKey}`;
     const cached = getCachedPluginStats(cacheKey);
     if (cached) {
       setPluginStatsMap(cached);
+      setIsLoadingStats(false);
       return;
     }
 
-    setIsLoadingStats(true);
-    const statsMap: Record<string, LogPluginStats> = {};
-
-    const run = async (): Promise<void> => {
-      // Phase 1: quick stats (non-compressed files only) for fast display
-      const quickStatsPromises = enabledLogPlugins.map(async (plugin) => {
-        try {
-          const response = await api.get<LogPluginStats>(`/api/log-viewer/plugins/${plugin.id}/stats?quick=true`);
-          if (response.success && response.result) {
-            statsMap[plugin.id] = response.result;
-          }
-        } catch (error) {
-          console.error(`Failed to fetch quick stats for plugin ${plugin.id}:`, error);
-        }
-      });
-      await Promise.all(quickStatsPromises);
-      setPluginStatsMap({ ...statsMap });
-      setIsLoadingStats(false);
-
-      // Phase 2: complete stats (including compressed files) in the background
-      const completeStatsPromises = enabledLogPlugins.map(async (plugin) => {
-        try {
-          const response = await api.get<LogPluginStats>(`/api/log-viewer/plugins/${plugin.id}/stats`);
-          if (response.success && response.result) {
-            statsMap[plugin.id] = response.result;
-            setPluginStatsMap(prev => ({ ...prev, [plugin.id]: response.result! }));
-          }
-        } catch (error) {
-          console.error(`Failed to fetch complete stats for plugin ${plugin.id}:`, error);
-        }
-      });
-      await Promise.all(completeStatsPromises);
-      setCachedPluginStats(cacheKey, statsMap);
+    let cancelled = false;
+    const readStats = async (quick: string): Promise<Record<string, LogPluginStats>> => {
+      const entries = await Promise.all(pluginKey.split(',').map(async (id) => {
+        const response = await api.get<LogPluginStats>(`/api/log-viewer/plugins/${id}/stats?machine=${encodeURIComponent(machineId)}${quick}`).catch(() => null);
+        return response?.success && response.result ? [[id, response.result] as const] : [];
+      }));
+      return Object.fromEntries(entries.flat());
     };
-
-    run().catch(error => {
-      console.error('Failed to fetch plugin stats:', error);
+    const run = async (): Promise<void> => {
+      setIsLoadingStats(true);
+      const quickStats = await readStats('&quick=true');
+      if (cancelled) return;
+      setPluginStatsMap(quickStats);
       setIsLoadingStats(false);
-    });
-  }, [enabledLogPlugins]);
-
-  useEffect(() => {
-    if (isExpanded && !hasFetched && enabledLogPlugins.length > 0) {
-      setHasFetched(true);
-      fetchStats();
-    }
-  }, [isExpanded, hasFetched, enabledLogPlugins.length, fetchStats]);
+      const completeStats = { ...quickStats, ...await readStats('') };
+      if (cancelled) return;
+      setPluginStatsMap(completeStats);
+      setCachedPluginStats(cacheKey, completeStats);
+    };
+    void run();
+    return () => { cancelled = true; };
+  }, [isExpanded, pluginKey, machineId]);
 
   const totalStats = useMemo(() => {
     let totalFiles = 0;
@@ -192,8 +170,9 @@ export const QuickPluginStatsCard: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               {enabledLogPlugins.map((plugin) => (
                 <LogPluginStatsCard
-                  key={plugin.id}
+                  key={`${plugin.id}:${machineId}`}
                   pluginId={plugin.id}
+                  machineId={machineId}
                   pluginName={plugin.name}
                   onViewLogs={undefined}
                 />

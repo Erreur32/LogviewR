@@ -5,6 +5,19 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-19
+
+### For users
+
+- **Dashboard:** a machine selector (all the machines by default). Search, quick access, largest files and plugin statistics follow it.
+- **Largest files** and **plugin statistics** now count the logs of the other machines too, not only those of the machine LogviewR runs on.
+- **Domains and favicons are back** for the Nginx Proxy Manager logs of another machine: in the list of files, above the log, in the largest files, the error summary and the search by domain.
+
+### Technical
+
+- The NPM database of another machine is not sent: the domain of each proxy host is read from its logs (`remoteNpmDomains.ts`), kept for 5 minutes.
+- `machine` parameter on `GET /api/plugins/npm/domain-map`, and on `stats`, `largest-files` and `domains` of `/api/log-viewer`. Without it, `stats`, `largest-files` and `domain-map` answer as before; `domains` now covers all the machines.
+
 ## [0.22.1] - 2026-12-19
 
 ### For users

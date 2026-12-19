@@ -5,7 +5,7 @@
  * Supports plugin filters, case sensitivity, and regex options.
  */
 
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search, Filter, ExternalLink, Loader2, Globe, X } from 'lucide-react';
 import { api } from '../../api/client';
@@ -13,6 +13,7 @@ import { getPluginIcon } from '../../utils/pluginIcons';
 import { DomainInitial } from '../ui/DomainInitial';
 import { SettingsCard, Switch } from '../settings/SettingsUi';
 import { fetchOsType } from '../../utils/osType';
+import { ALL_MACHINES } from '../../stores/machinesStore';
 import { MachineBadge } from '../ui/MachineBadge';
 
 // KEEP IN SYNC with server/services/logSearchService.ts (LOG_SOURCE_PLUGINS)
@@ -58,6 +59,8 @@ export interface DomainHit {
 }
 
 interface DashboardSearchCardProps {
+    /** Machine whose logs are searched, or ALL_MACHINES */
+    machineId: string;
     onOpenFile: (pluginId: string, filePath: string, logType: string) => void;
     osType?: string;
     /** Only show these plugins in the filter (enabled log-source plugins). If empty, show all. */
@@ -77,7 +80,7 @@ const OptionSwitch: React.FC<{ checked: boolean; onChange: (v: boolean) => void;
     </label>
 );
 
-export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpenFile, osType, enabledPluginIds }) => {
+export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpenFile, machineId, osType, enabledPluginIds }) => {
     const { t } = useTranslation();
     const [query, setQuery] = useState('');
     const [selectedPlugins, setSelectedPlugins] = useState<string[]>([]);
@@ -98,6 +101,16 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
             .catch(() => {});
     }, [osType]);
 
+    // Results of another machine would mislead: gone when the choice changes, and what was asked is dropped
+    const searchNumber = useRef(0);
+    useEffect(() => {
+        searchNumber.current++;
+        setIsSearching(false);
+        setResult(null);
+        setDomains([]);
+        setError(null);
+    }, [machineId]);
+
     const hasResultsToShow = Boolean(result || error || isSearching || domains.length > 0);
 
     const pluginOrder = enabledPluginIds && enabledPluginIds.length > 0
@@ -106,25 +119,30 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
 
     const handleSearch = useCallback(async () => {
         if (!query.trim()) return;
+        const current = ++searchNumber.current;
+        const isStale = () => current !== searchNumber.current;
+        const machine = machineId === ALL_MACHINES ? undefined : machineId;
         setIsSearching(true);
         setError(null);
         setResult(null);
         setDomains([]);
         // Domains (NPM proxy hosts, Apache vhosts) in parallel with the log search; never blocks it
         if (!useRegex) {
-            api.get<{ domains: DomainHit[] }>(`/api/log-viewer/domains?q=${encodeURIComponent(query.trim())}`)
-                .then((res) => { if (res.success && res.result) setDomains(res.result.domains); })
+            api.get<{ domains: DomainHit[] }>(`/api/log-viewer/domains?q=${encodeURIComponent(query.trim())}${machine ? `&machine=${encodeURIComponent(machine)}` : ''}`)
+                .then((res) => { if (!isStale() && res.success && res.result) setDomains(res.result.domains); })
                 .catch(() => { /* optional */ });
         }
         try {
             const res = await api.post<LogSearchResult>('/api/log-viewer/search-all', {
                 query: query.trim(),
                 pluginIds: selectedPlugins.length > 0 ? selectedPlugins : undefined,
+                machineId: machine,
                 caseSensitive,
                 useRegex,
                 includeCompressed,
                 maxResults: 100
             });
+            if (isStale()) return;
             if (res.success && res.result?.regexTimedOut) {
                 setError(t('dashboard.searchRegexTimeout'));
             } else if (res.success && res.result?.regexBusy) {
@@ -136,11 +154,11 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                 setError(typeof errMsg === 'string' ? errMsg : errMsg?.message ?? 'Search failed');
             }
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Search failed');
+            if (!isStale()) setError(err instanceof Error ? err.message : 'Search failed');
         } finally {
-            setIsSearching(false);
+            if (!isStale()) setIsSearching(false);
         }
-    }, [query, selectedPlugins, caseSensitive, useRegex, includeCompressed, t]);
+    }, [query, machineId, selectedPlugins, caseSensitive, useRegex, includeCompressed, t]);
 
     const togglePlugin = (pluginId: string) => {
         setSelectedPlugins((prev) =>
@@ -290,10 +308,11 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                             <p className="text-xs text-gray-500">{t('dashboard.searchDomains', { count: domains.length })}</p>
                             <div className="grid gap-2 sm:grid-cols-2 max-h-72 overflow-y-auto">
                                 {domains.map((d) => (
-                                    <div key={d.domain} className="rounded-lg border lv-border lv-inset p-2.5 space-y-1.5">
+                                    <div key={`${d.domain}:${d.files[0]?.path}`} className="rounded-lg border lv-border lv-inset p-2.5 space-y-1.5">
                                         <div className="flex items-center gap-2 min-w-0">
                                             <DomainInitial domain={d.domain} size={16} />
                                             <span className="font-mono text-sm text-gray-200 truncate" title={d.domain}>{d.domain}</span>
+                                            {d.files[0] && <MachineBadge filePath={d.files[0].path} />}
                                             {d.npm && !d.npm.enabled && (
                                                 <span className="text-[10px] px-1.5 rounded bg-gray-700 text-gray-400">{t('dashboard.searchDomainDisabled')}</span>
                                             )}

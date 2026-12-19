@@ -19,12 +19,15 @@ import { fetchOsType } from '../../utils/osType';
 
 interface LogPluginStatsCardProps {
     pluginId: string;
+    /** Machine whose logs are counted, or ALL_MACHINES */
+    machineId: string;
     pluginName: string;
     onViewLogs?: () => void;
 }
 
 export const LogPluginStatsCard: React.FC<LogPluginStatsCardProps> = ({ 
     pluginId, 
+    machineId,
     pluginName,
     onViewLogs 
 }) => {
@@ -41,7 +44,7 @@ export const LogPluginStatsCard: React.FC<LogPluginStatsCardProps> = ({
         try {
             setIsLoading(true);
             setError(null);
-            const response = await api.get<LogPluginStats>(`/api/log-viewer/plugins/${pluginId}/stats?quick=true`);
+            const response = await api.get<LogPluginStats>(`/api/log-viewer/plugins/${pluginId}/stats?quick=true&machine=${encodeURIComponent(machineId)}`);
             
             if (response.success && response.result) {
                 setStats(response.result);
@@ -54,13 +57,13 @@ export const LogPluginStatsCard: React.FC<LogPluginStatsCardProps> = ({
             setError(err instanceof Error ? err.message : 'Failed to load stats');
             setIsLoading(false);
         }
-    }, [pluginId]);
+    }, [pluginId, machineId]);
 
     // Fetch complete stats (including compressed files if enabled)
     const fetchStatsComplete = useCallback(async () => {
         try {
             setIsLoadingCompressed(true);
-            const response = await api.get<LogPluginStats>(`/api/log-viewer/plugins/${pluginId}/stats`);
+            const response = await api.get<LogPluginStats>(`/api/log-viewer/plugins/${pluginId}/stats?machine=${encodeURIComponent(machineId)}`);
             
             if (response.success && response.result) {
                 setStats(response.result);
@@ -70,7 +73,7 @@ export const LogPluginStatsCard: React.FC<LogPluginStatsCardProps> = ({
         } finally {
             setIsLoadingCompressed(false);
         }
-    }, [pluginId]);
+    }, [pluginId, machineId]);
 
     // Fetch stats (legacy - for polling)
     const fetchStats = useCallback(async () => {

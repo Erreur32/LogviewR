@@ -31,7 +31,9 @@ La fenêtre dit quand la machine est autorisée. **Modifier**, sur la ligne d'un
 
 Il faut systemd, OpenSSL 3, `curl` et un processeur Intel/AMD ou ARM 64 bits (Debian 12, Ubuntu 22.04 ou plus récent). L'agent prend environ 120 Mo sur le disque.
 
-La machine apparaît ensuite dans le sélecteur du Log Viewer et de Log Analytics.
+La machine apparaît ensuite dans le sélecteur du Dashboard, du Log Viewer et de Log Analytics. Le Dashboard peut aussi montrer toutes les machines à la fois.
+
+Les domaines des logs Nginx Proxy Manager d'une autre machine sont lus dans ces logs : un site sans aucune visite n'a pas encore de nom.
 
 ## Choisir les logs
 

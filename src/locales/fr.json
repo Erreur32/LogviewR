@@ -1903,6 +1903,7 @@
   "machines": {
     "select": "Machine",
     "selectHelp": "Machine dont les logs sont affichés",
+    "all": "Toutes les machines",
     "local": "Cette machine",
     "unknown": "Machine inconnue",
     "badgeHelp": "Machine qui a envoyé ce log",

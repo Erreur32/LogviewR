@@ -1904,6 +1904,7 @@
   "machines": {
     "select": "Machine",
     "selectHelp": "Machine whose logs are shown",
+    "all": "All machines",
     "local": "This machine",
     "unknown": "Unknown machine",
     "badgeHelp": "Machine that sent this log",

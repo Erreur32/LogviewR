@@ -79,13 +79,19 @@ async function readGzipHead(file: string, isAllowedPath?: PathCheck): Promise<st
     return Buffer.concat(chunks).toString('utf8');
 }
 
-function mostFrequentHost(text: string): string | undefined {
+/** Hosts named in log lines, the most frequent first */
+function hostsByFrequency(text: string): string[] {
     const counts = new Map<string, number>();
     for (const line of text.split('\n')) {
         const host = hostFromLogLine(line);
         if (host) counts.set(host, (counts.get(host) ?? 0) + 1);
     }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([host]) => host);
+}
+
+/** Hosts in the last lines of a plain web log, the most frequent first. */
+export async function hostsFromLogContent(filePath: string, isAllowedPath?: PathCheck): Promise<string[]> {
+    return hostsByFrequency(await readTail(filePath, isAllowedPath));
 }
 
 /**
@@ -95,8 +101,8 @@ function mostFrequentHost(text: string): string | undefined {
  */
 export async function domainFromLogContent(filePath: string, isAllowedPath?: PathCheck): Promise<string | undefined> {
     const current = path.join(path.dirname(filePath), baseLogName(filePath));
-    const fromCurrent = mostFrequentHost(await readTail(current, isAllowedPath));
+    const fromCurrent = (await hostsFromLogContent(current, isAllowedPath))[0];
     if (fromCurrent || current === filePath) return fromCurrent;
     const own = /\.gz$/i.test(filePath) ? await readGzipHead(filePath, isAllowedPath) : await readTail(filePath, isAllowedPath);
-    return mostFrequentHost(own);
+    return hostsByFrequency(own)[0];
 }

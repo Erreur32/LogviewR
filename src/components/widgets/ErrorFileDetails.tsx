@@ -121,7 +121,7 @@ export const ErrorFileDetailsModal: React.FC<ErrorFileDetailsModalProps> = ({ fi
                                         {[file.domain, ...(file.aliases ?? [])].join(', ')}
                                     </span>
                                 )}
-                                {!file.domain && file.machine && (
+                                {file.machine && (
                                     <span className="flex items-center gap-1.5"><Server size={13} className="text-cyan-400" />{file.machine}</span>
                                 )}
                             </div>
