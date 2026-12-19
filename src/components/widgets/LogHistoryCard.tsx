@@ -14,6 +14,7 @@ import { LOGFILE_HISTORY_KEY, type LogFileHistoryEntry } from '../modals/LogFile
 import { getPluginIcon, getPluginName } from '../../utils/pluginIcons';
 import { useFavoritesStore } from '../../stores/favoritesStore';
 import { FavoriteStar } from '../log-viewer/FavoriteStar';
+import { ALL_MACHINES, machineIdOf } from '../../stores/machinesStore';
 import { MachineBadge } from '../ui/MachineBadge';
 
 const MAX_ENTRIES = 10;
@@ -21,6 +22,8 @@ const MAX_ENTRIES = 10;
 type QuickTab = 'favorites' | 'recent';
 
 interface LogHistoryCardProps {
+    /** Machine whose logs are listed, or ALL_MACHINES */
+    machineId: string;
     onOpenLog: (entry: Pick<LogFileHistoryEntry, 'pluginId' | 'filePath'>) => void;
     osType?: string;
     defaultExpanded?: boolean;
@@ -55,12 +58,15 @@ const formatDate = (ts: number) => new Date(ts).toLocaleString('fr-FR', {
 
 const displayName = (path: string) => path.split('/').pop() || path;
 
-export const LogHistoryCard: React.FC<LogHistoryCardProps> = ({ onOpenLog, osType, defaultExpanded = false }) => {
+export const LogHistoryCard: React.FC<LogHistoryCardProps> = ({ onOpenLog, machineId, osType, defaultExpanded = false }) => {
     const { t } = useTranslation();
-    const [history, setHistory] = useState<LogFileHistoryEntry[]>(loadHistoryFromStorage);
+    const [allHistory, setHistory] = useState<LogFileHistoryEntry[]>(loadHistoryFromStorage);
     const [isExpanded, setIsExpanded] = useState(defaultExpanded);
     const [tab, setTab] = useState<QuickTab | null>(null);
-    const favorites = useFavoritesStore(s => s.favorites);
+    const allFavorites = useFavoritesStore(s => s.favorites);
+    const isShown = ({ filePath }: { filePath: string }) => machineId === ALL_MACHINES || machineIdOf(filePath) === machineId;
+    const history = allHistory.filter(isShown);
+    const favorites = allFavorites.filter(isShown);
     const loadFavorites = useFavoritesStore(s => s.load);
 
     // Re-read when component mounts (e.g. user navigates back to dashboard)

@@ -12,6 +12,8 @@ export interface Machine {
 
 /** The machine LogviewR runs on (same value as LOCAL_MACHINE_ID on the server) */
 export const LOCAL_MACHINE_ID = 'local';
+/** Every machine at once (dashboard) */
+export const ALL_MACHINES = 'all';
 
 /** Machine of a log, from its path: /@remote/<machine>/... for a log sent by another one. */
 export function machineIdOf(filePath: string | undefined): string {

@@ -38,7 +38,7 @@ import { getErrorAnalysisConfig } from '../config/errorAnalysisConfig.js';
 import { searchAllLogs } from '../services/logSearchService.js';
 import { getConfiguredBasePath, listPluginLogFiles } from '../services/logFileListService.js';
 import { readHostHostname, runningInDocker } from '../utils/hostHostname.js';
-import { enrichFileDomains, enrichDomainsFromContent, enrichMachineName } from '../services/logFileDomainEnrich.js';
+import { enrichFileDomains, enrichDomainsFromContent, enrichMachineName, enrichRemoteDomains } from '../services/logFileDomainEnrich.js';
 import { detectSampleSize } from '../utils/queryParams.js';
 
 const router = Router();
@@ -822,7 +822,7 @@ router.get('/plugins/:pluginId/files-direct', async (req, res) => {
 /**
  * Adds domain / aliases (web logs) or machine (system logs) to error-summary files,
  * for the Analysis page rows. Works on copies: the cached summary is left untouched.
- * A log of another machine has its name already, and the sites set up here say nothing about it.
+ * A log of another machine has its name already; its domain comes from its own logs.
  */
 async function withFileDomains<T extends { pluginId: string; filePath: string; machine?: string }>(files: T[]) {
     const rows = files.map(f => ({ ...f, path: f.filePath, domain: undefined as string | undefined, aliases: undefined as string[] | undefined, machine: f.machine }));
@@ -830,6 +830,7 @@ async function withFileDomains<T extends { pluginId: string; filePath: string; m
     await enrichFileDomains(local);
     await enrichDomainsFromContent(local);
     await enrichMachineName(local);
+    await enrichRemoteDomains(rows.filter((row) => isRemoteRef(row.path)));
     return rows.map(({ path: _path, ...rest }) => rest);
 }
 
@@ -871,11 +872,7 @@ router.post('/error-summary/analyze-file', async (req, res) => {
             return;
         }
         const sender = remoteLogStore.machineOf(filePath);
-        if (summary && sender) {
-            res.json({ success: true, result: { ...summary, machine: sender.name } });
-            return;
-        }
-        res.json({ success: true, result: summary ? (await withFileDomains([summary]))[0] : summary });
+        res.json({ success: true, result: summary ? (await withFileDomains([{ ...summary, machine: sender?.name }]))[0] : summary });
     } catch (err) {
         logger.error('LogViewer', 'analyze-file failed:', err);
         res.status(500).json({
@@ -1266,18 +1263,28 @@ router.get('/files/:id/stats', async (req, res) => {
     }
 });
 
+/** Machines a dashboard card counts: ?machine=all, the id of one, or none for the one LogviewR runs on. */
+function countedMachines(req: Request): { local: boolean; machines: Machine[] } {
+    const id = req.query.machine;
+    if (id === 'all') return { local: true, machines: remoteLogStore.listMachines() };
+    if (typeof id !== 'string' || id === LOCAL_MACHINE_ID) return { local: true, machines: [] };
+    return { local: false, machines: remoteLogStore.listMachines().filter((machine) => machine.id === id) };
+}
+
 /**
  * GET /api/log-viewer/plugins/:pluginId/stats
  * Get statistics for a log source plugin
  * 
  * Query params:
+ * - machine: see countedMachines
  * - quick=true: Only return non-compressed files for fast initial display
  */
 router.get('/plugins/:pluginId/stats', async (req, res) => {
     try {
         const { pluginId } = req.params;
         const { quick } = req.query;
-        const cacheKey = `${pluginId}|${quick === 'true'}`;
+        const counted = countedMachines(req);
+        const cacheKey = [pluginId, quick === 'true', counted.local, ...counted.machines.map((machine) => machine.id)].join('|');
         const cachedStats = req.query.force === 'true' ? undefined : getCachedPluginStats(cacheKey);
         if (cachedStats) {
             return res.json({ success: true, result: cachedStats });
@@ -1303,7 +1310,8 @@ router.get('/plugins/:pluginId/stats', async (req, res) => {
         const patterns = plugin.getDefaultFilePatterns();
 
         // Scan for log files
-        const allFiles = await plugin.scanLogFiles(basePath, patterns);
+        const allFiles = counted.local ? await plugin.scanLogFiles(basePath, patterns) : [];
+        const receivedFiles = counted.machines.flatMap((machine) => remoteLogStore.listFiles(machine.id, pluginId));
 
         // Helper function to check if a file is compressed
         const isCompressedFile = (path: string): boolean => {
@@ -1381,6 +1389,16 @@ router.get('/plugins/:pluginId/stats', async (req, res) => {
             }
         }
 
+        // Logs of other machines are kept by LogviewR itself: always readable
+        for (const { type, size } of receivedFiles) {
+            stats.filesByType[type] ??= { total: 0, readable: 0, unreadable: 0 };
+            stats.filesByType[type].total++;
+            stats.filesByType[type].readable++;
+            stats.totalFiles++;
+            stats.readableFiles++;
+            stats.totalSize += size;
+        }
+
         // Determine overall status
         if (stats.totalFiles === 0) {
             stats.status = 'error';
@@ -1419,11 +1437,13 @@ router.get('/plugins/:pluginId/stats', async (req, res) => {
  * Get the largest log files across all plugins
  *
  * Query params:
+ * - machine: see countedMachines
  * - quick=true: Only return non-compressed files for fast initial display
  */
 router.get('/largest-files', async (req, res) => {
     try {
         const { limit = 10, quick } = req.query;
+        const counted = countedMachines(req);
         const maxFiles = Math.min(Number.parseInt(String(limit), 10) || 10, 50); // Max 50 files
 
         const allFiles: Array<{
@@ -1438,6 +1458,7 @@ router.get('/largest-files', async (req, res) => {
             aliases?: string[];
             machine?: string;
         }> = [];
+        const receivedFiles: typeof allFiles = [];
 
         // Helper function to check if a file is compressed
         const isCompressedFile = (path: string): boolean => {
@@ -1457,6 +1478,13 @@ router.get('/largest-files', async (req, res) => {
             if (!pluginConfig?.enabled) {
                 continue; // Skip disabled plugins
             }
+
+            for (const machine of counted.machines) {
+                for (const { path: ref, size, type, modified } of remoteLogStore.listFiles(machine.id, pluginId)) {
+                    receivedFiles.push({ path: ref, size, pluginId, pluginName: plugin.getName(), type, modified, isCompressed: false, machine: machine.name });
+                }
+            }
+            if (!counted.local) continue;
 
             const readCompressed = (pluginConfig.settings?.readCompressed as boolean) ?? false;
 
@@ -1499,14 +1527,16 @@ router.get('/largest-files', async (req, res) => {
         await enrichFileDomains(allFiles);
 
         // Sort by size (descending) and take top N
-        const largestFiles = allFiles
+        const largestFiles = [...allFiles, ...receivedFiles]
             .sort((a, b) => b.size - a.size)
             .slice(0, maxFiles);
 
         // Still no domain (NPM without its database or proxy_host configs, Nginx default names):
         // read it from the log lines of the shown files only. System logs get the machine name.
-        await enrichDomainsFromContent(largestFiles);
-        await enrichMachineName(largestFiles);
+        const shownLocal = largestFiles.filter((file) => !isRemoteRef(file.path));
+        await enrichDomainsFromContent(shownLocal);
+        await enrichMachineName(shownLocal);
+        await enrichRemoteDomains(largestFiles.filter((file) => isRemoteRef(file.path)));
 
         res.json({
             success: true,
@@ -1523,7 +1553,7 @@ router.get('/largest-files', async (req, res) => {
                     aliases: file.aliases?.length ? file.aliases : undefined,
                     machine: file.machine,
                 })),
-                total: allFiles.length
+                total: allFiles.length + receivedFiles.length
             }
         });
     } catch (error) {
@@ -1731,11 +1761,12 @@ function isLogSourcePlugin(plugin: any): plugin is LogSourcePlugin {
  * GET /api/log-viewer/domains?q=theme
  * Domains (NPM proxy hosts, Apache vhosts) matching q, with proxy target, resolved IP and
  * their current log files. Used by the dashboard search card next to the log search.
+ * machine=<id>: only those of this machine (default: all).
  */
 router.get('/domains', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : '';
     try {
-        res.json({ success: true, result: { domains: await searchDomains(q) } });
+        res.json({ success: true, result: { domains: await searchDomains(q, typeof req.query.machine === 'string' ? req.query.machine : undefined) } });
     } catch (error) {
         logger.error('LogViewer', 'Domain search failed:', error);
         res.json({ success: true, result: { domains: [], error: 'Domain search failed' } });

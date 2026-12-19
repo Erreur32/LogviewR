@@ -22,7 +22,8 @@ import { IpContextMenu } from './IpContextMenu.js';
 import { FavoriteStar } from './FavoriteStar.js';
 import { ColumnsMenu } from './ColumnsMenu.js';
 import { findEmptyColumns, getColumnAlign, getColumnLabelKey, resolveVisibleColumns, useColumnOverrides } from './logColumns.js';
-import { LOCAL_MACHINE_ID, machineIdOf } from '../../stores/machinesStore';
+import { machineIdOf } from '../../stores/machinesStore';
+import { fetchNpmDomainMap } from '../../utils/npmDomainMap';
 
 interface SortConfig {
     column: string;
@@ -132,26 +133,24 @@ const cellTitle = (value: unknown): string | undefined => {
 };
 
 /**
- * Hook: resolves the NPM proxy-host → domain mapping once for the plugin, then
+ * Hook: resolves the NPM proxy-host → domain mapping once per machine, then
  * derives the domain for the currently selected file (or null if n/a). Kept out
  * of the main component body to keep its cognitive complexity low.
  */
 function useNpmDomainForFile(pluginId: string | undefined, selectedFilePath: string | undefined): string | null {
     const [map, setMap] = useState<Record<string, string>>({});
+    const machineId = machineIdOf(selectedFilePath);
     useEffect(() => {
+        setMap({});
         if (pluginId !== 'npm') return;
         let cancelled = false;
-        api.get<{ map: Record<string, string> }>('/api/plugins/npm/domain-map')
-            .then(res => {
-                if (cancelled) return;
-                if (res.success && res.result?.map) setMap(res.result.map);
-            })
+        fetchNpmDomainMap(machineId)
+            .then((domains) => { if (!cancelled) setMap(domains.map); })
             .catch(() => { /* non-critical */ });
         return () => { cancelled = true; };
-    }, [pluginId]);
+    }, [pluginId, machineId]);
     return useMemo(() => {
-        // The domains known here are those of the NPM of this machine
-        if (pluginId !== 'npm' || !selectedFilePath || machineIdOf(selectedFilePath) !== LOCAL_MACHINE_ID) return null;
+        if (pluginId !== 'npm' || !selectedFilePath) return null;
         const filename = selectedFilePath.split('/').pop() || '';
         const m = /^proxy-host-([^_]+)_/.exec(filename);
         return m ? (map[m[1]] ?? null) : null;

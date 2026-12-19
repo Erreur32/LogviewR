@@ -1,6 +1,8 @@
 import React, { useEffect, useState, Suspense, lazy, useMemo, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { MachineSelect } from './components/ui/MachineSelect';
+import { ALL_MACHINES } from './stores/machinesStore';
 import { Header, Footer, type PageType } from './components/layout';
 import {
   Card,
@@ -140,6 +142,8 @@ const App: React.FC = () => {
       return id || null;
   }, [location.pathname]);
   const defaultLogFile: string | null = searchParams.get('file');
+  // Kept here: the dashboard is unmounted while another page is open
+  const [dashboardMachineId, setDashboardMachineId] = useState<string>(ALL_MACHINES);
 
   // Local state
   const [hasUsers, setHasUsers] = useState<boolean | null>(null);
@@ -710,9 +714,12 @@ const App: React.FC = () => {
           updateBanner={{ show: showUpdateBanner, currentVersion: updateInfo?.currentVersion, latestVersion: updateInfo?.latestVersion, releaseSummary: updateInfo?.releaseSummary, onDismiss: dismissBanner }}
         />
         <main className="p-4 md:p-6 max-w-[1920px] mx-auto">
-          <div className="mb-6">
-            <h1 className="text-2xl font-bold mb-1">{t('dashboard.pageTitle')}</h1>
-            <p className="text-sm text-gray-400">{t('dashboard.pageSubtitle')}</p>
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-bold mb-1">{t('dashboard.pageTitle')}</h1>
+              <p className="text-sm text-gray-400">{t('dashboard.pageSubtitle')}</p>
+            </div>
+            <MachineSelect allowAll value={dashboardMachineId} onChange={setDashboardMachineId} className="px-3 py-2 lv-inset border lv-border rounded-lg text-sm text-gray-200" />
           </div>
 
           {/* Plugin Stats Cards */}
@@ -724,6 +731,7 @@ const App: React.FC = () => {
             <div className="space-y-5">
               {/* Global search across all active logs */}
               <DashboardSearchCard
+                machineId={dashboardMachineId}
                 onOpenFile={(pluginId, filePath, _logType) => {
                   navigate(`/log/${pluginId}?file=${encodeURIComponent(filePath)}`);
                 }}
@@ -737,13 +745,14 @@ const App: React.FC = () => {
 
               {/* Quick access (favorites / recent), second, after the search */}
               <LogHistoryCard
+                machineId={dashboardMachineId}
                 onOpenLog={(entry) => {
                   navigate(`/log/${entry.pluginId}?file=${encodeURIComponent(entry.filePath)}`);
                 }}
               />
 
               {/* Largest log files (top 10, all plugins) */}
-              <LargestFilesCard />
+              <LargestFilesCard machineId={dashboardMachineId} />
 
               {/* Message when no log plugin is enabled */}
               {plugins.filter(p => p.enabled && (p.id === 'host-system' || p.id === 'nginx' || p.id === 'apache' || p.id === 'npm')).length === 0 && (
@@ -756,7 +765,7 @@ const App: React.FC = () => {
 
 
               {/* Quick stats of the log plugins (collapsed by default) */}
-              <QuickPluginStatsCard />
+              <QuickPluginStatsCard machineId={dashboardMachineId} />
             </div>
           )}
         </main>

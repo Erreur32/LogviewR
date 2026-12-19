@@ -16,6 +16,8 @@ import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { readNpmProxyHosts } from '../routes/plugins.js';
 import { extractVhostFromLogPath, domainFromLogContent, baseLogName } from './logFileDomain.js';
 import { openedPathCheck } from './logPathGuard.js';
+import { remoteLogStore } from './remoteLogStore.js';
+import { remoteNpmDomains } from './remoteNpmDomains.js';
 import { apacheVhostsByLogFile } from './apacheVhosts.js';
 import { readHostHostname, runningInDocker } from '../utils/hostHostname.js';
 
@@ -113,6 +115,16 @@ export async function enrichDomainsFromContent<T extends DomainEnrichable>(files
             if (!contentDomains.has(key)) contentDomains.set(key, domainFromLogContent(f.path, openedPathCheck(f.pluginId)));
             f.domain = await contentDomains.get(key);
         }));
+}
+
+/** Same for logs of other machines, from what they sent: their own NPM and vhosts are out of reach. */
+export async function enrichRemoteDomains<T extends DomainEnrichable>(files: T[]): Promise<void> {
+    for (const file of files) {
+        const machine = remoteLogStore.machineOf(file.path);
+        if (!machine || file.pluginId === 'host-system') continue;
+        const proxyHost = file.pluginId === 'npm' ? /^proxy-host-(\d+)_/.exec(path.basename(file.path)) : null;
+        file.domain = proxyHost ? (await remoteNpmDomains(machine.id))[proxyHost[1]]?.[0] : extractVhostFromLogPath(file.path);
+    }
 }
 
 /** System logs have no domain: sets the name of the machine they come from. */

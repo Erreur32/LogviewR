@@ -24,6 +24,7 @@ process.env.REMOTE_LOGS_DIR = dir;
 const { initializeDatabase, closeDatabase, getDatabase } = await import('../../database/connection.js');
 const { authService } = await import('../../services/authService.js');
 const { remoteLogStore } = await import('../../services/remoteLogStore.js');
+const { default: pluginRoutes } = await import('../plugins.js');
 const { default: logViewerRoutes } = await import('../log-viewer.js');
 const { logAnalyticsRollupService } = await import('../../services/logAnalyticsRollupService.js');
 const { listLogFiles } = await import('../../mcp/tools/logFileTools.js');
@@ -55,6 +56,7 @@ describe('logs of other machines', () => {
         const app = express();
         app.use(express.json());
         app.use('/api/log-viewer', logViewerRoutes);
+        app.use('/api/plugins', pluginRoutes);
         server = app.listen(0, '127.0.0.1');
         await new Promise<void>((r) => { server.once('listening', () => r()); });
         logViewerWebSocket.init();
@@ -89,6 +91,37 @@ describe('logs of other machines', () => {
     it('reads the log of the machine asked, not the one of the same name', async () => {
         assert.deepEqual(await read('nginx', refs.tower), { status: 200, urls: ['/from-tower'] });
         assert.deepEqual(await read('nginx', refs.proxmox), { status: 200, urls: ['/from-proxmox'] });
+    });
+
+    it('names the sites of another machine from its logs, and counts its files in the dashboard cards', async () => {
+        const { id } = remoteLogStore.createMachine('web');
+        const npmLine = (host: string): string => `[19/Dec/2026:10:00:00 +0100] - 200 200 - GET https ${host} "/" [Client 192.0.2.1] [Length 12] [Gzip -] [Sent-to 192.0.2.2] "test" "-"\n`;
+        const add = (pluginId: string, logType: string, originPath: string, text: string): void => {
+            remoteLogStore.append(remoteLogStore.createStream({ machineId: id, pluginId, logType, originPath }).id, DAY, Buffer.from(text));
+        };
+        add('npm', 'access', '/data/logs/proxy-host-7_access.log', npmLine('www.example.test') + npmLine('wiki.example.test').repeat(2));
+        add('npm', 'error', '/data/logs/proxy-host-8_error.log', '2026/12/19 10:00:00 [error] 1#1: *2 refused, client: 192.0.2.1, server: blog.example.test, request: "GET / HTTP/1.1"\n');
+        add('npm', 'access', '/data/logs/fallback_http_access.log', npmLine('other.example.test'));
+
+        const api = base.replace('/log-viewer/plugins', '');
+        const { names } = await get<{ names: Record<string, string[]> }>(`${api}/plugins/npm/domain-map?machine=${id}`);
+        assert.deepEqual(names, { 7: ['wiki.example.test', 'www.example.test'], 8: ['blog.example.test'] });
+        assert.deepEqual((await get<{ names: object }>(`${api}/plugins/npm/domain-map?machine=unknown`)).names, {});
+
+        type Hits = { domains: { domain: string; files: { path: string }[] }[] };
+        const found = async (query: string) => (await get<Hits>(`${api}/log-viewer/domains?q=example.test${query}`)).domains.map((hit) => hit.domain);
+        assert.deepEqual(await found(''), ['blog.example.test', 'wiki.example.test']);
+        assert.deepEqual(await found('&machine=local'), []);
+
+        PluginConfigRepository.upsert({ pluginId: 'npm', enabled: true, settings: { basePath: path.join(dir, 'no-npm-here') } });
+        type Largest = { files: { path: string; domain?: string; machine?: string }[] };
+        const { files } = await get<Largest>(`${api}/log-viewer/largest-files?limit=50&machine=${id}`);
+        assert.deepEqual(files.filter((f) => f.domain).map((f) => [f.domain, f.machine]), [['wiki.example.test', 'web'], ['blog.example.test', 'web']]);
+        assert.equal(files.every((f) => f.machine === 'web'), true);
+
+        const stats = (query: string) => get<{ totalFiles: number; readableFiles: number }>(`${base}/npm/stats${query}`);
+        assert.deepEqual([(await stats(`?machine=${id}`)).totalFiles, (await stats('?machine=all')).readableFiles, (await stats('')).totalFiles], [3, 3, 0]);
+        remoteLogStore.deleteMachine(id);
     });
 
     it('refuses a reference of another plugin, an unknown one, and the stored file by its path', async () => {

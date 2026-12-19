@@ -6,6 +6,7 @@ import { getPluginIcon } from '../../utils/pluginIcons';
 import { Tooltip } from '../ui/Tooltip';
 import { formatBytes, displayPath } from '../../utils/constants';
 import { InfoTooltip, TT } from '../ui/InfoTooltip';
+import { MachineBadge } from '../ui/MachineBadge';
 import { DomainInitial } from '../ui/DomainInitial';
 import { Switch } from '../settings/SettingsUi';
 import { CollapsibleCard } from '../settings/SettingsUi';
@@ -97,10 +98,12 @@ interface LargestFileEntry {
 }
 
 interface Props {
+    /** Machine whose files are listed, or ALL_MACHINES */
+    machineId: string;
     limit?: number;
 }
 
-export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
+export const LargestFilesCard: React.FC<Props> = ({ machineId, limit = 20 }) => {
     const { t, i18n } = useTranslation();
     const [files, setFiles] = useState<LargestFileEntry[]>([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -110,13 +113,15 @@ export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
     const [showAll, setShowAll] = useState(false);
 
     useEffect(() => {
+        let cancelled = false;
         const fetchFiles = async (quick: boolean = false): Promise<void> => {
             setIsLoading(true);
             try {
                 const quickParam = quick ? '&quick=true' : '';
                 const response = await api.get<{ files: LargestFileEntry[]; total: number }>(
-                    `/api/log-viewer/largest-files?limit=${limit}${quickParam}`
+                    `/api/log-viewer/largest-files?limit=${limit}&machine=${encodeURIComponent(machineId)}${quickParam}`
                 );
+                if (cancelled) return;
                 if (response.success && response.result) {
                     setFiles(response.result.files);
                     setIsLoading(false);
@@ -127,11 +132,12 @@ export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
                     setIsLoading(false);
                 }
             } catch {
-                setIsLoading(false);
+                if (!cancelled) setIsLoading(false);
             }
         };
-        fetchFiles(true).catch(() => setIsLoading(false));
-    }, [limit]);
+        void fetchFiles(true);
+        return () => { cancelled = true; };
+    }, [limit, machineId]);
 
     const filtered = files.filter(f => {
         const lower = f.path.toLowerCase();
@@ -246,10 +252,11 @@ export const LargestFilesCard: React.FC<Props> = ({ limit = 20 }) => {
                                                             {displayPath(file.path)}
                                                         </a>
                                                     </InfoTooltip>
+                                                    <MachineBadge filePath={file.path} />
                                                 </td>
                                                 <td className="px-4 py-2.5">
                                                     {/* Web logs only (Apache, Nginx, NPM): favicon fetched by the server, LAN sites too */}
-                                                    {file.machine ? (
+                                                    {file.machine && !file.domain ? (
                                                         <div className="flex items-center gap-1.5 min-w-0" title={t('analytics.machineHelp')}>
                                                             <Server size={14} className="text-cyan-400 flex-shrink-0" />
                                                             <span className="text-xs md:text-sm text-gray-300 truncate">{file.machine}</span>

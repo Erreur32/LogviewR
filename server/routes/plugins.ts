@@ -13,6 +13,8 @@ import * as path from 'node:path';
 import Database from 'better-sqlite3';
 import { pluginManager } from '../services/pluginManager.js';
 import { clearPluginStatsCache } from '../services/pluginStatsCache.js';
+import { LOCAL_MACHINE_ID, remoteLogStore } from '../services/remoteLogStore.js';
+import { remoteNpmDomains } from '../services/remoteNpmDomains.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { loggingService } from '../services/loggingService.js';
 import { asyncHandler, createError } from '../middleware/errorHandler.js';
@@ -669,11 +671,18 @@ export function readNpmProxyHosts(): NpmProxyHost[] | null {
     return loadNpmProxyHosts(basePath)?.hosts ?? null;
 }
 
+// ?machine=<id>: same for the NPM of another machine, from the logs it sent (source 'logs')
 // GET /api/plugins/npm/domain-map — proxy_host id → primary domain for NPM log viewer
 // Uses NPM plugin's basePath to locate database.sqlite (basePath = /data/logs → /data/database.sqlite),
 // or else the generated nginx/proxy_host/*.conf files (NPM on MySQL/MariaDB).
 // Returns: { map: { "1": "example.com", ... }, names: { "1": ["example.com", "alias.example.org"] }, source: 'sqlite' | 'conf' | 'none' }
-router.get('/npm/domain-map', npmRouteRateLimit, requireAuth, asyncHandler(async (_req: AuthenticatedRequest, res) => {
+router.get('/npm/domain-map', npmRouteRateLimit, requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const { machine } = req.query;
+    if (typeof machine === 'string' && machine !== LOCAL_MACHINE_ID) {
+        const names = remoteLogStore.findMachine(machine) ? await remoteNpmDomains(machine) : {};
+        const map = Object.fromEntries(Object.entries(names).map(([id, domains]) => [id, domains[0]]));
+        return res.json({ success: true, result: { map, names, source: 'logs' } });
+    }
     const basePath = pluginManager.getPlugin('npm') ? npmBasePath() : '';
     if (!basePath) {
         return res.json({ success: true, result: { map: {}, source: 'none', reason: 'NPM basePath non configuré' } });

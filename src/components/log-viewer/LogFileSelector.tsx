@@ -14,7 +14,8 @@ import { Tooltip } from '../ui/Tooltip.js';
 import { usePluginStore } from '../../stores/pluginStore.js';
 import { DomainInitial } from '../ui/DomainInitial';
 import { api } from '../../api/client';
-import { LOCAL_MACHINE_ID, machineIdOf } from '../../stores/machinesStore';
+import { machineIdOf } from '../../stores/machinesStore';
+import { fetchNpmDomainMap } from '../../utils/npmDomainMap';
 
 interface GroupedFile {
     baseName: string;
@@ -138,22 +139,22 @@ export function LogFileSelector({
     // NPM host serves the same site.
     const [npmDomainMap, setNpmDomainMap] = useState<Record<string, string>>({});
     const [npmDomainNames, setNpmDomainNames] = useState<Record<string, string[]>>({});
-    // The NPM known here is the one of this machine: its ids mean nothing for the logs of another
-    const isRemote = machineIdOf(files[0]?.path) !== LOCAL_MACHINE_ID;
+    // Each machine has its own NPM: the ids of one mean nothing for the logs of another
+    const machineId = machineIdOf(files[0]?.path);
     useEffect(() => {
         setNpmDomainMap({});
         setNpmDomainNames({});
-        if (isRemote || (pluginId !== 'npm' && pluginId !== 'apache')) return;
+        if (pluginId !== 'npm' && pluginId !== 'apache') return;
         let cancelled = false;
-        api.get<{ map: Record<string, string>; names?: Record<string, string[]>; source: string }>('/api/plugins/npm/domain-map')
-            .then(res => {
-                if (cancelled || !res.success || !res.result?.map) return;
-                setNpmDomainMap(res.result.map);
-                setNpmDomainNames(res.result.names ?? {});
+        fetchNpmDomainMap(machineId)
+            .then(({ map, names }) => {
+                if (cancelled) return;
+                setNpmDomainMap(map);
+                setNpmDomainNames(names);
             })
             .catch(() => { /* non-critical: no domain badge */ });
         return () => { cancelled = true; };
-    }, [pluginId, isRemote]);
+    }, [pluginId, machineId]);
 
     // Any domain → every domain of the NPM host that serves it
     const npmAliases = useMemo(() => {

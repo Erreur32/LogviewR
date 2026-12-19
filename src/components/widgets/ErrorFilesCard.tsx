@@ -536,7 +536,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                                                                 {file.fileSizeBytes == null ? '-' : formatBytes(file.fileSizeBytes)}
                                                             </span>
                                                             <span className="text-xs font-medium text-theme-primary truncate min-w-0 flex-1">{file.fileName}</span>
-                                                            {file.domain ? (
+                                                            {file.domain && (
                                                                 <span className="flex items-center gap-1.5 min-w-0 max-w-[45%] shrink">
                                                                     <DomainInitial domain={file.domain} size={14} />
                                                                     <span className="text-xs text-gray-300 truncate">{file.domain}</span>
@@ -544,7 +544,8 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                                                                         <span className="text-[10px] text-gray-500 shrink-0">+{file.aliases.length}</span>
                                                                     )}
                                                                 </span>
-                                                            ) : file.machine && (
+                                                            )}
+                                                            {file.machine && (
                                                                 <span className="flex items-center gap-1.5 min-w-0 max-w-[45%] shrink">
                                                                     <Server size={13} className="text-cyan-400 shrink-0" />
                                                                     <span className="text-xs text-gray-300 truncate">{file.machine}</span>
