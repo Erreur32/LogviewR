@@ -339,6 +339,7 @@ export class LogReaderService {
      */
     async readLastLines(filePath: string, maxLines: number, options: ReadLogOptions = {}): Promise<LogLine[]> {
         const { encoding = this.DEFAULT_ENCODING, isAllowedPath } = options;
+        if (maxLines <= 0) return [];
 
         try {
             const fileInfo = await this.getFileInfo(filePath);
@@ -396,8 +397,6 @@ export class LogReaderService {
      * character) cut by a chunk boundary is joined before decoding, and each byte is read once.
      */
     private async readLastLinesFromEnd(filePath: string, maxLines: number, encoding: BufferEncoding, isAllowedPath?: PathCheck): Promise<LogLine[]> {
-        if (maxLines <= 0) return [];
-
         const CHUNK_SIZE = 65536; // 64 KB
         const { handle: fd, stats: { size: fileSize } } = await openLogFile(filePath, isAllowedPath);
         const reversed: string[] = [];
