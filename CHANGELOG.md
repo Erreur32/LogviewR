@@ -5,6 +5,22 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.19] - 2026-12-19
+
+### For users
+
+- **Live tail keeps going after a log rotation:** when a followed log was rotated (renamed, then replaced by a new file), the live view stopped receiving lines without any message. It now reopens the new file and shows it from its first line, even if that file is created a little later.
+
+### Security
+
+- **Vite 6.4.6, critical, development only** ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)): a Vite development server reachable from the network, as `npm run dev` starts it here, allowed remote code execution. The published Docker image does not run this server. If you run LogviewR from source, update before starting `npm run dev` again.
+- **semver 7.8.6 / 6.3.2, moderate** ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)): slow regular expression in range parsing, an indirect dependency. `npm audit` reports 0 vulnerabilities.
+
+### Technical
+
+- `logReaderService.followFile` handles the `rename` event of `fs.watch`: it watches the path again (retry every second while the file is missing or unreadable) and restarts at byte 0 when the inode changed. Lines a service still writes to the renamed file after the rotation are not shown.
+- Tests: two rotation cases in `server/services/__tests__/logReaderFollow.test.ts`.
+
 ## [0.18.18] - 2026-12-15
 
 ### Technical

@@ -22,6 +22,19 @@ async function until(check: () => boolean): Promise<void> {
     for (let i = 0; i < 100 && !check(); i++) await sleep(20);
 }
 
+/** Start following a new empty file; resolves once its watcher is active */
+async function followNewFile(name: string) {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, '');
+    const baseline = watchers();
+    const ctl = new AbortController();
+    const seen: string[] = [];
+    const done = logReaderService.streamLogFile(file, (l) => seen.push(l.line), { follow: true, signal: ctl.signal });
+    await until(() => watchers() > baseline);
+    const stop = async (): Promise<void> => { ctl.abort(); await done; };
+    return { file, seen, baseline, stop };
+}
+
 describe('logReaderService follow mode', () => {
     before(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'logviewr-follow-')); });
     after(() => { fs.rmSync(dir, { recursive: true, force: true }); });
@@ -70,5 +83,38 @@ describe('logReaderService follow mode', () => {
         await logReaderService.streamLogFile(file, () => {}, { follow: true, signal: AbortSignal.abort() });
         await sleep(50);
         assert.equal(watchers(), 0);
+    });
+
+    it('keeps following the file after a log rotation (rename, then a new file)', async () => {
+        const { file, seen, baseline, stop } = await followNewFile('rotated.log');
+        try {
+            fs.appendFileSync(file, 'before\n');
+            await until(() => seen.length >= 1);
+
+            fs.renameSync(file, `${file}.1`);
+            fs.writeFileSync(file, 'after 1\n');
+            await until(() => seen.length >= 2);
+            fs.appendFileSync(file, 'after 2\n');
+            await until(() => seen.length >= 3);
+            assert.deepEqual(seen, ['before', 'after 1', 'after 2']);
+        } finally {
+            await stop();
+        }
+        await until(() => watchers() === baseline);
+        assert.equal(watchers(), baseline);
+    });
+
+    it('waits for the new file when a rotation does not create it at once', async () => {
+        const { file, seen, baseline, stop } = await followNewFile('late.log');
+        try {
+            fs.renameSync(file, `${file}.1`);
+            await until(() => watchers() === baseline);
+            await sleep(100);
+            fs.writeFileSync(file, 'late 1\n');
+            await until(() => seen.length >= 1);
+            assert.deepEqual(seen, ['late 1']);
+        } finally {
+            await stop();
+        }
     });
 });

@@ -515,6 +515,9 @@ export class LogReaderService {
         let reading = false;
         let pending = false;
         let stopped = false;
+        let retry: NodeJS.Timeout | undefined;
+        let inode = 0;
+        let restart = false; // the path now holds another file: read it from its first byte
 
         const startPolling = (): void => {
             watcher?.close();
@@ -525,6 +528,11 @@ export class LogReaderService {
         /** Read and deliver what was appended since lastSize (restart from the top after a truncation) */
         const readPass = async (): Promise<void> => {
             const stats = await fs.stat(filePath);
+            if (restart) {
+                restart = false;
+                lastSize = 0;
+                currentLineNumber = 0;
+            }
             if (stats.size < lastSize) {
                 lastSize = 0;
                 currentLineNumber = startLineNumber;
@@ -565,20 +573,48 @@ export class LogReaderService {
         };
 
         try {
-            lastSize = (await fs.stat(filePath)).size;
+            const stats = await fs.stat(filePath);
+            lastSize = stats.size;
+            inode = stats.ino;
         } catch {
             lastSize = 0; // File does not exist yet
         }
         if (signal?.aborted) return;
 
-        try {
+        const attachWatcher = (): void => {
             watcher = fsSync.watch(filePath, (eventType) => {
                 if (eventType === 'change') void readNewLines();
+                else void reattach();
             });
             watcher.on('error', (error) => {
                 console.warn(`[LogReaderService] fs.watch error for ${filePath}, falling back to polling:`, error);
                 startPolling();
             });
+        };
+
+        /**
+         * Log rotation: the watcher stays on the renamed file, so watch the path again. The new
+         * file may come later, or be unreadable until its owner is set: retry until it opens.
+         */
+        const reattach = async (): Promise<void> => {
+            watcher?.close();
+            watcher = null;
+            if (stopped) return;
+            try {
+                attachWatcher();
+                const current = (await fs.stat(filePath)).ino;
+                if (current !== inode) restart = true;
+                inode = current;
+            } catch {
+                clearTimeout(retry);
+                if (!stopped) retry = setTimeout(() => { void reattach(); }, pollInterval);
+                return;
+            }
+            await readNewLines();
+        };
+
+        try {
+            attachWatcher();
         } catch (error) {
             console.warn(`[LogReaderService] fs.watch not available for ${filePath}, using polling:`, error);
             startPolling();
@@ -591,6 +627,7 @@ export class LogReaderService {
                 watcher = null;
                 if (timer) clearInterval(timer);
                 timer = null;
+                clearTimeout(retry);
                 resolve();
             };
             if (!signal) return; // never stops (no caller does this)
