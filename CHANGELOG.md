@@ -5,6 +5,21 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.22] - 2026-12-19
+
+### For users
+
+- **Big logs show their latest lines:** past the line limit (50,000 by default, 10,000 in the raw view), the Log Viewer read the start of the file, so the newest lines stayed hidden. It now loads the latest ones, and "Load older lines" goes back further, page by page.
+
+### Security
+
+- **Files listed in the plugin settings:** a listed log replaced by a symbolic link made the target of that link readable by signed-in users. Each listed path now keeps the target it had when it was added (for existing settings: at the first read after this update) and is refused when it changes. For a link whose target changes every day, list its folder instead.
+
+### Technical
+
+- `logReaderService.readLogPage` reads a page backward from the end, or from the `before` cursor (file and position). `read-direct`, `read-raw` and `GET /files/:fileId/logs` return `olderCursor`; they no longer accept `fromLine`, and parsed lines no longer carry `lineNumber`.
+- New `server/services/listedFileTargets.ts`. Tests: `logReaderPage`, `logViewerRead` (routes), `logPathGuard`.
+
 ## [0.18.21] - 2026-12-19
 
 Closes the two points left open by the last security review.

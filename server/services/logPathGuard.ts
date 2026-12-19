@@ -9,53 +9,15 @@
  * (host-system logFiles / customFiles / systemBaseFiles...).
  */
 
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import type { LogSourcePlugin } from '../plugins/base/LogSourcePluginInterface.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { LogSourceRepository } from '../database/models/LogSource.js';
 import { getConfiguredBasePath } from './logFileListService.js';
 import type { PathCheck } from './logReaderService.js';
 import { pluginManager } from './pluginManager.js';
+import { canonicalHostPath, listedFileRoots, toHostPath } from './listedFileTargets.js';
 
 const STANDARD_LOG_DIR = '/var/log';
-
-/** Host view of a path: the container prefix (HOST_ROOT_PATH, default /host) is removed. */
-function toHostPath(p: string): string {
-    const hostRoot = process.env.HOST_ROOT_PATH || '/host';
-    const resolved = path.resolve(p);
-    if (resolved === hostRoot) return '/';
-    return resolved.startsWith(hostRoot + '/') ? resolved.slice(hostRoot.length) : resolved;
-}
-
-/**
- * Host path with symlinks resolved where the file really is: inside the container that is
- * HOST_ROOT_PATH + path. A link under /var/log pointing to /etc/shadow resolves outside the
- * allowed roots and is refused. Paths that do not exist are compared as written.
- */
-function canonicalHostPath(p: string): string {
-    const hostRoot = process.env.HOST_ROOT_PATH || '/host';
-    const hostPath = toHostPath(p);
-    const onDisk = fs.existsSync(hostRoot) ? path.join(hostRoot, hostPath) : hostPath;
-    try {
-        return toHostPath(fs.realpathSync(onDisk));
-    } catch {
-        return hostPath;
-    }
-}
-
-/** Every `path` string found in arrays of objects of the plugin settings. */
-function settingsPaths(settings: Record<string, unknown> | undefined): string[] {
-    const out: string[] = [];
-    for (const value of Object.values(settings ?? {})) {
-        if (!Array.isArray(value)) continue;
-        for (const item of value) {
-            const p = (item as { path?: unknown } | null)?.path;
-            if (typeof p === 'string' && p.trim()) out.push(p.trim());
-        }
-    }
-    return out;
-}
 
 /** Same test as the log-viewer routes: the plugin can list and parse log files. */
 export function isLogSourcePlugin(plugin: unknown): plugin is LogSourcePlugin {
@@ -71,9 +33,12 @@ export function allowedLogRoots(pluginId: string, plugin: LogSourcePlugin): stri
         plugin.getDefaultBasePath(),
         STANDARD_LOG_DIR,
         ...LogSourceRepository.findByPluginId(pluginId).map(s => s.basePath),
-        ...settingsPaths(PluginConfigRepository.findByPluginId(pluginId)?.settings as Record<string, unknown> | undefined),
     ];
-    return [...new Set(roots.filter(r => typeof r === 'string' && r.trim()).map(r => canonicalHostPath(r.trim())))];
+    return [...new Set([
+        ...roots.filter(r => typeof r === 'string' && r.trim()).map(r => canonicalHostPath(r.trim())),
+        // Already resolved and checked: resolving them again would follow a file replaced since
+        ...listedFileRoots(pluginId, PluginConfigRepository.findByPluginId(pluginId)?.settings),
+    ])];
 }
 
 /** True when `filePath` is one of the roots or inside one of them. */

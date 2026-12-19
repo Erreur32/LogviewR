@@ -27,6 +27,8 @@ Depuis la v0.17.8, le serveur n'ouvre que les fichiers situés sous un répertoi
 - le chemin de base de chaque source de logs de ce plugin ;
 - chaque fichier ou répertoire listé dans les réglages du plugin (pour `host-system` : les fichiers de logs configurés et les fichiers personnalisés).
 
+Depuis la v0.18.22, un fichier listé garde la cible qu'il avait lors de son ajout : s'il est ensuite remplacé par un lien symbolique, ou si un lien listé se met à pointer ailleurs, il est refusé. Un admin le retire des réglages, enregistre, puis l'ajoute de nouveau pour accepter la nouvelle cible. Pour un lien dont la cible change chaque jour (logs datés), lister plutôt le dossier.
+
 Les chemins sont comparés en chemins de l'hôte : le préfixe du conteneur (`HOST_ROOT_PATH`, `/host` par défaut) est retiré d'abord, donc `/host/var/log/syslog` et `/var/log/syslog` désignent le même fichier. Tout autre chemin reçoit HTTP 403 « This file is outside the log directories configured for this plugin » (sur le WebSocket : un message `error` avec le même texte). Pour lire un fichier ailleurs, un admin l'ajoute (ou son dossier) dans les réglages du plugin.
 
 Un `basePath` envoyé avec une liste de fichiers ou un scan (`GET /plugins/:pluginId/files`, `files-direct`, `detected-files`, `POST /plugins/:pluginId/scan`) n'est pris en compte que pour un admin ; les autres utilisateurs obtiennent toujours le chemin de base enregistré.
@@ -213,7 +215,7 @@ Les routes `/api/log-viewer` demandent un JWT et sont limitées à 150 requêtes
 | Méthode | Chemin | Rôle |
 |---|---|---|
 | GET | `/plugins/:pluginId/files-direct` | Lister les fichiers sur le disque |
-| POST | `/plugins/:pluginId/read-direct` | Lire et analyser un fichier (répertoires autorisés seulement, sinon 403) |
+| POST | `/plugins/:pluginId/read-direct` | Lire et analyser les dernières lignes d'un fichier (répertoires autorisés seulement, sinon 403). `olderCursor` dans la réponse, renvoyé en `before`, donne les lignes juste avant ; `error: "LOG_CHANGED"` signale une rotation entre-temps |
 | POST | `/plugins/:pluginId/read-raw` | Lire les lignes brutes (répertoires autorisés seulement, sinon 403) |
 | POST | `/search-all` | Recherche dans tous les logs |
 | GET | `/domains?q=` | Domaines contenant `q` (cadre de recherche du tableau de bord) |

@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rememberListedTargets } from './listedFileTargets.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { pluginManager } from './pluginManager.js';
 import { logger } from '../utils/logger.js';
@@ -180,6 +181,7 @@ export async function importConfigFromFile(filePath?: string): Promise<{
                 enabled: pluginConfig.enabled,
                 settings: mergedSettings
             });
+            rememberListedTargets(pluginId, mergedSettings);
             
             imported++;
             

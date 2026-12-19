@@ -13,7 +13,7 @@ import { getCachedPluginStats, setCachedPluginStats } from '../services/pluginSt
 import * as path from 'node:path';
 import { pluginManager } from '../services/pluginManager.js';
 import { logParserService } from '../services/logParserService.js';
-import { logReaderService, LogFileRefusedError } from '../services/logReaderService.js';
+import { logReaderService, LogCursorExpiredError, LogFileRefusedError } from '../services/logReaderService.js';
 import { LogSourceRepository } from '../database/models/LogSource.js';
 import { LogFileRepository } from '../database/models/LogFile.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
@@ -47,6 +47,20 @@ function refusedFile(res: Response, error: unknown): boolean {
     if (!(error instanceof LogFileRefusedError)) return false;
     res.status(403).json({ error: error.message });
     return true;
+}
+
+/** The older page asked is gone (log rotated or emptied): the client reloads the log. */
+function expiredCursor(res: Response, error: unknown): boolean {
+    if (!(error instanceof LogCursorExpiredError)) return false;
+    res.json({ success: true, result: { ok: false, error: 'LOG_CHANGED' } });
+    return true;
+}
+
+/** Lines per page: what the request asks, within the configured maximum. */
+function pageMaxLines(requested: unknown): number {
+    const configured = getLogViewerMaxLines();
+    const asked = Number.parseInt(String(requested), 10);
+    return asked > 0 ? Math.min(configured, asked) : configured;
 }
 
 /**
@@ -286,7 +300,7 @@ router.post('/plugins/:pluginId/scan', async (req, res) => {
 router.get('/files/:fileId/logs', async (req, res) => {
     try {
         const { fileId } = req.params;
-        const { fromLine = 0 } = req.query;
+        const { before } = req.query; // olderCursor of the page already read
 
         // Get log file from database
         const logFile = LogFileRepository.findById(Number.parseInt(fileId, 10));
@@ -311,13 +325,12 @@ router.get('/files/:fileId/logs', async (req, res) => {
         const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
 
         // Parse log file
-        const effectiveMaxLines = getLogViewerMaxLines();
-        const results = await logParserService.parseLogFile({
+        const { entries, olderCursor } = await logParserService.parseLogPage({
             pluginId: source.pluginId,
             filePath: logFile.filePath,
             logType: logFile.logType,
-            maxLines: effectiveMaxLines,
-            fromLine: Number.parseInt(fromLine as string, 10),
+            maxLines: getLogViewerMaxLines(),
+            before: typeof before === 'string' ? before : undefined,
             readCompressed,
             isAllowedPath: openedPathCheck(source.pluginId)
         });
@@ -330,14 +343,12 @@ router.get('/files/:fileId/logs', async (req, res) => {
             filePath: logFile.filePath,
             logType: logFile.logType,
             columns,
-            logs: results.map(result => ({
-                parsed: result.parsed,
-                lineNumber: result.raw.lineNumber
-            })),
-            totalLines: results.length
+            logs: entries.map(parsed => ({ parsed })),
+            totalLines: entries.length,
+            olderCursor
         });
     } catch (error) {
-        if (refusedFile(res, error)) return;
+        if (refusedFile(res, error) || expiredCursor(res, error)) return;
         logger.error('LogViewer', 'Error reading logs:', error);
         res.status(500).json({ 
             error: 'Failed to read logs',
@@ -531,9 +542,9 @@ router.delete('/files/:id', requireAdmin, async (req, res) => {
 router.post('/plugins/:pluginId/read-direct', async (req, res) => {
     try {
         const { pluginId } = req.params;
-        const { filePath, logType, maxLines = 0, fromLine = 0 } = req.body; // maxLines kept for backward compatibility but overridden by config
+        const { filePath, logType, maxLines = 0, before } = req.body; // before: olderCursor of the page already read
 
-        logger.info('LogViewer', `[read-direct] Request received: pluginId=${pluginId}, filePath=${filePath}, logType=${logType}, maxLines=${maxLines}, fromLine=${fromLine}`);
+        logger.info('LogViewer', `[read-direct] Request received: pluginId=${pluginId}, filePath=${filePath}, logType=${logType}, maxLines=${maxLines}`);
 
         if (!filePath || !logType) {
             logger.warn('LogViewer', `[read-direct] Missing required fields: filePath=${filePath}, logType=${logType}`);
@@ -571,26 +582,21 @@ router.post('/plugins/:pluginId/read-direct', async (req, res) => {
         const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
 
         // Parse log file directly
-        const configuredMaxLines = getLogViewerMaxLines();
-        const requestedMaxLines = typeof maxLines === 'number' ? maxLines : Number.parseInt(maxLines as string, 10);
-        const effectiveMaxLines = !requestedMaxLines || requestedMaxLines <= 0
-            ? configuredMaxLines
-            : Math.min(configuredMaxLines, requestedMaxLines);
-        const results = await logParserService.parseLogFile({
+        const { entries, olderCursor } = await logParserService.parseLogPage({
             pluginId,
             filePath,
             logType,
-            maxLines: effectiveMaxLines,
-            fromLine: Number.parseInt(fromLine as string, 10),
+            maxLines: pageMaxLines(maxLines),
+            before: typeof before === 'string' ? before : undefined,
             readCompressed,
             isAllowedPath: openedPathCheck(pluginId)
         });
 
-        logger.info('LogViewer', `[read-direct] Parsed ${results.length} log entries from ${filePath}`);
+        logger.info('LogViewer', `[read-direct] Parsed ${entries.length} log entries from ${filePath}`);
 
         // Debug: Check first few parsed entries for timestamp and hostname
-        if (results.length > 0) {
-            const firstEntry = results[0].parsed;
+        if (entries.length > 0) {
+            const firstEntry = entries[0];
             logger.debug('LogViewer', `[read-direct] First entry sample:`, {
                 hasTimestamp: !!firstEntry.timestamp,
                 timestampType: firstEntry.timestamp ? typeof firstEntry.timestamp : 'none',
@@ -613,11 +619,9 @@ router.post('/plugins/:pluginId/read-direct', async (req, res) => {
                 filePath,
                 logType,
                 columns: Array.isArray(columns) ? columns : (typeof columns === 'string' ? [columns] : []),
-                logs: results.map(result => ({
-                    parsed: result.parsed,
-                    lineNumber: result.raw.lineNumber
-                })),
-                totalLines: results.length
+                logs: entries.map(parsed => ({ parsed })),
+                totalLines: entries.length,
+                olderCursor
             }
         };
 
@@ -625,7 +629,7 @@ router.post('/plugins/:pluginId/read-direct', async (req, res) => {
 
         res.json(response);
     } catch (error) {
-        if (refusedFile(res, error)) return;
+        if (refusedFile(res, error) || expiredCursor(res, error)) return;
         logger.error('LogViewer', `[read-direct] Error reading logs directly:`, error);
         logger.error('LogViewer', `[read-direct] Error stack:`, error instanceof Error ? error.stack : 'No stack trace');
         res.status(500).json({ 
@@ -643,9 +647,9 @@ router.post('/plugins/:pluginId/read-direct', async (req, res) => {
 router.post('/plugins/:pluginId/read-raw', async (req, res) => {
     try {
         const { pluginId } = req.params;
-        const { filePath, maxLines = 0, fromLine = 0 } = req.body; // maxLines kept for backward compatibility but overridden by config
+        const { filePath, maxLines = 0, before } = req.body; // before: olderCursor of the page already read
 
-        logger.info('LogViewer', `[read-raw] Request received: pluginId=${pluginId}, filePath=${filePath}, maxLines=${maxLines}, fromLine=${fromLine}`);
+        logger.info('LogViewer', `[read-raw] Request received: pluginId=${pluginId}, filePath=${filePath}, maxLines=${maxLines}`);
 
         if (!filePath) {
             return res.status(400).json({
@@ -677,34 +681,30 @@ router.post('/plugins/:pluginId/read-raw', async (req, res) => {
         const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
 
         // Read raw log lines
-        const configuredMaxLines = getLogViewerMaxLines();
-        const requestedMaxLines = typeof maxLines === 'number' ? maxLines : Number.parseInt(maxLines as string, 10);
-        const effectiveMaxLines = !requestedMaxLines || requestedMaxLines <= 0
-            ? configuredMaxLines
-            : Math.min(configuredMaxLines, requestedMaxLines);
-        const logLines = await logReaderService.readLogFile(filePath, {
-            maxLines: effectiveMaxLines,
-            fromLine: Number.parseInt(fromLine as string, 10),
+        const { lines, olderCursor } = await logReaderService.readLogPage(filePath, {
+            maxLines: pageMaxLines(maxLines),
+            before: typeof before === 'string' ? before : undefined,
             encoding: 'utf8',
             readCompressed,
             isAllowedPath: openedPathCheck(pluginId)
         });
 
-        logger.info('LogViewer', `[read-raw] Read ${logLines.length} raw log lines from ${filePath}`);
+        logger.info('LogViewer', `[read-raw] Read ${lines.length} raw log lines from ${filePath}`);
 
         const response = {
             success: true,
             result: {
                 pluginId,
                 filePath,
-                lines: logLines.map(line => line.line),
-                totalLines: logLines.length
+                lines,
+                totalLines: lines.length,
+                olderCursor
             }
         };
 
         res.json(response);
     } catch (error) {
-        if (refusedFile(res, error)) return;
+        if (refusedFile(res, error) || expiredCursor(res, error)) return;
         logger.error('LogViewer', `[read-raw] Error reading raw logs:`, error);
         res.status(500).json({ 
             error: 'Failed to read raw logs',

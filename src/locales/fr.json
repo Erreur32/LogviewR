@@ -1096,6 +1096,11 @@
     "machineHelp": "Machine d'où viennent ces logs système"
   },
   "logViewer": {
+    "latestLinesOnly_one": "Seule la dernière ligne de ce log est chargée.",
+    "latestLinesOnly_other": "Seules les {{count}} dernières lignes de ce log sont chargées.",
+    "loadOlder": "Charger plus ancien",
+    "loadOlderFailed": "Impossible de charger les lignes plus anciennes",
+    "logChanged": "Ce log a changé entre-temps (rotation) : il a été rechargé",
     "linesPerPage": "lignes par page",
     "linesTotal": "{{count}} lignes au total",
     "linesPerPageShort": "lignes par page",

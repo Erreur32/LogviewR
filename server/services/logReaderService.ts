@@ -38,6 +38,44 @@ export interface ReadLogOptions {
     isAllowedPath?: PathCheck;
 }
 
+/** A page of a log, in file order */
+export interface LogPage {
+    lines: string[];
+    /** Pass it as `before` to read the lines just before this page; null when the log starts here */
+    olderCursor: string | null;
+}
+
+export interface LogPageOptions extends ReadLogOptions {
+    maxLines: number;
+    /** `olderCursor` of the page already read */
+    before?: string;
+}
+
+/** Position of a page: the file it was read from, and an offset (a line number in a .gz) */
+interface LogCursor {
+    ino: number;
+    position: number;
+}
+
+/** The log was rotated or emptied since the page before: its older lines are no longer where they were */
+export class LogCursorExpiredError extends Error {
+    constructor() {
+        super('This log changed since it was opened, reload it');
+        this.name = 'LogCursorExpiredError';
+    }
+}
+
+function parseCursor(text: string): LogCursor {
+    const match = /^(\d{1,20}):(\d{1,15})$/.exec(text);
+    if (!match) throw new LogCursorExpiredError();
+    return { ino: Number(match[1]), position: Number(match[2]) };
+}
+
+/** Missing, unreadable or damaged log: shown as empty, not as a failure */
+function isUnreadableLog(error: unknown): boolean {
+    return ['EACCES', 'EPERM', 'ENOENT', 'Z_DATA_ERROR'].includes((error as NodeJS.ErrnoException | null)?.code ?? '');
+}
+
 /** Lines sent at most when a stream starts (backlog), whatever the request asks. */
 export const STREAM_BACKLOG_MAX_LINES = 10_000;
 
@@ -135,18 +173,18 @@ export async function openLogStream(
     gzip: boolean,
     encoding: BufferEncoding,
     isAllowedPath?: PathCheck
-): Promise<{ stream: Readable; destroy: () => void }> {
-    const { handle } = await openLogFile(filePath, isAllowedPath);
+): Promise<{ stream: Readable; destroy: () => void; ino: number }> {
+    const { handle, stats: { ino } } = await openLogFile(filePath, isAllowedPath);
     if (!gzip) {
         const stream = handle.createReadStream({ encoding });
-        return { stream, destroy: () => stream.destroy() };
+        return { stream, destroy: () => stream.destroy(), ino };
     }
     const source = handle.createReadStream();
     const gunzip = zlib.createGunzip();
     // pipe() does not forward errors: unhandled, one on the source would end the process
     source.on('error', (error) => gunzip.destroy(error));
     source.pipe(gunzip);
-    return { stream: gunzip, destroy: () => { source.destroy(); gunzip.destroy(); } };
+    return { stream: gunzip, destroy: () => { source.destroy(); gunzip.destroy(); }, ino };
 }
 
 /**
@@ -349,37 +387,68 @@ export class LogReaderService {
 
             // Compressed files: no random access, must stream from start (keep original behavior)
             if (fileInfo.compressed) {
-                return await this.readLastLinesStreaming(filePath, maxLines, options);
+                return (await this.readLastLinesStreaming(filePath, maxLines, options)).lines;
             }
 
             // Uncompressed: read from end efficiently (O(chunk size) memory, not O(file size))
             return await this.readLastLinesFromEnd(filePath, maxLines, encoding, isAllowedPath);
-        } catch (error: any) {
-            if (error?.code === 'EACCES' || error?.code === 'EPERM' || error?.code === 'ENOENT' || error?.code === 'Z_DATA_ERROR') {
-                return [];
-            }
+        } catch (error) {
+            if (isUnreadableLog(error)) return [];
             throw error;
         }
     }
 
     /**
-     * Read last N lines by streaming from start (used for compressed files, no random access).
+     * Read one page of a log for the Log Viewer: its latest lines, or the ones just before a
+     * previous page. The cursor is a position in the file, so lines added meanwhile shift nothing.
      */
-    private async readLastLinesStreaming(filePath: string, maxLines: number, options: ReadLogOptions): Promise<LogLine[]> {
+    async readLogPage(filePath: string, options: LogPageOptions): Promise<LogPage> {
+        try {
+            return await this.readPageOrThrow(filePath, options);
+        } catch (error) {
+            if (isUnreadableLog(error)) return { lines: [], olderCursor: null };
+            throw error;
+        }
+    }
+
+    private async readPageOrThrow(filePath: string, options: LogPageOptions): Promise<LogPage> {
+        const { maxLines, before, encoding = this.DEFAULT_ENCODING, isAllowedPath } = options;
+        const cursor = before === undefined ? undefined : parseCursor(before);
+        const fileInfo = await this.getFileInfo(filePath);
+        if (fileInfo.compressed) {
+            // No random access in gzip: the cursor is a line number, the archive is read from its start
+            const { lines: kept, ino } = await this.readLastLinesStreaming(filePath, maxLines, options, cursor);
+            const first = kept[0]?.lineNumber ?? 1;
+            return { lines: kept.map(({ line }) => line), olderCursor: first > 1 ? `${ino}:${first}` : null };
+        }
+        const { lines, start, ino } = await this.readBackward(filePath, maxLines, encoding, isAllowedPath, cursor);
+        return { lines, olderCursor: start > 0 ? `${ino}:${start}` : null };
+    }
+
+    /**
+     * Read last N lines by streaming from start (used for compressed files, no random access).
+     * With `before`, the last N lines before that one.
+     */
+    private async readLastLinesStreaming(filePath: string, maxLines: number, options: ReadLogOptions, before?: LogCursor): Promise<{ lines: LogLine[]; ino: number }> {
         const { encoding = this.DEFAULT_ENCODING, readCompressed = false, isAllowedPath } = options;
         const sliding: LogLine[] = [];
         let lineNumber = 0;
 
         const fileInfo = await this.getFileInfo(filePath);
-        if (!fileInfo.exists || !fileInfo.readable) return [];
+        if (!fileInfo.exists || !fileInfo.readable) return { lines: [], ino: 0 };
 
-        if (fileInfo.compressed && (!readCompressed || !filePath.toLowerCase().endsWith('.gz'))) return [];
-        const { stream, destroy } = await openLogStream(filePath, fileInfo.compressed === true, encoding, isAllowedPath);
+        if (fileInfo.compressed && (!readCompressed || !filePath.toLowerCase().endsWith('.gz'))) return { lines: [], ino: 0 };
+        const { stream, destroy, ino } = await openLogStream(filePath, fileInfo.compressed === true, encoding, isAllowedPath);
+        if (before && before.ino !== ino) {
+            destroy();
+            throw new LogCursorExpiredError();
+        }
 
         const rl = createInterface({ input: stream, crlfDelay: Infinity });
         try {
             for await (const line of rl) {
                 lineNumber++;
+                if (before && lineNumber >= before.position) break;
                 sliding.push({ line, lineNumber, filePath });
                 // Trim in batches: shift() per line is O(n) on large arrays
                 if (sliding.length >= maxLines * 2) sliding.splice(0, sliding.length - maxLines);
@@ -388,7 +457,7 @@ export class LogReaderService {
             rl.close();
             destroy();
         }
-        return sliding.length > maxLines ? sliding.slice(-maxLines) : sliding;
+        return { lines: sliding.slice(-maxLines), ino };
     }
 
     /**
@@ -397,9 +466,23 @@ export class LogReaderService {
      * character) cut by a chunk boundary is joined before decoding, and each byte is read once.
      */
     private async readLastLinesFromEnd(filePath: string, maxLines: number, encoding: BufferEncoding, isAllowedPath?: PathCheck): Promise<LogLine[]> {
+        const { lines } = await this.readBackward(filePath, maxLines, encoding, isAllowedPath);
+        return lines.map((line, i) => ({ line, lineNumber: i + 1, filePath }));
+    }
+
+    /** The maxLines lines ending at `before` (end of the file by default), and the offset where they start. */
+    private async readBackward(
+        filePath: string,
+        maxLines: number,
+        encoding: BufferEncoding,
+        isAllowedPath?: PathCheck,
+        before?: LogCursor
+    ): Promise<{ lines: string[]; start: number; ino: number }> {
         const CHUNK_SIZE = 65536; // 64 KB
-        const { handle: fd, stats: { size: fileSize } } = await openLogFile(filePath, isAllowedPath);
+        const { handle: fd, stats: { size, ino } } = await openLogFile(filePath, isAllowedPath);
+        const readEnd = before?.position ?? size;
         const reversed: string[] = [];
+        let firstLineStart = readEnd;
         // Pieces, in file order, of the line whose start is not read yet
         let pieces: Buffer[] = [];
         let pieceBytes = 0;
@@ -417,18 +500,20 @@ export class LogReaderService {
         };
 
         try {
-            let pos = fileSize;
+            if (before && (before.ino !== ino || before.position > size)) throw new LogCursorExpiredError();
+            let pos = readEnd;
             while (pos > 0 && reversed.length < maxLines) {
                 const start = Math.max(0, pos - CHUNK_SIZE);
                 const chunk = Buffer.alloc(pos - start);
                 const { bytesRead } = await fd.read(chunk, 0, chunk.length, start);
                 let end = bytesRead;
-                // The newline ending the file terminates the last line, it does not start an empty one
-                if (pos === fileSize && end > 0 && chunk[end - 1] === 0x0a) end--;
+                // The newline ending the part read terminates the last line, it does not start an empty one
+                if (pos === readEnd && end > 0 && chunk[end - 1] === 0x0a) end--;
                 let nl = end > 0 ? chunk.lastIndexOf(0x0a, end - 1) : -1;
                 while (nl !== -1 && reversed.length < maxLines) {
                     addPiece(chunk.subarray(nl + 1, end));
                     reversed.push(takeLine());
+                    firstLineStart = start + nl + 1;
                     end = nl;
                     nl = end > 0 ? chunk.lastIndexOf(0x0a, end - 1) : -1;
                 }
@@ -436,10 +521,12 @@ export class LogReaderService {
                 pos = start;
             }
             // Start of the file reached: what is left is the first line
-            if (pos === 0 && reversed.length < maxLines && pieceBytes > 0) reversed.push(takeLine());
+            if (pos === 0 && reversed.length < maxLines) {
+                if (pieceBytes > 0) reversed.push(takeLine());
+                firstLineStart = 0;
+            }
 
-            reversed.reverse();
-            return reversed.map((line, i) => ({ line, lineNumber: i + 1, filePath }));
+            return { lines: reversed.reverse(), start: firstLineStart, ino };
         } finally {
             await fd.close();
         }

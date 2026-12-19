@@ -2,14 +2,23 @@
  * Tests for the log path guard: reads are limited to the configured log directories.
  */
 
-import { describe, it } from 'node:test';
+import { describe, it, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import type { LogSourcePlugin } from '../../plugins/base/LogSourcePluginInterface.js';
 
 process.env.DATABASE_PATH = ':memory:';
 process.env.NODE_ENV = 'test';
 
 // Dynamic import: logPathGuard -> repositories -> connection.ts reads DATABASE_PATH at load time.
-const { isPathUnderRoots } = await import('../logPathGuard.js');
+const { initializeDatabase, closeDatabase } = await import('../../database/connection.js');
+const { PluginConfigRepository } = await import('../../database/models/PluginConfig.js');
+const { pluginManager } = await import('../pluginManager.js');
+const { allowedLogRoots, isPathUnderRoots } = await import('../logPathGuard.js');
+
+const nginx = pluginManager.getPlugin('nginx') as unknown as LogSourcePlugin;
 
 const ROOTS = ['/var/log', '/home/docker/npm/data/logs', '/opt/app/custom.log'];
 
@@ -37,10 +46,7 @@ describe('isPathUnderRoots', () => {
 });
 
 describe('isPathUnderRoots with symlinks', () => {
-    it('refuses a link inside an allowed directory that points outside it', async () => {
-        const fs = await import('node:fs');
-        const os = await import('node:os');
-        const path = await import('node:path');
+    it('refuses a link inside an allowed directory that points outside it', () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lvr-guard-'));
         const logs = path.join(dir, 'logs');
         const secret = path.join(dir, 'secret.txt');
@@ -55,5 +61,62 @@ describe('isPathUnderRoots with symlinks', () => {
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }
+    });
+});
+
+describe('files listed in the plugin settings', () => {
+    let dir = '';
+    let app = '';
+    let secret = '';
+    const readable = (file: string): boolean => isPathUnderRoots(file, allowedLogRoots('nginx', nginx));
+    const save = (...files: string[]): Promise<void> =>
+        pluginManager.updatePluginConfig('nginx', { settings: { customFiles: files.map((p) => ({ path: p })) } });
+
+    before(() => {
+        initializeDatabase();
+        PluginConfigRepository.upsert({ pluginId: 'nginx', enabled: false, settings: {} });
+    });
+    after(() => { closeDatabase(); });
+    beforeEach(() => {
+        dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lvr-listed-')));
+        app = path.join(dir, 'app.log');
+        secret = path.join(dir, 'secret.txt');
+        fs.writeFileSync(app, 'x');
+        fs.writeFileSync(secret, 'x');
+    });
+    afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+
+    it('refuses a listed file replaced by a link, even after another save of the settings', async () => {
+        await save(app);
+        assert.ok(readable(app));
+        fs.rmSync(app);
+        fs.symlinkSync(secret, app);
+        assert.ok(!readable(app));
+        assert.ok(!readable(secret));
+        await save(app, path.join(dir, 'other.log'));
+        assert.ok(!readable(app));
+    });
+
+    it('accepts a link added on purpose, until its target changes', async () => {
+        const link = path.join(dir, 'current.log');
+        fs.symlinkSync(app, link);
+        await save(link);
+        assert.ok(readable(link));
+        fs.rmSync(link);
+        fs.symlinkSync(secret, link);
+        assert.ok(!readable(link));
+        await save();
+        await save(link);
+        assert.ok(readable(link), 'removed, then added again by an admin');
+    });
+
+    it('accepts a listed file created later, or rotated', async () => {
+        const late = path.join(dir, 'late.log');
+        await save(late);
+        fs.writeFileSync(late, 'x');
+        assert.ok(readable(late));
+        fs.renameSync(late, `${late}.1`);
+        fs.writeFileSync(late, 'y');
+        assert.ok(readable(late));
     });
 });

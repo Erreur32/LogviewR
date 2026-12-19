@@ -38,7 +38,6 @@ export interface LogFileInfo {
 
 export interface ParsedLogResult {
     parsed: LogEntry;
-    lineNumber: number;
 }
 
 export interface LogViewerResponse {
@@ -48,6 +47,8 @@ export interface LogViewerResponse {
     columns: string[];
     logs: ParsedLogResult[];
     totalLines: number;
+    /** Sent back as `before` to read the lines before these; null when the log starts here */
+    olderCursor: string | null;
     fileId?: number;
 }
 
