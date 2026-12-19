@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL_MACHINES, hasService, isOnMachine, LOCAL_MACHINE_ID, viewToOpen } from '../../../stores/machinesStore.js';
+import { ALL_MACHINES, hasService, isOnMachine, LOCAL_MACHINE_ID, shareOfEach, viewToOpen } from '../../../stores/machinesStore.js';
 
 const MACHINE = '4a32061670c4edb7';
 const RECEIVED = `/@remote/${MACHINE}/19094f655541550a/access.log.20261219`;
@@ -28,5 +28,17 @@ describe('services of the machine chosen', () => {
         assert.deepEqual(viewToOpen(services, LOCAL_MACHINE_ID, 'nginx', false), { machineId: LOCAL_MACHINE_ID, pluginId: 'host-system' });
         assert.deepEqual(viewToOpen(services, MACHINE, 'apache', true), { machineId: MACHINE, pluginId: 'apache' });
         assert.deepEqual(viewToOpen(null, LOCAL_MACHINE_ID, 'apache', true), { machineId: LOCAL_MACHINE_ID, pluginId: 'apache' });
+    });
+});
+
+describe('largest logs of several machines', () => {
+    it('shows each machine, then fills with the largest, in order', () => {
+        const received = [1, 2, 3, 4, 5].map((n) => ({ path: `/@remote/${MACHINE}/19094f655541550a/big${n}.log.20261219` }));
+        const local = [{ path: '/var/log/syslog' }];
+        const sorted = [...received, ...local];
+        assert.deepEqual(shareOfEach(sorted, 4), [...received.slice(0, 3), ...local]);
+        assert.deepEqual(shareOfEach(received, 4), received.slice(0, 4));
+        assert.deepEqual(shareOfEach(sorted, 10), sorted);
+        assert.deepEqual(shareOfEach([], 10), []);
     });
 });

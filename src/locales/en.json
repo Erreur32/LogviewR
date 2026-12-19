@@ -1907,7 +1907,7 @@
     "all": "All machines",
     "local": "This machine",
     "unknown": "Unknown machine",
-    "badgeHelp": "Machine that sent this log",
+    "badgeHelp": "Machine of this log",
     "admin": {
       "title": "Machines that send their logs",
       "description": "Each machine sends its logs over an encrypted link, with its own secret. LogviewR cannot ask it anything.",

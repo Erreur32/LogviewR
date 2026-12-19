@@ -25,7 +25,7 @@ import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middlew
 import { sanitizeClientPatterns } from '../utils/globToRegex.js';
 import { allowedLogRoots, isPathUnderRoots, locateLog, LogPathDeniedError, openedPathCheck } from '../services/logPathGuard.js';
 import { deleteFileRegex, fileRegexOf, localRegexes, normalizeLogFilePath, saveFileRegex } from '../services/fileRegexes.js';
-import { isRemoteRef, LOCAL_MACHINE_ID, remoteLogStore, type Machine } from '../services/remoteLogStore.js';
+import { isRemoteRef, LOCAL_MACHINE_ID, remoteLogStore, senderOf, type Machine } from '../services/remoteLogStore.js';
 import { servicesByMachine } from '../services/machineServices.js';
 import { searchDomains } from '../services/domainSearchService.js';
 import { resolveClientIp } from '../utils/clientIp.js';
@@ -1267,6 +1267,17 @@ router.get('/files/:id/stats', async (req, res) => {
     }
 });
 
+/** Keeps the first files of each machine, in a list of files of several ones. */
+function firstOfEachMachine(count: number): (file: { path: string }) => boolean {
+    const kept = new Map<string, number>();
+    return ({ path: filePath }) => {
+        const machineId = senderOf(filePath) ?? LOCAL_MACHINE_ID;
+        const rank = (kept.get(machineId) ?? 0) + 1;
+        kept.set(machineId, rank);
+        return rank <= count;
+    };
+}
+
 /** Machines a dashboard card counts: ?machine=all, the id of one, or none for the one LogviewR runs on. */
 function countedMachines(req: Request): { local: boolean; machines: Machine[] } {
     const id = req.query.machine;
@@ -1438,7 +1449,7 @@ router.get('/plugins/:pluginId/stats', async (req, res) => {
 
 /**
  * GET /api/log-viewer/largest-files
- * Get the largest log files across all plugins
+ * Get the largest log files across all plugins: as many for each machine
  *
  * Query params:
  * - machine: see countedMachines
@@ -1534,7 +1545,7 @@ router.get('/largest-files', async (req, res) => {
         // Sort by size (descending) and take top N
         const largestFiles = [...allFiles, ...receivedFiles]
             .sort((a, b) => b.size - a.size)
-            .slice(0, maxFiles);
+            .filter(firstOfEachMachine(maxFiles));
 
         // Still no domain (NPM without its database or proxy_host configs, Nginx default names):
         // read it from the log lines of the shown files only. System logs get the machine name.

@@ -1906,7 +1906,7 @@
     "all": "Toutes les machines",
     "local": "Cette machine",
     "unknown": "Machine inconnue",
-    "badgeHelp": "Machine qui a envoyé ce log",
+    "badgeHelp": "Machine de ce log",
     "admin": {
       "title": "Machines qui envoient leurs logs",
       "description": "Chaque machine envoie ses logs par une liaison chiffrée, avec son propre secret. LogviewR ne peut rien lui demander.",

@@ -44,7 +44,7 @@ function loadHistoryFromStorage(): LogFileHistoryEntry[] {
         const raw = localStorage.getItem(LOGFILE_HISTORY_KEY);
         if (!raw) return [];
         const parsed = JSON.parse(raw) as LogFileHistoryEntry[];
-        return Array.isArray(parsed) ? parsed.slice(0, MAX_ENTRIES) : [];
+        return Array.isArray(parsed) ? parsed : [];
     } catch {
         return [];
     }
@@ -64,7 +64,7 @@ export const LogHistoryCard: React.FC<LogHistoryCardProps> = ({ onOpenLog, machi
     const [tab, setTab] = useState<QuickTab | null>(null);
     const allFavorites = useFavoritesStore(s => s.favorites);
     const isShown = ({ filePath }: { filePath: string }) => isOnMachine(filePath, machineId);
-    const history = allHistory.filter(isShown);
+    const history = allHistory.filter(isShown).slice(0, MAX_ENTRIES);
     const favorites = allFavorites.filter(isShown);
     const loadFavorites = useFavoritesStore(s => s.load);
 

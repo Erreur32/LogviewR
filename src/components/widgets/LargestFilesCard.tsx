@@ -8,6 +8,7 @@ import { formatBytes } from '../../utils/constants';
 import { displayPath, isReceivedLog, logFileName } from '../../utils/logPath';
 import { InfoTooltip, TT } from '../ui/InfoTooltip';
 import { MachineBadge } from '../ui/MachineBadge';
+import { shareOfEach } from '../../stores/machinesStore';
 import { DomainInitial } from '../ui/DomainInitial';
 import { Switch } from '../settings/SettingsUi';
 import { CollapsibleCard } from '../settings/SettingsUi';
@@ -149,7 +150,7 @@ export const LargestFilesCard: React.FC<Props> = ({ machineId, limit = 20 }) => 
         return true;
     });
 
-    const displayed = showAll ? filtered : filtered.slice(0, 10);
+    const displayed = showAll ? filtered : shareOfEach(filtered, 10);
     const filesOverThreshold = filtered.filter(f => f.size > LARGE_FILE_THRESHOLD);
     const thresholdLabel = formatBytes(LARGE_FILE_THRESHOLD);
 
@@ -231,6 +232,8 @@ export const LargestFilesCard: React.FC<Props> = ({ machineId, limit = 20 }) => 
                                                     </div>
                                                 </td>
                                                 <td className="px-4 py-2.5">
+                                                    <div className="flex items-center gap-2">
+                                                    <MachineBadge filePath={file.path} />
                                                     <InfoTooltip
                                                         title={logFileName(file.path)}
                                                         color="muted"
@@ -255,7 +258,7 @@ export const LargestFilesCard: React.FC<Props> = ({ machineId, limit = 20 }) => 
                                                             {displayPath(file.path)}
                                                         </a>
                                                     </InfoTooltip>
-                                                    <MachineBadge filePath={file.path} />
+                                                    </div>
                                                 </td>
                                                 <td className="px-4 py-2.5">
                                                     {/* Web logs only (Apache, Nginx, NPM): favicon fetched by the server, LAN sites too */}
