@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.23.7] - 2026-12-19
 
-Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.
+Updating from an older version? Nothing to change in your `docker-compose.yml`, unless you want the logs of other machines or already receive them: see "Before you update" in 0.23.1 below.
 
 ### For users
 
@@ -28,7 +28,7 @@ Coming from a version before 0.23.1? Read "Before you update" below first: your 
 
 ## [0.23.6] - 2026-12-19
 
-Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.
+Updating from an older version? Nothing to change in your `docker-compose.yml`, unless you want the logs of other machines or already receive them: see "Before you update" in 0.23.1 below.
 
 ### For users
 
@@ -42,7 +42,7 @@ Coming from a version before 0.23.1? Read "Before you update" below first: your 
 
 ## [0.23.5] - 2026-12-19
 
-Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.
+Updating from an older version? Nothing to change in your `docker-compose.yml`, unless you want the logs of other machines or already receive them: see "Before you update" in 0.23.1 below.
 
 ### For users
 
@@ -60,7 +60,7 @@ Coming from a version before 0.23.1? Read "Before you update" below first: your 
 
 ## [0.23.4] - 2026-12-19
 
-Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.
+Updating from an older version? Nothing to change in your `docker-compose.yml`, unless you want the logs of other machines or already receive them: see "Before you update" in 0.23.1 below.
 
 ### For users
 
@@ -72,7 +72,7 @@ Coming from a version before 0.23.1? Read "Before you update" below first: your 
 
 ## [0.23.3] - 2026-12-19
 
-Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.
+Updating from an older version? Nothing to change in your `docker-compose.yml`, unless you want the logs of other machines or already receive them: see "Before you update" in 0.23.1 below.
 
 ### For users
 
@@ -84,7 +84,7 @@ Coming from a version before 0.23.1? Read "Before you update" below first: your 
 
 ## [0.23.2] - 2026-12-19
 
-Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.
+Updating from an older version? Nothing to change in your `docker-compose.yml`, unless you want the logs of other machines or already receive them: see "Before you update" in 0.23.1 below.
 
 ### For users
 
