@@ -79,6 +79,7 @@ Les fichiers d'une version sont signés. L'installeur vérifie la signature avan
 | Message | Sens |
 |---|---|
 | `This is not the expected server` | Mauvaise adresse, ou la réception a un nouveau certificat |
+| `Timeout` | Adresse ou port 7501 injoignable. Agent sur la machine de LogviewR : prendre l'installeur de la v0.20.1 ou plus |
 | `HTTP 401` | Machine refusée, ou nouveau code créé : réinstaller avec un code |
 | `HTTP 507 DISK_FULL` | Pas assez de disque libre sur le serveur LogviewR |
 | `EACCES` | L'agent n'a pas le droit de lire ce fichier |

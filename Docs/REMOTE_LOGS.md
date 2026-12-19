@@ -79,6 +79,7 @@ The files of a release are signed. The installer checks the signature before ins
 | Message | Meaning |
 |---|---|
 | `This is not the expected server` | Wrong address, or the receiver has a new certificate |
+| `Timeout` | Address or port 7501 not reachable. Agent on the LogviewR machine itself: use the installer of v0.20.1 or later |
 | `HTTP 401` | Machine refused, or a new code was made: install again with a code |
 | `HTTP 507 DISK_FULL` | Not enough free disk on the LogviewR server |
 | `EACCES` | The agent may not read this file |

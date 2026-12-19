@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### For users
 
 - **Administration > Machines:** when the receiver is not started, the page now says that your `docker-compose.yml` must hold the `logviewr-receiver` service first. An older compose file does not have it, and the command shown started nothing.
+- **Agent on the same machine as LogviewR:** it installed but sent nothing (`Timeout` in its messages), its network limit blocked the receiver container. Reinstall, or run the new installer with `--upgrade`.
 - **Documentation:** how to add the receiver to your own compose file, how to update it, and its settings in the README.
 
 ### Technical
