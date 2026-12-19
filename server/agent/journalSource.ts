@@ -17,7 +17,10 @@ const NOT_COPIED = '[logviewr-agent] message too long, not copied';
 /** Binary messages come as a list of bytes, and several messages in one entry as a list of them */
 function textOf(message: unknown[]): string {
     if (message.every((item) => typeof item === 'number')) return Buffer.from(message as number[]).toString('utf8');
-    return message.map((item) => Array.isArray(item) ? textOf(item) : String(item ?? NOT_COPIED)).join(' ');
+    return message.map((item) => {
+        if (Array.isArray(item)) return textOf(item);
+        return typeof item === 'string' ? item : NOT_COPIED;
+    }).join(' ');
 }
 
 /** One entry without the bookkeeping fields, or null when it is not one */
