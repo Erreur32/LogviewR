@@ -19,11 +19,13 @@ export function machineIdOf(filePath: string | undefined): string {
 }
 
 const CHOICE_KEY = 'logviewr_machine';
+const MACHINE_ID_RE = /^[a-f0-9]{16}$/;
 
 /** Last machine chosen in a selector, kept by the browser: the pages open on it */
 export function chosenMachineId(): string {
     try {
-        return localStorage.getItem(CHOICE_KEY) ?? LOCAL_MACHINE_ID;
+        const id = localStorage.getItem(CHOICE_KEY) ?? '';
+        return MACHINE_ID_RE.test(id) ? id : LOCAL_MACHINE_ID;
     } catch {
         return LOCAL_MACHINE_ID;
     }
@@ -31,7 +33,9 @@ export function chosenMachineId(): string {
 
 export function keepMachineChoice(id: string): void {
     try {
-        localStorage.setItem(CHOICE_KEY, id);
+        // Only a machine id is ever written; nothing kept means the local machine
+        if (MACHINE_ID_RE.test(id)) localStorage.setItem(CHOICE_KEY, id);
+        else localStorage.removeItem(CHOICE_KEY);
     } catch { /* private browsing: not kept */ }
 }
 
