@@ -65,9 +65,8 @@ if [ -r "$HOST_ACCOUNTS_FILE" ]; then
 fi
 
 # Create /app/data directory if it doesn't exist
-if [ ! -d "/app/data" ]; then
-  mkdir -p /app/data
-fi
+# remote/: logs of other machines, the only part the receiver container mounts
+mkdir -p /app/data/remote
 
 # Fix permissions for /app/data directory
 # This is necessary because Docker volumes are created with root ownership

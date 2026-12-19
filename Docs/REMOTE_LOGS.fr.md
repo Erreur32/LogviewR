@@ -1,0 +1,82 @@
+# Logs d'autres machines
+
+[English](REMOTE_LOGS.md)
+
+Un petit agent sur chaque machine envoie une copie de ses logs à LogviewR. Vous les lisez, les cherchez et les comptez comme les logs locaux, même quand la machine est éteinte.
+
+- La liaison va dans un seul sens : l'agent envoie, LogviewR ne peut rien lui demander. Rien n'écoute sur la machine.
+- L'agent ne tourne pas en root et ne lit que les logs listés dans ses réglages.
+- La liaison est chiffrée. L'agent n'accepte qu'un serveur, reconnu à son certificat, qui est dans la commande d'installation.
+- Chaque machine a son propre secret, que vous pouvez refuser à tout moment.
+
+## 1. Démarrer la réception
+
+C'est un deuxième conteneur, éteint par défaut. Prenez le `docker-compose.yml` actuel, puis sur le serveur LogviewR :
+
+```bash
+docker compose --profile agents up -d
+```
+
+Il écoute sur le port 7501. Gardez ce port sur le réseau local ou un VPN, jamais ouvert à Internet. Si vous avez changé `LOGVIEWR_UID`, mettez la même valeur dans `user:` de `logviewr-receiver`.
+
+## 2. Ajouter une machine
+
+1. Dans LogviewR, ouvrez **Administration > Machines**, tapez un nom, puis **Créer un code**.
+2. Vérifiez l'adresse de LogviewR telle que la machine la voit.
+3. Sur la machine, en root, collez la commande affichée. Elle demande le code, valable une fois pendant 15 minutes.
+
+Il faut systemd, OpenSSL 3, `curl` et un processeur Intel/AMD ou ARM 64 bits (Debian 12, Ubuntu 22.04 ou plus récent). L'agent prend environ 120 Mo sur le disque.
+
+La machine apparaît ensuite dans le sélecteur du Log Viewer et de Log Analytics.
+
+## Choisir les logs
+
+Sans choix, l'agent envoie le journal systemd et les fichiers habituels qu'il trouve : `syslog`, `auth.log`, `kern.log`, et les logs Nginx et Apache. Pour choisir, ajoutez à la commande un `--log plugin:type:/chemin` par fichier :
+
+```bash
+sh install-agent.sh ... --log npm:access:/opt/npm/logs/proxy-host-1_access.log
+```
+
+Ou modifiez `/etc/logviewr-agent/agent.json` sur la machine, puis `systemctl restart logviewr-agent`. Un log est toujours un fichier précis : un lien symbolique est refusé.
+
+L'agent lit ce que le groupe `adm` peut lire. L'installeur nomme les fichiers illisibles et ne change jamais leurs droits.
+
+## Limites
+
+| Limite | Valeur | Réglage (`.env` de LogviewR) |
+|---|---|---|
+| Jours gardés | 30 | `RECEIVER_RETENTION_DAYS` |
+| Place par machine, les jours les plus anciens partent d'abord | 2 Go | `RECEIVER_MAX_GB_PER_MACHINE` |
+| Disque libre sous lequel rien n'est reçu | 10 Go | `RECEIVER_MIN_FREE_GB` |
+| Par log et par jour, le reste arrive le lendemain | 200 Mo | |
+| Première copie d'un fichier : sa fin | 50 Mo | |
+| Première copie du journal | 10 000 entrées | |
+
+Là où des lignes manquent, une ligne qui commence par `[logviewr-agent]` le dit.
+
+Les jours sont coupés à minuit UTC, à la réception des lignes.
+
+## Secrets dans les logs
+
+Avant l'envoi, l'agent masque les formes habituelles : `token=`, `password=`, `api_key=` et semblables, en-têtes `Bearer` et `Basic`, jetons JWT, mots de passe dans les adresses. Un secret écrit autrement part tel quel.
+
+## Mettre à jour, retirer
+
+- **Mettre à jour :** sans nouveau code. Prenez l'installeur de la nouvelle version et lancez `sh install-agent.sh --version X.Y.Z --upgrade`. Les agents ne se mettent jamais à jour seuls, et une version plus ancienne est refusée.
+- **Refuser une machine :** **Administration > Machines**, cercle barré. Ses logs restent.
+- **Retirer l'agent :** `sh install-agent.sh --uninstall`. Ses réglages sont mis de côté, pas effacés.
+
+Sauvegardez `data/remote/tls/receiver.pem` : sans lui, il faut réinscrire tous les agents.
+
+Les fichiers d'une version sont signés. L'installeur vérifie la signature avant d'installer, et la commande affichée par LogviewR vérifie l'installeur lui-même.
+
+## Quand ça ne marche pas
+
+`journalctl -u logviewr-agent -n 20` sur la machine :
+
+| Message | Sens |
+|---|---|
+| `This is not the expected server` | Mauvaise adresse, ou la réception a un nouveau certificat |
+| `HTTP 401` | Machine refusée, ou nouveau code créé : réinstaller avec un code |
+| `HTTP 507 DISK_FULL` | Pas assez de disque libre sur le serveur LogviewR |
+| `EACCES` | L'agent n'a pas le droit de lire ce fichier |

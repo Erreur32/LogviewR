@@ -11,7 +11,7 @@
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { dataDirectory, getDatabase } from '../database/connection.js';
+import { getRemoteDatabase, remoteLogsDirectory } from '../database/remoteDatabase.js';
 
 /** Stands for the machine LogviewR runs on, which has no row in `machines` */
 export const LOCAL_MACHINE_ID = 'local';
@@ -49,6 +49,13 @@ const ORIGIN_PATH_RE = /^(?:\/[\w.@+-]+)+$/;
 const ORIGIN_PATH_MAX_CHARS = 512;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+const MAX_STREAMS_PER_MACHINE = 200;
+/** A machine silent for longer may send lines of days already counted when it is back */
+const GAP_SECONDS = 20 * 60;
+
+/** What a machine declared about a log is refused */
+export class InvalidRemoteLogError extends Error {}
+
 const newId = (): string => randomBytes(8).toString('hex');
 
 /** Ends like a rotated log, so the code that reads file names handles it as is */
@@ -63,24 +70,73 @@ export function isRemoteRef(filePath: string): boolean {
 class RemoteLogStore {
     createMachine(name: string): Machine {
         const id = newId();
-        getDatabase().prepare('INSERT INTO machines (id, name) VALUES (?, ?)').run(id, name);
+        getRemoteDatabase().prepare('INSERT INTO machines (id, name) VALUES (?, ?)').run(id, name);
         return { id, name };
     }
 
     createStream(input: RemoteStreamInput): RemoteStream {
         const { originPath } = input;
         if (originPath.length > ORIGIN_PATH_MAX_CHARS || !ORIGIN_PATH_RE.test(originPath) || originPath.split('/').includes('..')) {
-            throw new Error('Invalid path of a remote log');
+            throw new InvalidRemoteLogError('Invalid path of a remote log');
         }
         const id = newId();
-        getDatabase()
+        getRemoteDatabase()
             .prepare('INSERT INTO remote_streams (id, machine_id, plugin_id, log_type, origin_path) VALUES (?, ?, ?, ?, ?)')
             .run(id, input.machineId, input.pluginId, input.logType, input.originPath);
         return { id, ...input };
     }
 
+    /**
+     * Adds a block of lines sent by a machine, when it starts where the log received so far ends:
+     * a block sent twice or after a gap changes nothing. No wait inside: blocks cannot interleave.
+     */
+    receive(log: RemoteStreamInput, position: number, lines: Buffer, dayLimit: number, now = new Date()): { position: number; refused?: 'POSITION' | 'DAY_LIMIT' } {
+        const db = getRemoteDatabase();
+        return db.transaction(() => {
+            const state = this.streamState(log);
+            if (position !== state.position) return { position: state.position, refused: 'POSITION' as const };
+            const day = now.toISOString().slice(0, 10);
+            const written = state.day === day ? state.dayBytes : 0;
+            if (written + lines.length > dayLimit) return { position: state.position, refused: 'DAY_LIMIT' as const };
+            this.append(state.id, day, lines, written);
+            const next = position + lines.length;
+            db.prepare('UPDATE remote_streams SET position = ?, day = ?, day_bytes = ? WHERE id = ?').run(next, day, written + lines.length, state.id);
+            const seconds = Math.floor(now.getTime() / 1000);
+            db.prepare('UPDATE machines SET gap_from = last_seen_at, gap_to = ? WHERE id = ? AND last_seen_at < ?').run(seconds, log.machineId, seconds - GAP_SECONDS);
+            db.prepare('UPDATE machines SET last_seen_at = ? WHERE id = ?').run(seconds, log.machineId);
+            return { position: next };
+        }).immediate();
+    }
+
+    private streamState(log: RemoteStreamInput): { id: string; position: number; day: string; dayBytes: number } {
+        const db = getRemoteDatabase();
+        const known = db
+            .prepare('SELECT id, position, day, day_bytes AS dayBytes FROM remote_streams WHERE machine_id = ? AND plugin_id = ? AND origin_path = ?')
+            .get(log.machineId, log.pluginId, log.originPath) as { id: string; position: number; day: string; dayBytes: number } | undefined;
+        if (known) return known;
+        const { n } = db.prepare('SELECT COUNT(*) AS n FROM remote_streams WHERE machine_id = ?').get(log.machineId) as { n: number };
+        if (n >= MAX_STREAMS_PER_MACHINE) throw new InvalidRemoteLogError('Too many logs for this machine');
+        return { id: this.createStream(log).id, position: 0, day: '', dayBytes: 0 };
+    }
+
     findMachine(id: string): Machine | undefined {
-        return getDatabase().prepare('SELECT id, name FROM machines WHERE id = ?').get(id) as Machine | undefined;
+        return getRemoteDatabase().prepare('SELECT id, name FROM machines WHERE id = ?').get(id) as Machine | undefined;
+    }
+
+    /** Last time a machine stopped sending for a while, and when it was back (ms). */
+    lastGapOf(id: string): { from: number; to: number } | null {
+        const row = getRemoteDatabase().prepare('SELECT gap_from AS start, gap_to AS back FROM machines WHERE id = ?').get(id) as { start: number | null; back: number | null } | undefined;
+        return row?.start && row.back ? { from: row.start * 1000, to: row.back * 1000 } : null;
+    }
+
+    /** Reference of the same log on the first day received after this one, or null. */
+    nextDayOf(ref: string): string | null {
+        const match = REF_RE.exec(ref);
+        const stream = match && this.findStream(match[2]);
+        if (!stream) return null;
+        const day = `${match[4]}-${match[5]}-${match[6]}`;
+        const next = this.daysOf(stream.machineId, stream.id).filter((stored) => stored > day).at(-1);
+        return next ? buildRef(stream.machineId, stream.id, stream.originPath, next) : null;
     }
 
     /** Machine that sent the log of a reference; undefined for a log of this machine. */
@@ -90,12 +146,12 @@ class RemoteLogStore {
     }
 
     listMachines(): Machine[] {
-        return getDatabase().prepare('SELECT id, name FROM machines ORDER BY name').all() as Machine[];
+        return getRemoteDatabase().prepare('SELECT id, name FROM machines ORDER BY name').all() as Machine[];
     }
 
     /** Logs received from a machine for a plugin, one per day, newest day first. */
     listFiles(sender: string, pluginId: string): RemoteLogFile[] {
-        const streams = getDatabase()
+        const streams = getRemoteDatabase()
             .prepare('SELECT id, machine_id AS machineId, plugin_id AS pluginId, log_type AS logType, origin_path AS originPath FROM remote_streams WHERE machine_id = ? AND plugin_id = ? ORDER BY origin_path')
             .all(sender, pluginId) as RemoteStream[];
         return streams.flatMap(({ id, machineId, logType, originPath }) => this.daysOf(machineId, id).map((day) => {
@@ -104,19 +160,59 @@ class RemoteLogStore {
         }));
     }
 
+    /** Number of logs of a machine, and the room they take. */
+    usageOf(machineId: string): { logs: number; bytes: number } {
+        const files = this.dayFilesOf(machineId);
+        return { logs: new Set(files.map((file) => file.streamId)).size, bytes: files.reduce((sum, file) => sum + file.size, 0) };
+    }
+
+    /** Removes a machine and all it sent. The row goes first: what is being sent is then refused. */
+    deleteMachine(id: string): void {
+        if (!this.findMachine(id)) throw new Error(`Unknown machine: ${id}`);
+        getRemoteDatabase().prepare('DELETE FROM machines WHERE id = ?').run(id);
+        fs.rmSync(path.join(remoteLogsDirectory(), id), { recursive: true, force: true });
+    }
+
+    /** Removes the days that are too old, then the oldest ones of a machine that takes too much room. Today stays. */
+    prune(limits: { days: number; bytesPerMachine: number }, now = new Date()): { files: number; bytes: number } {
+        const dayOf = (date: Date): string => date.toISOString().slice(0, 10);
+        const today = dayOf(now);
+        const oldest = dayOf(new Date(now.getTime() - limits.days * 24 * 60 * 60_000));
+        const removed = { files: 0, bytes: 0 };
+        for (const { id } of this.listMachines()) {
+            const files = this.dayFilesOf(id).sort((a, b) => a.day.localeCompare(b.day));
+            let total = files.reduce((sum, file) => sum + file.size, 0);
+            for (const { streamId, day, size } of files) {
+                if (day >= today || (day >= oldest && total <= limits.bytesPerMachine)) break;
+                fs.rmSync(this.fileOf(id, streamId, day));
+                total -= size;
+                removed.files++;
+                removed.bytes += size;
+            }
+        }
+        return removed;
+    }
+
+    private dayFilesOf(machineId: string): { streamId: string; day: string; size: number }[] {
+        const streams = getRemoteDatabase().prepare('SELECT id FROM remote_streams WHERE machine_id = ?').all(machineId) as { id: string }[];
+        return streams.flatMap(({ id }) => this.daysOf(machineId, id).map((day) => ({ streamId: id, day, size: fs.lstatSync(this.fileOf(machineId, id, day)).size })));
+    }
+
     refOf(streamId: string, day: string): string {
         const { machineId, originPath } = this.streamOrThrow(streamId);
         return buildRef(machineId, streamId, originPath, day);
     }
 
-    /** Adds lines to the log of a day. */
-    append(streamId: string, day: string, data: Buffer): void {
+    /** Adds lines to the log of a day. `confirmedBytes`: its size known to be good, what follows is dropped. */
+    append(streamId: string, day: string, data: Buffer, confirmedBytes?: number): void {
         if (!DAY_RE.test(day)) throw new Error(`Invalid day: ${day}`);
         const file = this.fileOf(this.streamOrThrow(streamId).machineId, streamId, day);
         fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
         const { O_APPEND, O_CREAT, O_NOFOLLOW, O_WRONLY } = fs.constants;
         const fd = fs.openSync(file, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600);
         try {
+            // A stop between the write and its record in the database leaves bytes that will be sent again
+            if (confirmedBytes !== undefined && fs.fstatSync(fd).size > confirmedBytes) fs.ftruncateSync(fd, confirmedBytes);
             fs.writeFileSync(fd, data);
         } finally {
             fs.closeSync(fd);
@@ -146,7 +242,7 @@ class RemoteLogStore {
     }
 
     private findStream(id: string): RemoteStream | undefined {
-        return getDatabase()
+        return getRemoteDatabase()
             .prepare('SELECT id, machine_id AS machineId, plugin_id AS pluginId, log_type AS logType, origin_path AS originPath FROM remote_streams WHERE id = ?')
             .get(id) as RemoteStream | undefined;
     }
@@ -160,13 +256,6 @@ class RemoteLogStore {
     private fileOf(machineId: string, streamId: string, day: string): string {
         return path.join(remoteLogsDirectory(), machineId, streamId, `${day}.log`);
     }
-}
-
-/** Real path, as compared with the file opened (the data directory itself may be reached by a link) */
-function remoteLogsDirectory(): string {
-    const dir = process.env.REMOTE_LOGS_DIR || path.join(dataDirectory(), 'remote');
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    return fs.realpathSync(dir);
 }
 
 export const remoteLogStore = new RemoteLogStore();

@@ -8,6 +8,7 @@
     "tabs": {
       "general": "General",
       "plugins": "Plugins",
+      "machines": "Machines",
       "regex": "Regex",
       "theme": "Theme",
       "security": "Security",
@@ -1905,7 +1906,44 @@
     "selectHelp": "Machine whose logs are shown",
     "local": "This machine",
     "unknown": "Unknown machine",
-    "badgeHelp": "Machine that sent this log"
+    "badgeHelp": "Machine that sent this log",
+    "admin": {
+      "title": "Machines that send their logs",
+      "description": "Each machine sends its logs over an encrypted link, with its own secret. LogviewR cannot ask it anything.",
+      "none": "No machine yet.",
+      "loadFailed": "The list of machines is not available.",
+      "failed": "The action failed.",
+      "notStarted": "The receiver is not started. On the LogviewR server:",
+      "name": "Machine",
+      "status": "Status",
+      "lastSeen": "Last received",
+      "volume": "Size",
+      "never": "never",
+      "logs_one": "{{count}} log",
+      "logs_other": "{{count}} logs",
+      "statuses": {
+        "active": "Allowed",
+        "waiting": "Code to use",
+        "revoked": "Refused"
+      },
+      "newCode": "New code",
+      "newCodeHelp": "To install the agent again: its current access stops at once.",
+      "newCodeConfirm": "Make a new code for {{name}}? Its current access stops at once.",
+      "revoke": "Refuse",
+      "revokeConfirm": "Refuse what {{name}} sends? The logs already received stay.",
+      "delete": "Delete",
+      "deleteConfirm": "Delete {{name}}, all the logs it sent and its statistics? This cannot be undone.",
+      "add": "Add a machine",
+      "addHelp": "Its name, as shown in LogviewR.",
+      "namePlaceholder": "e.g. tower",
+      "create": "Make a code",
+      "invalidName": "Name refused: 40 characters at most, letters, digits, space, dot, dash.",
+      "address": "Address of LogviewR seen from the machine",
+      "addressHelp": "IP or name on the local network, port 7501.",
+      "codeFor": "Code for {{name}}",
+      "codeHelp": "Valid for 15 minutes, once. It will not be shown again.",
+      "command": "On the machine, as root; the installer will ask for the code:"
+    }
   },
   "favorites": {
     "add": "Add to favorites",

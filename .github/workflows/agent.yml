@@ -1,0 +1,51 @@
+name: Build log agent
+
+# The binaries stay workflow artifacts: scripts/release-agent.sh checks them, signs their
+# checksums with a key GitHub does not have, and makes the release.
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'server/agent/**'
+      - 'scripts/build-agent.mjs'
+      - 'package-lock.json'
+      - '.github/workflows/agent.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  agent:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - run: node scripts/build-agent.mjs
+      - name: Check that it runs
+        run: test "$(dist-agent/logviewr-agent-linux-${{ matrix.arch }} --version)" = "$(node -p "require('./package.json').version")"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: github.event_name == 'push'
+        with:
+          subject-path: dist-agent/logviewr-agent-linux-${{ matrix.arch }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: agent-${{ matrix.arch }}
+          path: dist-agent/logviewr-agent-linux-${{ matrix.arch }}
+          if-no-files-found: error

@@ -46,12 +46,6 @@ function getDatabasePath(): string {
 
 const dbPath = getDatabasePath();
 
-/** Directory of the persistent data (database, logs of other machines) */
-export function dataDirectory(): string {
-    if (dbPath === ':memory:') throw new Error('No data directory with an in-memory database');
-    return path.dirname(path.resolve(dbPath));
-}
-
 // Create database instance
 let db: Database.Database | null = null;
 
@@ -466,25 +460,6 @@ export function initializeDatabase(): void {
             FOREIGN KEY (source_id) REFERENCES log_sources(id) ON DELETE CASCADE,
             UNIQUE(source_id, file_path)
         )
-    `);
-
-    // Machines that send their logs, and each log received (see services/remoteLogStore.ts)
-    database.exec(`
-        CREATE TABLE IF NOT EXISTS machines (
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL UNIQUE,
-            created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
-        );
-        CREATE TABLE IF NOT EXISTS remote_streams (
-            id TEXT PRIMARY KEY,
-            machine_id TEXT NOT NULL,
-            plugin_id TEXT NOT NULL,
-            log_type TEXT NOT NULL,
-            origin_path TEXT NOT NULL,
-            created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-            FOREIGN KEY (machine_id) REFERENCES machines(id) ON DELETE CASCADE,
-            UNIQUE(machine_id, plugin_id, origin_path)
-        );
     `);
 
     initializeLogDailyStatsTable(database);
