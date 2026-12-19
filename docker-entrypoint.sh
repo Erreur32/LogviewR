@@ -72,9 +72,12 @@ mkdir -p /app/data/remote
 # This is necessary because Docker volumes are created with root ownership
 # Directories 750 and files 640: the database holds password hashes, the JWT secret and
 # plugin credentials, so other users of the container get no access (was 755/644)
-chown -R ${NODE_UID}:${NODE_GID} /app/data /app/config 2>/dev/null || true
-find /app/data -type d -exec chmod 750 {} \; 2>/dev/null || true
-find /app/data -type f -exec chmod 640 {} \; 2>/dev/null || true
+chown -Rh ${NODE_UID}:${NODE_GID} /app/data /app/config 2>/dev/null || true
+# remote/ holds the key of the receiver: for that user alone, whatever its group on the host
+find /app/data -path /app/data/remote -prune -o -type d -exec chmod 750 {} \; 2>/dev/null || true
+find /app/data -path /app/data/remote -prune -o -type f -exec chmod 640 {} \; 2>/dev/null || true
+find /app/data/remote -type d -exec chmod 700 {} \; 2>/dev/null || true
+find /app/data/remote -type f -exec chmod 600 {} \; 2>/dev/null || true
 
 # Add node user to adm group to read log files (GID 4 is standard for adm group)
 # This allows the container to read files owned by root:adm (like auth.log, cron.log, etc.)

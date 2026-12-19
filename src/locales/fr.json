@@ -1948,6 +1948,8 @@
       "nameTaken": "Une autre machine porte déjà ce nom.",
       "access": "Accès : {{status}}",
       "firstCodeHelp": "Un code autorise cette machine à envoyer ses logs. Ses logs et statistiques déjà là restent.",
+      "update": "Mettre à jour l'agent",
+      "updateHelp": "À lancer en root sur la machine, sans nouveau code. Ses réglages restent.",
       "enrolled": "C'est bon : cette machine est autorisée, ses logs arrivent.",
       "folders": "Dossiers de logs (facultatif)",
       "foldersHelp": "Vide : les dossiers habituels (Nginx, Apache) et les logs système. Sinon, ceux-ci seulement, un par ligne : nginx, apache, npm ou host-system, puis deux-points et le chemin. Le journal système est toujours envoyé.",

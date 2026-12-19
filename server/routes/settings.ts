@@ -161,7 +161,7 @@ router.get('/stats-ui', requireAuth, asyncHandler(async (req: AuthenticatedReque
  * POST /api/settings/stats-ui
  * Update Stats Logs page UI preferences
  */
-router.post('/stats-ui', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
+router.post('/stats-ui', requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
     try {
         const { statsHelpSectionVisible } = req.body;
         const config = {

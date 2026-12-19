@@ -5,6 +5,7 @@
  * Allows users to define their own parsing rules
  */
 
+import { parsableLine } from '../base/ParserUtils.js';
 import type { ParsedLogEntry } from '../base/LogSourcePluginInterface.js';
 
 export interface CustomParserConfig {
@@ -25,10 +26,9 @@ export class CustomLogParser {
      * @param config Custom parser configuration
      * @returns Parsed log entry or null if parsing fails
      */
-    static parseCustomLine(line: string, config: CustomParserConfig): ParsedLogEntry | null {
-        if (!line || line.trim().length === 0) {
-            return null;
-        }
+    static parseCustomLine(rawLine: string, config: CustomParserConfig): ParsedLogEntry | null {
+        const line = parsableLine(rawLine);
+        if (line === null) return null;
 
         if (!config.regex) {
             // No regex provided, return raw message
@@ -179,7 +179,7 @@ export class CustomLogParser {
         const currentYear = now.getFullYear();
         
         // Try to parse: "Jan 1 12:00:00"
-        const dateMatch = timestamp.match(/(\w+)\s+(\d+)\s+(\d+):(\d+):(\d+)/);
+        const dateMatch = timestamp.match(/(\w{1,9})\s+(\d{1,2})\s+(\d{1,2}):(\d+):(\d+)/);
         
         if (dateMatch) {
             const [, month, day, hour, minute, second] = dateMatch;

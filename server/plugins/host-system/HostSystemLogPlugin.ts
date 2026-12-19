@@ -27,6 +27,7 @@ import * as fsSync from 'node:fs';
 import * as path from 'node:path';
 import { logger } from '../../utils/logger.js';
 import { globToLogRegex } from '../../utils/globToRegex.js';
+import { parsableLine } from '../base/ParserUtils.js';
 
 const SYSTEM_BASE_FILE_TYPES = ['syslog', 'journald', 'auth', 'kern', 'daemon', 'mail', 'fail2ban'] as const;
 export type SystemBaseFileType = typeof SYSTEM_BASE_FILE_TYPES[number];
@@ -371,10 +372,9 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
         return found;
     }
 
-    parseLogLine(line: string, logType: string): ParsedLogEntry | null {
-        if (!line || line.trim().length === 0) {
-            return null;
-        }
+    parseLogLine(rawLine: string, logType: string): ParsedLogEntry | null {
+        const line = parsableLine(rawLine);
+        if (line === null) return null;
 
         // Check if line is JSON format (journald JSON) - auto-detect (nextcloud.log is JSON too)
         if (logType !== 'nextcloud' && isJournaldJson(line)) {

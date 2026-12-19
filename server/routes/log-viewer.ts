@@ -43,10 +43,10 @@ import { detectSampleSize } from '../utils/queryParams.js';
 
 const router = Router();
 
-/** Answers 403 when the file opened was not the one checked (replaced by a link); true when answered */
+/** Answers 403 when the path is refused, or when the file opened was not the one checked (replaced by a link); true when answered */
 function refusedFile(res: Response, error: unknown): boolean {
-    if (!(error instanceof LogFileRefusedError)) return false;
-    res.status(403).json({ error: error.message });
+    if (!(error instanceof LogFileRefusedError || error instanceof LogPathDeniedError)) return false;
+    res.status(403).json({ success: false, error: error.message });
     return true;
 }
 
@@ -130,12 +130,12 @@ function normalizeLogFilePath(filePath: string): string {
  */
 function validatePathSafe(p: string, allowedBase?: string): void {
     if (p.includes('..') || p.includes('\0')) {
-        throw new Error(`Path traversal attempt blocked: ${p}`);
+        throw new LogPathDeniedError();
     }
     if (allowedBase) {
         const resolved = path.resolve(allowedBase, p);
         if (!resolved.startsWith(path.resolve(allowedBase))) {
-            throw new Error(`Path traversal attempt blocked: ${p}`);
+            throw new LogPathDeniedError();
         }
     }
 }
@@ -874,6 +874,7 @@ router.post('/error-summary/analyze-file', async (req, res) => {
         const sender = remoteLogStore.machineOf(filePath);
         res.json({ success: true, result: summary ? (await withFileDomains([{ ...summary, machine: sender?.name }]))[0] : summary });
     } catch (err) {
+        if (refusedFile(res, err)) return;
         logger.error('LogViewer', 'analyze-file failed:', err);
         res.status(500).json({
             success: false,
@@ -2479,6 +2480,7 @@ router.post('/plugins/:pluginId/detect-format', async (req, res) => {
             });
         }
     } catch (error) {
+        if (refusedFile(res, error)) return;
         logger.error('LogViewer', 'Failed to detect format:', error);
         res.status(500).json({ 
             error: 'Failed to detect format',

@@ -65,7 +65,17 @@ export class Sender {
             'x-log-path': source.originPath,
             'x-log-position': String(state.position)
         }, await gzipAsync(block.lines));
-        const place = this.placeAfter(answer, state, block);
+        let place: Place;
+        try {
+            place = this.placeAfter(answer, state, block);
+        } catch (error) {
+            // Refused for good: it is read again at the next try, not kept in memory until then
+            if (!(error instanceof ReceiverUnavailableError)) {
+                state.pending = [];
+                this.unanswered.delete(key);
+            }
+            throw error;
+        }
         this.states[key] = { ...place, pending: [] };
         this.unanswered.delete(key);
         return block.lines.length;

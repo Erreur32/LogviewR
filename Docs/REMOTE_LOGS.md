@@ -58,6 +58,7 @@ The agent reads what the `adm` group can read. The installer names the files it 
 | Room per machine, the oldest days go first | 2 GB | `RECEIVER_MAX_GB_PER_MACHINE` |
 | Free disk under which nothing is received | 10 GB | `RECEIVER_MIN_FREE_GB` |
 | Per log and per day, the rest comes the next day | 200 MB | |
+| Per machine and per day, the rest comes the next day | 512 MB | a quarter of `RECEIVER_MAX_GB_PER_MACHINE` |
 | First copy of a file: its end | 50 MB | |
 | First copy of the journal | 10,000 entries | |
 
@@ -71,7 +72,7 @@ Before sending, the agent hides the usual shapes: `token=`, `password=`, `api_ke
 
 ## Update, remove
 
-- **Update:** make no new code. Take the installer of the new version and run `sh install-agent.sh --version X.Y.Z --upgrade`. Agents never update by themselves, and an older version is refused.
+- **Update:** make no new code. In LogviewR, **Administration > Machines**, **Change**, copy the **Update the agent** command and run it as root: it checks the installer before running it. Agents never update by themselves, and an older version is refused.
 - **Refuse a machine:** **Administration > Machines**, **Change**, then **Refuse**. Its logs stay.
 - **Remove the agent:** `sh install-agent.sh --uninstall`. Its settings are set aside, not deleted.
 

@@ -11,6 +11,7 @@ import type { PluginStats } from '../base/PluginInterface.js';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { globToLogRegex } from '../../utils/globToRegex.js';
+import { parsableLine } from '../base/ParserUtils.js';
 
 export interface NginxPluginConfig {
     basePath: string;
@@ -88,10 +89,9 @@ export class NginxLogPlugin extends BasePlugin implements LogSourcePlugin {
         return results;
     }
 
-    parseLogLine(line: string, logType: string): ParsedLogEntry | null {
-        if (!line || line.trim().length === 0) {
-            return null;
-        }
+    parseLogLine(rawLine: string, logType: string): ParsedLogEntry | null {
+        const line = parsableLine(rawLine);
+        if (line === null) return null;
 
         switch (logType) {
             case 'access':

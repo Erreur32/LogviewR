@@ -242,6 +242,7 @@ router.get('/:id', requireAuth, asyncHandler(async (req: AuthenticatedRequest, r
 // GET /api/plugins/:id/stats - Get plugin statistics
 router.get('/:id/stats', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
     const pluginId = req.params.id;
+    if (!pluginManager.getPlugin(pluginId)) throw createError('Plugin not found', 404, 'PLUGIN_NOT_FOUND');
     const startTime = Date.now();
     
     try {

@@ -62,7 +62,7 @@ export function parseTimestamp(timestamp: string): Date {
     }
 
     // Try Syslog format: Jan 15 10:30:45 or Jan 01 12:00:00
-    const syslogMatch = timestamp.match(/(\w+)\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})/);
+    const syslogMatch = timestamp.match(/(\w{1,9})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})/);
     if (syslogMatch) {
         const [, monthStr, day, hour, minute, second] = syslogMatch;
         const monthMap: Record<string, number> = {

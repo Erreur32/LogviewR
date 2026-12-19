@@ -412,6 +412,9 @@ export async function getErrorSummary(onProgress?: ErrorSummaryProgressCallback)
 }
 
 const PARALLEL_FILE_LIMIT = 6;
+/** Very long lines must not fill the memory: size read at most in each of these files, and in analyzeSingleFile */
+const SUMMARY_MAX_BYTES = 16 * 1024 * 1024;
+const ANALYZE_FILE_MAX_BYTES = 64 * 1024 * 1024;
 
 interface ScannedFile {
     path: string;
@@ -434,8 +437,14 @@ async function listLocalFiles(pluginId: string, plugin: LogSourcePlugin): Promis
 
 /** The logs of this machine, then those of each other one: the limit of files applies to each. */
 async function listFilesByMachine(pluginId: string, plugin: LogSourcePlugin): Promise<ScannedFile[][]> {
-    const remote = remoteLogStore.listMachines().map((machine) => remoteLogStore.listCurrentFiles(machine.id, pluginId)
-        .map(({ path, type, size, originPath }) => ({ path, type, size, originPath, machine: machine.name })));
+    const remote = remoteLogStore.listMachines().map((machine) => {
+        try {
+            return remoteLogStore.listCurrentFiles(machine.id, pluginId).map(({ path, type, size, originPath }) => ({ path, type, size, originPath, machine: machine.name }));
+        } catch (error) {
+            logger.warn('ErrorSummaryService', `Logs of machine ${machine.id} not listed: ${error}`);
+            return [];
+        }
+    });
     return [await listLocalFiles(pluginId, plugin), ...remote];
 }
 
@@ -454,6 +463,7 @@ async function processOneFile(
         const located = locateListedLog(pluginId, file.path);
         if (!located) throw new LogPathDeniedError();
         const logLines = await logReaderService.readLastLines(located.path, linesPerFile, {
+            maxBytes: SUMMARY_MAX_BYTES,
             encoding: 'utf8',
             readCompressed,
             isAllowedPath: located.isAllowedPath
@@ -643,6 +653,7 @@ async function analyzeSingleFileNow(
         const fileSize = fileInfo.size;
 
         const lines = await logReaderService.readLastLines(located.path, ANALYZE_FILE_MAX_LINES, {
+            maxBytes: ANALYZE_FILE_MAX_BYTES,
             encoding: 'utf8',
             readCompressed,
             isAllowedPath: located.isAllowedPath

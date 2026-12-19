@@ -18,8 +18,11 @@ export const RECEIVER_LIMITS = {
     compressedBytes: 1024 * 1024,
     blockBytes: 8 * 1024 * 1024,
     dayBytesPerLog: 200 * 1024 * 1024,
+    dayBytesPerMachine: 512 * 1024 * 1024,
     freeDiskBytes: 10 * 1024 ** 3,
     failuresPerMinute: 10,
+    connections: 200,
+    connectionsPerAddress: 20,
     requestMs: 60_000
 };
 
@@ -101,10 +104,26 @@ async function enroll(req: IncomingMessage, address: string, failures: Failures)
     return enrolled;
 }
 
+/** Machines whose block is being received. One at a time, as the agent does: each takes memory. */
+const receiving = new Set<string>();
+
 async function append(req: IncomingMessage, address: string, failures: Failures): Promise<object> {
-    failures.check(address);
     const [, machineId = '', secret = ''] = /^Bearer ([0-9a-f]{16})\.([0-9a-f]{64})$/.exec(req.headers.authorization ?? '') ?? [];
-    if (!remoteAgents.isAllowed(machineId, secret)) failures.refuse(address);
+    // The secret first: wrong requests from the same address must not keep a known machine out
+    if (!remoteAgents.isAllowed(machineId, secret)) {
+        failures.check(address);
+        failures.refuse(address);
+    }
+    if (receiving.has(machineId)) throw new Refused(429, 'BUSY');
+    receiving.add(machineId);
+    try {
+        return await receiveBlock(req, machineId, secret);
+    } finally {
+        receiving.delete(machineId);
+    }
+}
+
+async function receiveBlock(req: IncomingMessage, machineId: string, secret: string): Promise<object> {
     const { position, ...log } = declaredLog(req);
     const lines = await unzip(await readBody(req, RECEIVER_LIMITS.compressedBytes));
     if (lines.at(-1) !== 0x0a || lines.includes(0)) throw new Refused(400, 'BAD_BLOCK');
@@ -112,7 +131,9 @@ async function append(req: IncomingMessage, address: string, failures: Failures)
     if (disk.bavail * disk.bsize < RECEIVER_LIMITS.freeDiskBytes) throw new Refused(507, 'DISK_FULL');
     // Checked again after the last wait: the machine may have been revoked meanwhile
     if (!remoteAgents.isAllowed(machineId, secret)) throw new Refused(401, 'UNAUTHORIZED');
-    const result = remoteLogStore.receive({ machineId, ...log }, position, lines, RECEIVER_LIMITS.dayBytesPerLog);
+    const result = remoteLogStore.receive({ machineId, ...log }, position, lines, {
+        log: RECEIVER_LIMITS.dayBytesPerLog, machine: RECEIVER_LIMITS.dayBytesPerMachine
+    });
     if (result.refused === 'POSITION') throw new Refused(409, 'POSITION', result.position);
     if (result.refused === 'DAY_LIMIT') throw new Refused(429, 'DAY_LIMIT', result.position);
     return { position: result.position };
@@ -129,6 +150,26 @@ function answer(req: IncomingMessage, res: ServerResponse, status: number, body:
     if (!req.complete) res.setHeader('Connection', 'close');
     res.writeHead(status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(body));
+}
+
+/** One address cannot hold all the connections: those beyond its share are closed. */
+function shareConnections(server: Server): void {
+    const open = new Map<string, number>();
+    server.maxConnections = RECEIVER_LIMITS.connections;
+    server.on('connection', (socket) => {
+        const address = socket.remoteAddress ?? '';
+        const count = (open.get(address) ?? 0) + 1;
+        if (count > RECEIVER_LIMITS.connectionsPerAddress) {
+            socket.destroy();
+            return;
+        }
+        open.set(address, count);
+        socket.once('close', () => {
+            const left = (open.get(address) ?? 1) - 1;
+            if (left > 0) open.set(address, left);
+            else open.delete(address);
+        });
+    });
 }
 
 export function createReceiver<S extends Server>(createServer: (handler: RequestListener) => S): S {
@@ -150,6 +191,6 @@ export function createReceiver<S extends Server>(createServer: (handler: Request
     });
     server.requestTimeout = RECEIVER_LIMITS.requestMs;
     server.headersTimeout = 10_000;
-    server.maxConnections = 200;
+    shareConnections(server);
     return server;
 }

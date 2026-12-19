@@ -88,7 +88,7 @@ describe('administration of the machines', () => {
         const { code = '', machineId = '' } = (await call('POST', '/code', { name: 'tower' })).result;
         assert.equal((await listed(machineId))?.status, 'waiting');
         remoteAgents.enroll(code);
-        remoteLogStore.receive({ machineId, ...LOG }, 0, Buffer.from('one\n'), 1000);
+        remoteLogStore.receive({ machineId, ...LOG }, 0, Buffer.from('one\n'), { log: 1000, machine: 1000 });
         getDatabase().prepare("INSERT INTO log_daily_stats (date, plugin_id, machine_id, count) VALUES ('2026-12-18', 'nginx', ?, 1)").run(machineId);
         const active = await listed(machineId);
         assert.deepEqual([active?.name, active?.status, active?.bytes, active?.logs], ['tower', 'active', 4, 1]);

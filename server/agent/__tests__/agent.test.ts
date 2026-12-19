@@ -237,6 +237,20 @@ echo '{"__CURSOR":"s=1;i=2","MESSAGE":[104,105,10,33]}'
         ]);
     });
 
+    it('leaves out the message of an entry larger than a block, then goes on', async () => {
+        const command = path.join(dir, 'journalctl');
+        // The whole entry is endless; asked without its message, it is short
+        fs.writeFileSync(command, `#!/bin/sh
+case "$*" in
+  *MESSAGE*) printf '{"__CURSOR":"s=1;i=9","MESSAGE":"'; head -c 3000000 /dev/zero | tr '\\0' a; echo '"}' ;;
+  *) echo '{"__CURSOR":"s=1;i=9","_PID":"7"}' ;;
+esac
+`, { mode: 0o755 });
+        const block = await new JournalSource(command).read('s=1;i=8');
+        assert.equal(block?.cursor, 's=1;i=9');
+        assert.match(block.lines.toString(), /too long, not copied/);
+    });
+
     it('goes on after its cursor', async () => {
         await fakeJournal().read('s=1;i=2');
         assert.match(fs.readFileSync(path.join(dir, 'args'), 'utf8'), /--after-cursor=s=1;i=2$/m);
@@ -313,6 +327,16 @@ describe('sending to the receiver', () => {
         }
     }
 
+    it('keeps no block of a log refused for good', async () => {
+        let reads = 0;
+        const source = { pluginId: 'nginx', logType: 'access', originPath: log, read: async () => { reads++; return { lines: Buffer.from('one\n'), cursor: 1 }; } } as unknown as Parameters<InstanceType<typeof Sender>['sendNext']>[0];
+        const sender = newSender({ post: async () => ({ status: 400, body: { error: 'BAD_LOG' } }) } as never);
+        for (let i = 1; i <= 2; i++) {
+            await assert.rejects(sender.sendNext(source), /Log refused/);
+            assert.equal(reads, i); // read again, not held in memory
+        }
+    });
+
     it('stops when its secret is revoked', async () => {
         fs.writeFileSync(log, 'one\n');
         remoteAgents.revoke(credentials.machineId);
@@ -346,7 +370,7 @@ describe('what leaves the machine', () => {
 
     it('stays fast on a hostile line', () => {
         const start = Date.now();
-        for (const piece of ['a_', 'eyJaaaaa.', '://a:', 'token', 'Bearer ']) redact(piece.repeat(150_000));
+        for (const piece of ['a_', 'eyJaaaaa.', 'eyJ-', 'eyJaaaaa-', '://a:', 'token', 'Bearer ']) redact(piece.repeat(150_000));
         assert.ok(Date.now() - start < 3_000, `${Date.now() - start} ms`);
     });
 });

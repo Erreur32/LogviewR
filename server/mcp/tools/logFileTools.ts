@@ -12,7 +12,7 @@ import { getActiveLogSourcePluginIds, isLogSourcePlugin, listPluginLogFiles } fr
 import { remoteLogStore, type Machine } from '../../services/remoteLogStore.js';
 import type { LogSourcePlugin } from '../../plugins/base/LogSourcePluginInterface.js';
 import { logger } from '../../utils/logger.js';
-import { errorResult, jsonResult, withMcpGuard } from '../mcpConfig.js';
+import { errorResult, untrustedJsonResult, withMcpGuard } from '../mcpConfig.js';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
@@ -92,7 +92,7 @@ export function registerLogFileTools(server: McpServer): void {
         withMcpGuard(async ({ pluginId, minSizeBytes, limit }) => {
             const result = await listLogFiles({ pluginId, minSizeBytes, limit });
             if (result.ok === false) return errorResult(result.error);
-            return jsonResult({ files: result.files });
+            return untrustedJsonResult({ files: result.files }); // names given by other machines too
         })
     );
 }

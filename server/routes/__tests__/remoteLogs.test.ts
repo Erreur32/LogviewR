@@ -124,6 +124,30 @@ describe('logs of other machines', () => {
         remoteLogStore.deleteMachine(id);
     });
 
+    it('answers 403 to a path that leaves the logs', async () => {
+        for (const filePath of ['/var/log/nginx/../../etc/passwd', '/var/log/nginx/access.log\0']) {
+            assert.equal((await read('nginx', filePath)).status, 403);
+        }
+    });
+
+    it('stays fast on a line made to block the parsers', async () => {
+        const { id } = remoteLogStore.createMachine('hostile');
+        PluginConfigRepository.upsert({ pluginId: 'apache', enabled: true, settings: { basePath: path.join(dir, 'absent') } });
+        const start = Date.now();
+        for (const [logType, text] of [
+            ['access', `example.org:443 192.0.2.1 - - [${'1'.repeat(900_000)}] "GET / HTTP/1.1" 200 1 "-" "-"`],
+            ['error', `[Sat Dec 19 10:00:00.1 2026] ${'['.repeat(900_000)}`],
+            ['error', `[Sat Dec 19 10:00:00.1 2026] ${'['.repeat(30_000)}`]
+        ]) {
+            const stream = remoteLogStore.createStream({ machineId: id, pluginId: 'apache', logType, originPath: `/var/log/apache2/${logType}-${text.length}.log` });
+            remoteLogStore.append(stream.id, DAY, Buffer.from(`${text}\n`));
+            assert.equal((await read('apache', remoteLogStore.refOf(stream.id, DAY))).status, 200);
+        }
+        assert.ok(Date.now() - start < 5_000, `${Date.now() - start} ms`);
+        PluginConfigRepository.upsert({ pluginId: 'apache', enabled: false, settings: {} });
+        remoteLogStore.deleteMachine(id);
+    });
+
     it('refuses a reference of another plugin, an unknown one, and the stored file by its path', async () => {
         const [, , machineId, streamId] = refs.tower.split('/');
         const stored = path.join(dir, machineId, streamId, `${DAY}.log`);
@@ -350,11 +374,11 @@ describe('logs of other machines', () => {
                 .run(label, machineId, value, Math.floor(day.getTime() / 1000) + 86_400);
         };
 
-        const { position } = remoteLogStore.receive(log, 0, request('/in-time'), 10_000, day);
+        const { position } = remoteLogStore.receive(log, 0, request('/in-time'), { log: 10_000, machine: 10_000 }, day);
         store(1);
         await logAnalyticsRollupService.sync();
         assert.equal(count(), 1);
-        remoteLogStore.receive(log, position, request('/late'), 10_000); // the machine is back, two days later
+        remoteLogStore.receive(log, position, request('/late'), { log: 10_000, machine: 10_000 }); // the machine is back, two days later
         await logAnalyticsRollupService.sync();
         assert.equal(count(), 2);
         store(5); // part of its logs have been removed since

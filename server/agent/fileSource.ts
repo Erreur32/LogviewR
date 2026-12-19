@@ -151,6 +151,7 @@ export class FileSource implements Source {
 
     private findPrevious(cursor: FileCursor): OpenFile | null {
         if (this.held && isSame(this.held.stat, cursor)) return this.held;
+        if (cursor.headBytes === 0) return null; // nothing read of it: the inode alone could be the one of another file
         const dir = path.dirname(this.originPath);
         for (const name of fs.readdirSync(dir)) {
             const file = path.join(dir, name);
