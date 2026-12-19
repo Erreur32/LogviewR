@@ -190,6 +190,11 @@ NETWORK=""
 if matches "$address" '^[0-9.]+$|:'; then
   NETWORK="IPAddressDeny=any
 IPAddressAllow=$address"
+  # LogviewR on this same machine: Docker rewrites the address to the one of the container, which
+  # may change, before the filter sees it. Private networks then, still not the Internet
+  case "$(ip route get "$address" 2>/dev/null)" in
+    "local "*) NETWORK="$NETWORK 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7" ;;
+  esac
 else
   echo "Note: LogviewR is given by its name, the network of the service is not limited to it" >&2
 fi
