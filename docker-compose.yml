@@ -88,7 +88,7 @@ services:
       - no-new-privileges:true
 
   # Receives the logs of other machines (Administration > Machines). Off by default:
-  #   docker compose --profile agents up -d
+  #   docker compose --profile agents up -d      (then keep --profile agents for updates too)
   # Apart from LogviewR on purpose: it answers the network, so it sees the received logs only,
   # neither the host files nor the LogviewR database. Keep its port on the local network or a VPN.
   logviewr-receiver:

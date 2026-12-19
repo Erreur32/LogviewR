@@ -4,7 +4,7 @@
 
 **Real-time log viewer and log analytics for Apache, Nginx, Nginx Proxy Manager and system logs,<br>with a read-only fail2ban view through BanviewR.**
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.20.0-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.20.1-111827?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-111827?style=for-the-badge&logo=typescript&logoColor=60a5fa)
@@ -50,6 +50,8 @@ Open `http://your-ip:7500`. The container uses `network_mode: host` and listens 
 Nothing else is needed for Apache, Nginx, NPM and system logs. fail2ban is optional: connect a [BanviewR](Docs/BANVIEWR.md) instance, nothing to set up on the host.
 
 > **Upgrading from v0.18.16 or older:** `docker-compose.fail2ban.yml` is gone. Old lines such as `cap_add: NET_ADMIN`, the fail2ban socket mount or the rw `/etc/fail2ban` mounts still start but are useless and can be removed.
+>
+> **Your compose file is older than v0.20.0?** `docker compose pull` does not change it. To receive the logs of other machines, copy the `logviewr-receiver` service from the current [`docker-compose.yml`](docker-compose.yml) into yours.
 
 ---
 
@@ -118,6 +120,9 @@ LogviewR reads fail2ban from a [BanviewR](https://github.com/Erreur32/BanviewR) 
 | `CONFIG_FILE_PATH` | External configuration file | `/app/config/logviewr.conf` |
 | `ADM_GID` | GID of the host `adm` group (system logs) | `4` |
 | `LOGVIEWR_UID` / `LOGVIEWR_GID` | uid / gid LogviewR runs as (see [Container user](#host-log-access)) | `65532` |
+| `RECEIVER_RETENTION_DAYS` | [Logs of other machines](Docs/REMOTE_LOGS.md): days kept | `30` |
+| `RECEIVER_MAX_GB_PER_MACHINE` | Same: room per machine, the oldest days go first | `2` |
+| `RECEIVER_MIN_FREE_GB` | Same: free disk (GB) under which nothing is received | `10` |
 | `BANVIEWR_URL` / `BANVIEWR_TOKEN` | BanviewR address and `read` token (override the UI) | none |
 | `TZ` | Must match the host timezone so log timestamps are parsed correctly | `Europe/Paris` |
 
@@ -130,7 +135,7 @@ Full reference: [Docs/VARIABLES_ENVIRONNEMENT.md](Docs/VARIABLES_ENVIRONNEMENT.m
 
 | File | Use |
 |------|-----|
-| [`docker-compose.yml`](docker-compose.yml) | **Recommended.** `network_mode: host`, port `7500`, `no-new-privileges`, commented examples for BanviewR and MCP |
+| [`docker-compose.yml`](docker-compose.yml) | **Recommended.** `network_mode: host`, port `7500`, `no-new-privileges`, commented examples for BanviewR and MCP. Includes the receiver of the [logs of other machines](Docs/REMOTE_LOGS.md), off by default (port `7501`) |
 | [`docker-compose.local.yml`](docker-compose.local.yml) | Development: builds the image locally, port `5175`, bridge mode described in comments |
 
 To change the port, set `PORT=8080` in `.env` and point the reverse proxy to it.

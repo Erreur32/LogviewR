@@ -5,6 +5,17 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.1] - 2026-12-19
+
+### For users
+
+- **Administration > Machines:** when the receiver is not started, the page now says that your `docker-compose.yml` must hold the `logviewr-receiver` service first. An older compose file does not have it, and the command shown started nothing.
+- **Documentation:** how to add the receiver to your own compose file, how to update it, and its settings in the README.
+
+### Technical
+
+- `scripts/release-agent.sh` checks where the agent binaries were built with Sigstore (`scripts/verify-attestation.mjs`), without a recent `gh`.
+
 ## [0.20.0] - 2026-12-19
 
 ### For users

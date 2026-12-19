@@ -105,7 +105,7 @@ export const MachinesSection: React.FC = () => {
             {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
             <SettingsCard icon={Server} color="bg-cyan-500/15 text-cyan-400" title={t('machines.admin.title')} description={t('machines.admin.description')}>
                 {overview && !overview.certificate && (
-                    <SettingBlock label={t('machines.admin.notStarted')}><CopyBlock text={START_RECEIVER} /></SettingBlock>
+                    <SettingBlock label={t('machines.admin.notStarted')} help={t('machines.admin.notStartedHelp')}><CopyBlock text={START_RECEIVER} /></SettingBlock>
                 )}
                 <div className="py-3.5 overflow-x-auto">
                     {overview && machines.length === 0 && <p className="text-sm text-gray-500">{t('machines.admin.none')}</p>}

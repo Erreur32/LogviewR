@@ -1914,6 +1914,7 @@
       "loadFailed": "The list of machines is not available.",
       "failed": "The action failed.",
       "notStarted": "The receiver is not started. On the LogviewR server:",
+      "notStartedHelp": "Only needed to receive the logs of other machines. Your docker-compose.yml must hold the logviewr-receiver service (v0.20.0 or later): without it, this command starts nothing.",
       "name": "Machine",
       "status": "Status",
       "lastSeen": "Last received",
