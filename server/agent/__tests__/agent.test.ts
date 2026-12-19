@@ -4,7 +4,7 @@
  * Uses Node.js built-in test runner (node:test + node:assert).
  */
 
-import { describe, it, before, after, beforeEach } from 'node:test';
+import { describe, it, before, after, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
@@ -119,6 +119,28 @@ describe('following a log file', () => {
         assert.equal(text.replaceAll('\n', '').length, 2_000_001);
         const block = await follow().read(null);
         assert.ok(block && block.lines.length < 1024 * 1024);
+    });
+
+    it('does not open again a log with nothing new, and sees any change', async () => {
+        fs.writeFileSync(log, 'one\n');
+        const source = follow();
+        const { cursor } = await drain(source);
+        fs.utimesSync(log, LONG_AGO, LONG_AGO);
+        assert.equal(await source.read(cursor), null);
+        const opened = mock.method(source as unknown as { openCurrent(): unknown }, 'openCurrent');
+        try {
+            assert.equal(await source.read(cursor), null);
+            assert.equal(opened.mock.callCount(), 0);
+        } finally {
+            opened.mock.restore();
+        }
+        fs.appendFileSync(log, 'two');
+        assert.equal(await source.read(cursor), null); // unfinished line
+        fs.appendFileSync(log, '\n');
+        const next = await drain(source, cursor);
+        assert.equal(next.text, 'two\n');
+        fs.writeFileSync(log, 'new 678\n'); // same size, other content
+        assert.match((await drain(source, next.cursor)).text, /truncated[^]*new 678/);
     });
 
     it('refuses a link, and anything that is not a file', async () => {

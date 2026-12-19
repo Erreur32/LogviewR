@@ -5,6 +5,18 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.3] - 2026-12-19
+
+Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.
+
+### For users
+
+- **Agent: much less processor.** On a machine where a log is always being written, it read all its logs again without a pause. Same traffic, 166 logs: 4.7 % of a core instead of 31.8 %. Lines may arrive up to about 2 seconds later. To benefit from it, update the agents: **Administration > Machines**, **Change**, **Update the agent**.
+
+### Technical
+
+- The agent pauses 2 s between two rounds, unless it is catching up (large blocks). A log with nothing new is not opened again, and the memory taken for a read is no larger than what there is to read.
+
 ## [0.23.2] - 2026-12-19
 
 Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.

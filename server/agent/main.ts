@@ -15,7 +15,7 @@ import { FileSource } from './fileSource.js';
 import { FolderWatcher } from './folders.js';
 import { JournalSource } from './journalSource.js';
 import { type Credentials, Sender, writeFileSafely } from './sender.js';
-import type { Source } from './source.js';
+import { CHUNK_BYTES, type Source } from './source.js';
 
 const CONFIG_FILE = process.env.LOGVIEWR_AGENT_CONFIG || '/etc/logviewr-agent/agent.json';
 const STATE_DIR = process.env.STATE_DIRECTORY || '/var/lib/logviewr-agent';
@@ -69,16 +69,17 @@ async function run(config: AgentConfig): Promise<void> {
             sources = [...listed, ...watcher.refresh()];
             foldersReadAt = Date.now();
         }
-        let sent = 0;
+        let behind = false;
         try {
             for (const source of sources) {
                 if ((pausedUntil.get(source) ?? 0) > Date.now()) continue;
                 const bytes = await sendOrPause(sender, source, pausedUntil);
-                sent += bytes;
+                behind ||= bytes > CHUNK_BYTES / 2; // a large block: there is probably more to read
                 await sleep((bytes / BYTES_PER_SECOND) * 1000);
             }
             retryMs = FIRST_RETRY_MS;
-            if (sent === 0) await sleep(POLL_MS);
+            // Even when lines were sent: on a busy machine there are always some, and each round has a cost
+            if (!behind) await sleep(POLL_MS);
         } catch (error) {
             console.error(`${messageOf(error)}. Next try in ${Math.round(retryMs / 1000)} s`);
             await sleep(retryMs);
