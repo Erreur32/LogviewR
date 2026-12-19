@@ -19,6 +19,7 @@ import type { PageType } from './Footer';
 import type { LogFileInfo } from '../../types/logViewer';
 import { fetchOsType } from '../../utils/osType';
 import { MachineSelect } from '../ui/MachineSelect';
+import { hasService, useMachinesStore } from '../../stores/machinesStore';
 import { logFileName, lastingPath } from '../../utils/logPath';
 
 export type LiveMode = 'off' | 'live' | 'auto';
@@ -294,10 +295,12 @@ export const Header: React.FC<HeaderProps> = ({
   }, [pageType]);
   
   const { plugins } = usePluginStore();
+  const services = useMachinesStore((s) => s.services);
 
   // Get active plugins for log-viewer page (for plugin switcher menu)
   const availablePlugins = useMemo(() => {
-    return plugins.filter(p => p.enabled && (p.id === 'host-system' || p.id === 'nginx' || p.id === 'apache' || p.id === 'npm'))
+    return plugins.filter(p => p.enabled && (p.id === 'host-system' || p.id === 'nginx' || p.id === 'apache' || p.id === 'npm')
+      && (p.id === pluginId || hasService(services, machineId, p.id)))
       .sort((a, b) => {
         const order = ['host-system', 'apache', 'npm', 'nginx'];
         const aIndex = order.indexOf(a.id);
@@ -307,7 +310,7 @@ export const Header: React.FC<HeaderProps> = ({
         if (bIndex !== -1) return 1;
         return 0;
       });
-  }, [plugins]);
+  }, [plugins, services, machineId, pluginId]);
 
   // Calculate plugin menu position when opened
   useEffect(() => {
@@ -361,8 +364,9 @@ export const Header: React.FC<HeaderProps> = ({
         />
       )}
 
-      {/* Log File Selector Button and Filters for LogViewer pages */}
-      {pageType === 'log-viewer' && pluginId && availableFiles && availableFiles.length > 0 && (
+      {/* Log File Selector Button and Filters for LogViewer pages. Fixed widths, and buttons turned off
+          rather than removed: nothing moves when the service or the log changes */}
+      {pageType === 'log-viewer' && pluginId && (
         <div className="flex items-center gap-3 flex-wrap">
           {/* Plugin Name with Icon - Clickable to show plugin switcher */}
           {pluginName && (
@@ -370,14 +374,14 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 ref={pluginButtonRef}
                 onClick={() => setIsPluginMenuOpen(!isPluginMenuOpen)}
-                className="flex items-center gap-2 px-3 py-2 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg transition-colors"
+                className="flex items-center gap-2 w-64 xl:w-[19rem] px-3 py-2 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg transition-colors"
               >
                 <img 
                   src={getPluginIcon(pluginId || '', osType)} 
                   alt={pluginName}
                   className="w-5 h-5 flex-shrink-0"
                 />
-                <span className="text-sm font-medium text-theme-primary">
+                <span className="flex-1 min-w-0 truncate text-left text-sm font-medium text-theme-primary" title={pluginName}>
                   {pluginName}
                 </span>
                 {availableFiles && availableFiles.length > 0 && (
@@ -385,7 +389,7 @@ export const Header: React.FC<HeaderProps> = ({
                     {availableFiles.length}
                   </span>
                 )}
-                <ChevronDown size={14} className={`text-theme-primary ${isPluginMenuOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown size={14} className={`flex-shrink-0 text-theme-primary ${isPluginMenuOpen ? 'rotate-180' : ''}`} />
               </button>
 
               {/* Plugin Switcher Menu */}
@@ -445,11 +449,12 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={() => setIsFileSelectorModalOpen(true)}
-              title={t('header.chooseLogFile')}
-              className="flex items-center gap-2 px-4 py-2 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg text-theme-primary text-sm transition-colors"
+              disabled={!availableFiles?.length}
+              title={selectedFilePath ? logFileName(selectedFilePath) : t('header.chooseLogFile')}
+              className="flex items-center gap-2 sm:w-60 disabled:opacity-40 px-4 py-2 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg text-theme-primary text-sm transition-colors"
             >
-              <FileText size={18} />
-              <span className="hidden sm:inline">
+              <FileText size={18} className="flex-shrink-0" />
+              <span className="hidden sm:inline truncate">
                 {selectedFilePath ? logFileName(selectedFilePath) : t('header.logFiles')}
               </span>
               <span className="sm:hidden">{t('header.filesShort')}</span>
@@ -462,29 +467,29 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <History size={18} />
             </button>
-            {selectedFilePath && pluginId && (
-              <button
-                type="button"
-                onClick={() => setIsRegexEditorOpen(true)}
-                title={t('header.editCustomRegex')}
-                className="p-2 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg text-theme-primary transition-colors"
-              >
-                <Code size={18} />
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={!selectedFilePath}
+              onClick={() => setIsRegexEditorOpen(true)}
+              title={t('header.editCustomRegex')}
+              className="disabled:opacity-40 p-2 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg text-theme-primary transition-colors"
+            >
+              <Code size={18} />
+            </button>
           </div>
 
           {/* Control Buttons - Play/Stop (when file selected), Actualiser, Mode parsé / brut */}
           {pageType === 'log-viewer' && (
             <div className="flex items-center gap-2">
-              {/* Play / Stop - only when a file is selected */}
-              {selectedFilePath && (liveMode === 'off' ? (
+              {/* Play / Stop - off until a file is selected */}
+              {liveMode === 'off' || !selectedFilePath ? (
                 <div className="relative" ref={playMenuRef}>
                   <button
                     type="button"
                     onClick={() => setIsPlayMenuOpen((open) => !open)}
+                    disabled={!selectedFilePath}
                     title={t('header.startLiveTracking')}
-                    className="p-2 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg text-theme-primary transition-colors flex items-center justify-center"
+                    className="disabled:opacity-40 p-2 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg text-theme-primary transition-colors flex items-center justify-center"
                     aria-expanded={isPlayMenuOpen}
                     aria-haspopup="true"
                   >
@@ -544,7 +549,7 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <Square size={16} />
                 </button>
-              ))}
+              )}
 
               {/* Refresh Button */}
               {onRefresh && (
