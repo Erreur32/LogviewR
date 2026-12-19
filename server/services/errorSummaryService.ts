@@ -314,6 +314,8 @@ function isCompressedOrArchivePath(path: string): boolean {
 /** In-memory cache for error summary to avoid heavy work on every dashboard load */
 const ERROR_SUMMARY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes; "Rescan" invalidates it
 let errorSummaryCache: { result: ErrorSummaryResult; timestamp: number } | null = null;
+/** Scan running now, shared by every request that arrives before it ends */
+let errorSummaryRun: Promise<ErrorSummaryResult> | null = null;
 
 /** Progress messages for live UI (last N entries) */
 const PROGRESS_MAX = 15;
@@ -345,6 +347,17 @@ export function clearErrorSummaryProgress(): void {
  */
 export function invalidateErrorSummaryCache(): void {
     errorSummaryCache = null;
+    errorSummaryRun = null; // a scan still running used the old settings: its result is not kept
+}
+
+/** A refresh asked by a user reuses a result younger than this */
+const MIN_REFRESH_INTERVAL_MS = 15_000;
+
+/** Refresh button: forget the cached result unless it is very recent. Returns false when it is kept. */
+export function refreshErrorSummary(): boolean {
+    if (errorSummaryCache && Date.now() - errorSummaryCache.timestamp < MIN_REFRESH_INTERVAL_MS) return false;
+    errorSummaryCache = null;
+    return true;
 }
 
 export type ErrorSummaryProgressCallback = (message: string, detail?: { pluginId?: string; filePath?: string }) => void;
@@ -366,13 +379,19 @@ export async function getErrorSummaryWithMeta(): Promise<{
             cacheAgeMs: now - errorSummaryCache.timestamp
         };
     }
+    errorSummaryRun ??= startErrorSummaryRun();
+    return { result: await errorSummaryRun, fromCache: false, cacheAgeMs: 0 };
+}
+
+function startErrorSummaryRun(): Promise<ErrorSummaryResult> {
     clearErrorSummaryProgress();
-    const progressCb: ErrorSummaryProgressCallback = (msg, detail) => {
-        pushProgress(msg, detail);
-    };
-    const result = await computeErrorSummary(progressCb);
-    errorSummaryCache = { result, timestamp: now };
-    return { result, fromCache: false, cacheAgeMs: 0 };
+    const run: Promise<ErrorSummaryResult> = computeErrorSummary(pushProgress)
+        .then((result) => {
+            if (errorSummaryRun === run) errorSummaryCache = { result, timestamp: Date.now() };
+            return result;
+        })
+        .finally(() => { if (errorSummaryRun === run) errorSummaryRun = null; });
+    return run;
 }
 
 /** Legacy: get result only (no cache metadata). */

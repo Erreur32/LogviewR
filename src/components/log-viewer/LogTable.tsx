@@ -618,11 +618,6 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
             }
         }
         
-        // Debug: log timestamp and hostname columns
-        if (column === 'timestamp' || column === 'hostname') {
-            console.log(`[LogTable] formatCellValue: column=${column}, type=${columnType}, value=`, value, 'typeof=', typeof value);
-        }
-        
         if (value === null || value === undefined || value === '') {
             return <span className="text-gray-600 italic">-</span>;
         }

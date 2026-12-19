@@ -54,6 +54,17 @@ describe('logReaderService.readLastLines (plain files)', () => {
         assert.deepEqual(got, lines);
     });
 
+    it('keeps only the start of a line longer than the limit, and the lines around it', async () => {
+        const file = path.join(dir, 'huge-line.log');
+        fs.writeFileSync(file, `before\nSTART${'x'.repeat(5 * 1024 * 1024)}END\nafter\n`);
+        const got = (await logReaderService.readLastLines(file, 10)).map((l) => l.line);
+        assert.equal(got.length, 3);
+        assert.equal(got[0], 'before');
+        assert.equal(got[2], 'after');
+        assert.ok(got[1].startsWith('STARTxxx'));
+        assert.ok(got[1].length <= 1024 * 1024 + 65536, `${got[1].length} characters kept`);
+    });
+
     it('returns nothing for an empty file', async () => {
         const file = path.join(dir, 'empty.log');
         fs.writeFileSync(file, '');

@@ -9,12 +9,19 @@ import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { WebSocketServer } from 'ws';
 
+/** Largest client message accepted (clients only send short control messages; ws allows 100 MiB) */
+export const WS_MAX_PAYLOAD_BYTES = 64 * 1024;
+
 export function handleUpgradeWith(wss: WebSocketServer | null, req: IncomingMessage, socket: Duplex, head: Buffer): void {
     if (!wss) {
         socket.destroy();
         return;
     }
-    wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+    wss.handleUpgrade(req, socket, head, ws => {
+        // Before the session check: a bad frame from anyone raises 'error', which ends the process when unhandled
+        ws.on('error', () => ws.terminate());
+        wss.emit('connection', ws, req);
+    });
 }
 
 type UpgradeTarget = { handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void };

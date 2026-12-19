@@ -5,6 +5,32 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.20] - 2026-12-19
+
+Update recommended: this version closes a way to stop LogviewR from the network without an account.
+
+### For users
+
+- **Live tail shows its lines again:** the server sent new lines under a name the page did not know, so the live view stayed still. New lines now appear, in small groups. Leaving the page ends the live tail.
+- **Error summary:** several people opening the dashboard at the same time share one scan, and "Refresh" keeps a result less than 15 seconds old.
+- **MCP IP allowlist:** an IPv6 range such as `::/0` no longer admits IPv4 clients (add `0.0.0.0/0` if you relied on it), and an IPv4-mapped range such as `::ffff:192.0.2.0/120` now works. A malformed prefix matches nothing.
+
+### Security
+
+- **WebSocket, high:** a malformed frame sent to `/ws/log-viewer` or `/ws/logs` without signing in stopped the whole server. It now only closes that connection, and client messages are limited to 64 KB (100 MB before).
+- **Live tail, medium:** the log path was checked once, then reopened by name. A file replaced by a symbolic link during a live tail was followed outside the log directories. Each file opened is now checked, and the live tail stops with an error.
+- **Error summary, low:** two detection patterns were slow on very long URLs, which anyone can write in an access log. Their cost is now linear.
+- **.gz logs, low:** reading a damaged archive left its file open at each request, and an error on the source file was not caught. Both are handled; folders and special files are no longer read as logs.
+- **MCP, low:** one request carries at most 10 messages (100 before), so the rate limit also bounds tool calls.
+- **Live tail limits:** 20 open connections per user, slow clients are paused or disconnected, and a closed or expired session releases its files at once.
+
+### Technical
+
+- `logReaderService`: files are opened once and checked through `/proc/self/fd` (`isAllowedPath`, `LogFileRefusedError`); `readLastLinesFromEnd` keeps at most about 1 MB of a line and no longer copies it again for each block; the initial read stops when the subscription ends; a new inode is also detected in polling mode.
+- `generate-regex` answers its errors in the usual envelope, without the internal message; `error-summary/invalidate` returns `{ refreshed }`.
+- Removed console output written for every timestamp and hostname cell of the log table.
+- Tests: `errorSummaryCache`, `logReaderGzip`, `logViewerWebSocketLimits`, `httpBatch`, and new cases for the live tail, long lines, IP allowlist and attack patterns.
+
 ## [0.18.19] - 2026-12-19
 
 ### For users

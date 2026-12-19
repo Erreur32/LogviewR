@@ -8,7 +8,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { WebSocket as WsType } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { handleUpgradeWith } from '../utils/wsUpgrade.js';
+import { handleUpgradeWith, WS_MAX_PAYLOAD_BYTES } from '../utils/wsUpgrade.js';
 import { logger } from '../utils/logger.js';
 import { logBuffer } from '../utils/logBuffer.js';
 import { authService } from './authService.js';
@@ -33,7 +33,7 @@ class LogsWebSocketService {
   init() {
     logger.debug('LogsWS', 'Initializing Logs WebSocket server...');
 
-    this.wss = new WebSocketServer({ noServer: true, path: '/ws/logs' });
+    this.wss = new WebSocketServer({ noServer: true, path: '/ws/logs', maxPayload: WS_MAX_PAYLOAD_BYTES });
 
     logger.debug('LogsWS', 'Logs WebSocket server created on path /ws/logs');
 

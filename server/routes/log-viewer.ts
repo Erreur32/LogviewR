@@ -32,7 +32,7 @@ import { APACHE_REGEX_KEYS, getApacheRegexKeyForPath, NPM_REGEX_KEYS, getNpmRege
 import { getAllAnalyticsWithMeta, getLogAnalyticsProgress } from '../services/logAnalyticsService.js';
 import { getCalendarAnalyticsWithMeta } from '../services/logAnalyticsCalendarService.js';
 import { getHybridAnalytics } from '../services/logAnalyticsHybridService.js';
-import { getErrorSummaryWithMeta, getErrorSummaryProgress, invalidateErrorSummaryCache, analyzeSingleFile } from '../services/errorSummaryService.js';
+import { getErrorSummaryWithMeta, getErrorSummaryProgress, refreshErrorSummary, analyzeSingleFile } from '../services/errorSummaryService.js';
 import { getErrorAnalysisConfig } from '../config/errorAnalysisConfig.js';
 import { searchAllLogs } from '../services/logSearchService.js';
 import { getConfiguredBasePath, listPluginLogFiles } from '../services/logFileListService.js';
@@ -800,13 +800,13 @@ async function withFileDomains<T extends { pluginId: string; filePath: string }>
 
 /**
  * POST /api/log-viewer/error-summary/invalidate
- * Invalidates the error-summary cache so the next GET /error-summary will run a full rescan.
+ * Invalidates the error-summary cache so the next GET /error-summary will run a full rescan
+ * (a result younger than 15 s is kept: any signed-in user can call this).
  * Used by the dashboard card "Refresh" button to force a fresh scan.
  */
 router.post('/error-summary/invalidate', (req, res) => {
     try {
-        invalidateErrorSummaryCache();
-        res.json({ success: true });
+        res.json({ success: true, result: { refreshed: refreshErrorSummary() } });
     } catch (error) {
         res.status(500).json({ success: false, error: 'Failed to invalidate cache' });
     }
@@ -2392,7 +2392,7 @@ router.post('/generate-regex', async (req, res) => {
         const { logLine } = req.body;
 
         if (!logLine || typeof logLine !== 'string') {
-            return res.status(400).json({ error: 'logLine is required and must be a string' });
+            return res.status(400).json({ success: false, error: { code: 'LOG_LINE_REQUIRED', message: 'logLine is required and must be a string' } });
         }
 
         const result = generateRegexFromLogLine(logLine);
@@ -2406,9 +2406,7 @@ router.post('/generate-regex', async (req, res) => {
             return res.status(400).json({ success: false, error: { code: 'LOG_LINE_TOO_LARGE', message: error.message } });
         }
         logger.error('LogViewer', 'Failed to generate regex:', error);
-        res.status(500).json({ 
-            error: error instanceof Error ? error.message : 'Failed to generate regex' 
-        });
+        res.status(500).json({ success: false, error: { code: 'REGEX_GENERATION_FAILED', message: 'Failed to generate regex' } });
     }
 });
 

@@ -28,6 +28,10 @@ export interface ParseLogFileOptions {
     maxLines?: number;
     fromLine?: number;
     readCompressed?: boolean;
+    /** Aborting it stops the read early (the lines read so far are returned) */
+    signal?: AbortSignal;
+    /** See ReadLogOptions.isAllowedPath */
+    isAllowedPath?: (realPath: string) => boolean;
 }
 
 /**
@@ -174,7 +178,7 @@ export class LogParserService {
      * Parse log file using the appropriate plugin parser
      */
     async parseLogFile(options: ParseLogFileOptions): Promise<ParsedLogResult[]> {
-        const { pluginId, filePath, logType, maxLines = 0, fromLine = 0, readCompressed = false } = options; // 0 = no limit (was 1000)
+        const { pluginId, filePath, logType, maxLines = 0, fromLine = 0, readCompressed = false, signal, isAllowedPath } = options; // 0 = no limit (was 1000)
 
         try {
             // Get plugin
@@ -193,7 +197,9 @@ export class LogParserService {
                 maxLines,
                 fromLine,
                 encoding: 'utf8',
-                readCompressed
+                readCompressed,
+                signal,
+                isAllowedPath
             });
 
             // Check if custom regex exists for this file
@@ -270,7 +276,7 @@ export class LogParserService {
         options: ParseLogFileOptions & { follow?: boolean; signal?: AbortSignal },
         callback: (result: ParsedLogResult) => void
     ): Promise<void> {
-        const { pluginId, filePath, logType, follow = false, fromLine = 0, readCompressed = false, signal } = options;
+        const { pluginId, filePath, logType, follow = false, fromLine = 0, readCompressed = false, signal, isAllowedPath } = options;
 
         try {
             // Get plugin
@@ -322,7 +328,8 @@ export class LogParserService {
                     fromLine,
                     encoding: 'utf8',
                     readCompressed,
-                    signal
+                    signal,
+                    isAllowedPath
                 }
             );
         } catch (error) {

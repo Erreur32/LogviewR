@@ -17,12 +17,11 @@ async function fetchWsTicket(): Promise<string | null> {
 }
 
 interface WebSocketMessage {
-    type: 'connected' | 'log' | 'error' | 'pong';
+    type: 'connected' | 'subscribed' | 'unsubscribed' | 'log-line' | 'error';
     message?: string;
-    data?: {
-        parsed: LogEntry;
-        lineNumber: number;
-    };
+    /** log-line: the new line, parsed */
+    log?: LogEntry;
+    lineNumber?: number;
     fileId?: string;
     pluginId?: string;
     filePath?: string;
@@ -45,6 +44,9 @@ interface UnsubscribeMessage {
 }
 
 type ClientMessage = SubscribeMessage | UnsubscribeMessage;
+
+/** New lines are added to the table in groups: each update sorts and renders the whole table */
+const LIVE_FLUSH_MS = 250;
 
 export const useLogViewerWebSocket = () => {
     const {
@@ -69,6 +71,18 @@ export const useLogViewerWebSocket = () => {
     const maxReconnectAttempts = 5;
     const reconnectDelay = 3000; // 3 seconds
     const isConnectingRef = useRef(false); // Flag to avoid multiple simultaneous connections
+    const pendingLinesRef = useRef<{ fileId?: string; log: LogEntry }[]>([]);
+    const flushTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+    /** Add the lines received since the last flush, except those of a file left meanwhile */
+    const flushLines = useCallback(() => {
+        flushTimerRef.current = null;
+        const state = getStoreState();
+        const currentFileId = `${state.selectedPluginId}:${state.selectedFilePath}`;
+        const added = pendingLinesRef.current.filter((l) => l.fileId === currentFileId).map((l) => l.log);
+        pendingLinesRef.current = [];
+        if (added.length > 0) setLogs([...state.logs, ...added]);
+    }, [getStoreState, setLogs]);
 
     // Get WebSocket URL - same logic as useConnectionWebSocket.ts but adapted for LogviewR
     const getWebSocketUrl = useCallback(() => {
@@ -165,24 +179,20 @@ export const useLogViewerWebSocket = () => {
 
                     switch (message.type) {
                         case 'connected':
-                            console.log('[LogViewerWS]', message.message);
+                        case 'subscribed':
+                        case 'unsubscribed':
                             break;
 
-                        case 'log':
-                            if (message.data) {
-                                // Add new log entry to the store (append to existing logs)
-                                const currentLogs = getStoreState().logs;
-                                setLogs([...currentLogs, message.data!.parsed]);
+                        case 'log-line':
+                            if (message.log) {
+                                pendingLinesRef.current.push({ fileId: message.fileId, log: message.log });
+                                flushTimerRef.current ??= setTimeout(flushLines, LIVE_FLUSH_MS);
                             }
                             break;
 
                         case 'error':
                             console.error('[LogViewerWS] Error:', message.message);
                             setError(message.message || 'WebSocket error');
-                            break;
-
-                        case 'pong':
-                            // Heartbeat response
                             break;
 
                         default:
@@ -237,7 +247,7 @@ export const useLogViewerWebSocket = () => {
             setConnected(false);
         }
         }
-    }, [isFollowing, getWebSocketUrl, setConnected, setLogs, setError]);
+    }, [isFollowing, getWebSocketUrl, setConnected, flushLines, setError]);
 
     // Disconnect from WebSocket
     const disconnect = useCallback(() => {
@@ -254,6 +264,9 @@ export const useLogViewerWebSocket = () => {
         setConnected(false);
         setFollowing(false);
     }, [setConnected, setFollowing]);
+
+    // Leaving the page ends the live tail: the server would keep following the file otherwise
+    useEffect(() => disconnect, [disconnect]);
 
     // Subscribe to a log file
     const subscribe = useCallback((pluginId: string, filePath: string, logType: string, follow: boolean = false) => {

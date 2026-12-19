@@ -77,7 +77,15 @@ export function allowedLogRoots(pluginId: string, plugin: LogSourcePlugin): stri
 /** True when `filePath` is one of the roots or inside one of them. */
 export function isPathUnderRoots(filePath: string, roots: string[]): boolean {
     if (filePath.includes('\0')) return false;
-    const target = canonicalHostPath(filePath);
+    return isUnderRoots(canonicalHostPath(filePath), roots);
+}
+
+/** Same test for the real path of a file already open: links are not resolved again. */
+export function isRealPathUnderRoots(realPath: string, roots: string[]): boolean {
+    return isUnderRoots(toHostPath(realPath), roots);
+}
+
+function isUnderRoots(target: string, roots: string[]): boolean {
     return roots.some(root => root !== '/' && (target === root || target.startsWith(root.endsWith('/') ? root : root + '/')));
 }
 

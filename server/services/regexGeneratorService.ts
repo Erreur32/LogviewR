@@ -4,6 +4,8 @@
  * Service for automatically generating regex patterns from log lines
  */
 
+import { logger } from '../utils/logger.js';
+
 /** Longest sample line accepted (a real log line is far shorter); keeps the work per request small. */
 export const MAX_GENERATE_REGEX_CHARS = 8192;
 /** Most fields turned into named groups. */
@@ -244,7 +246,7 @@ export function generateRegexFromLogLine(logLine: string): {
         }
     } catch (err) {
         // Regex might be invalid, but we'll return it anyway
-        console.warn('[RegexGenerator] Failed to test generated regex:', err);
+        logger.warn('RegexGenerator', 'Failed to test generated regex:', err);
     }
 
     return {

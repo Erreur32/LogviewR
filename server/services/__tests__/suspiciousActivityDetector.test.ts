@@ -128,6 +128,21 @@ describe('analyzeSuspiciousActivity', () => {
         assert.equal(finding!.count, 1);
     });
 
+    it('flags two-part injections in any letter case, in order only', () => {
+        const categories = (url: string): string[] =>
+            analyzeSuspiciousActivity(lines(makeLine('1.1.1.1', 200, url)), plugin, 'access', BASE_CONFIG).map((f) => f.category);
+        assert.deepEqual(categories('/?id=1+UNION+ALL+Select+1'), ['injection:sqli']);
+        assert.deepEqual(categories('/x.PHP?a=1&cmd=id'), ['injection:command-injection']);
+        assert.deepEqual(categories('/select/union'), []);
+    });
+
+    it('scans long hostile URLs in linear time', () => {
+        const raw = Array(20).fill(makeLine('1.1.1.1', 200, '/' + 'union'.repeat(20_000)));
+        const start = performance.now();
+        analyzeSuspiciousActivity(lines(...raw), plugin, 'access', BASE_CONFIG);
+        assert.ok(performance.now() - start < 1000, 'scan took more than 1 s');
+    });
+
     it('returns nothing when all three toggles are off', () => {
         const raw = [makeLine('1.1.1.1', 403, '/private')];
         const config = {

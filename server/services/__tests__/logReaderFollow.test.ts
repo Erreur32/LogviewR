@@ -23,16 +23,16 @@ async function until(check: () => boolean): Promise<void> {
 }
 
 /** Start following a new empty file; resolves once its watcher is active */
-async function followNewFile(name: string) {
+async function followNewFile(name: string, isAllowedPath?: (realPath: string) => boolean) {
     const file = path.join(dir, name);
     fs.writeFileSync(file, '');
     const baseline = watchers();
     const ctl = new AbortController();
     const seen: string[] = [];
-    const done = logReaderService.streamLogFile(file, (l) => seen.push(l.line), { follow: true, signal: ctl.signal });
+    const done = logReaderService.streamLogFile(file, (l) => seen.push(l.line), { follow: true, signal: ctl.signal, isAllowedPath });
     await until(() => watchers() > baseline);
     const stop = async (): Promise<void> => { ctl.abort(); await done; };
-    return { file, seen, baseline, stop };
+    return { file, seen, baseline, stop, done };
 }
 
 describe('logReaderService follow mode', () => {
@@ -102,6 +102,38 @@ describe('logReaderService follow mode', () => {
         }
         await until(() => watchers() === baseline);
         assert.equal(watchers(), baseline);
+    });
+
+    it('stops with an error when the file is replaced by a link to a file that is not allowed', async () => {
+        const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'logviewr-outside-'));
+        const root = fs.realpathSync(dir) + '/';
+        const { file, seen, baseline, stop, done } = await followNewFile('swapped.log', (p) => p.startsWith(root));
+        const ended = done.then(() => 'stopped', (e: Error) => e.name);
+        try {
+            fs.writeFileSync(path.join(outside, 'private'), 'private line\n');
+            fs.appendFileSync(file, 'public line\n');
+            await until(() => seen.length >= 1);
+
+            fs.symlinkSync(path.join(outside, 'private'), `${file}.new`);
+            fs.renameSync(`${file}.new`, file);
+            assert.equal(await Promise.race([ended, sleep(2000, 'still following')]), 'LogFileRefusedError');
+            assert.deepEqual(seen, ['public line']);
+            await until(() => watchers() === baseline);
+            assert.equal(watchers(), baseline);
+        } finally {
+            await stop().catch(() => { /* already ended with the refusal */ });
+            fs.rmSync(outside, { recursive: true, force: true });
+        }
+    });
+
+    it('refuses a link to a file that is not allowed on a plain read too', async () => {
+        const root = fs.realpathSync(dir) + '/';
+        const link = path.join(dir, 'link.log');
+        fs.symlinkSync('/etc/hostname', link);
+        await assert.rejects(
+            logReaderService.readLogFile(link, { isAllowedPath: (p) => p.startsWith(root) }),
+            { name: 'LogFileRefusedError' }
+        );
     });
 
     it('waits for the new file when a rotation does not create it at once', async () => {
