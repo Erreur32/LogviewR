@@ -13,6 +13,11 @@ import { Section } from './SettingsSection';
 import { Switch, SettingRow, SettingBlock, SettingsCard, MasterBar, FIELD_CLASS } from './settings/SettingsUi';
 import { api } from '../api/client';
 
+/** The API client answers { success: false } instead of throwing */
+function orThrow(response: { success: boolean; error?: { message: string } }): void {
+    if (!response.success) throw new Error(response.error?.message);
+}
+
 interface MetricsConfig {
     prometheus: {
         enabled: boolean;
@@ -617,25 +622,25 @@ const MqttSection: React.FC = () => {
     const save = async () => {
         setSaving(true); setMsg(null);
         try {
-            await api.post('/api/metrics/mqtt/config', config);
+            orThrow(await api.post('/api/metrics/mqtt/config', config));
             setMsg({ ok: true, text: t('exporter.mqtt.saveSuccess') });
             setTimeout(async () => {
                 const st = await api.get<{ connected: boolean }>('/api/metrics/mqtt/status');
                 if (st.result) setConnected(st.result.connected);
             }, 2000);
         } catch (e: unknown) {
-            setMsg({ ok: false, text: e instanceof Error ? e.message : t('exporter.mqtt.genericError') });
+            setMsg({ ok: false, text: (e instanceof Error && e.message) || t('exporter.mqtt.genericError') });
         } finally { setSaving(false); }
     };
 
     const test = async () => {
         setTesting(true); setMsg(null);
         try {
-            await api.post('/api/metrics/mqtt/test', { broker: config.broker, username: config.username, password: config.password });
+            orThrow(await api.post('/api/metrics/mqtt/test', { broker: config.broker, username: config.username, password: config.password }));
             setMsg({ ok: true, text: t('exporter.mqtt.testSuccess') });
             setConnected(true);
         } catch (e: unknown) {
-            setMsg({ ok: false, text: e instanceof Error ? e.message : t('exporter.mqtt.testError') });
+            setMsg({ ok: false, text: (e instanceof Error && e.message) || t('exporter.mqtt.testError') });
             setConnected(false);
         } finally { setTesting(false); }
     };
@@ -643,10 +648,10 @@ const MqttSection: React.FC = () => {
     const publishNow = async () => {
         setPublishing(true); setMsg(null);
         try {
-            await api.post('/api/metrics/mqtt/publish', {});
+            orThrow(await api.post('/api/metrics/mqtt/publish', {}));
             setMsg({ ok: true, text: t('exporter.mqtt.publishSuccess') });
         } catch (e: unknown) {
-            setMsg({ ok: false, text: e instanceof Error ? e.message : t('exporter.mqtt.publishError') });
+            setMsg({ ok: false, text: (e instanceof Error && e.message) || t('exporter.mqtt.publishError') });
         } finally { setPublishing(false); }
     };
 

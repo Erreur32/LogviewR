@@ -346,7 +346,19 @@
     "errorSummaryShowDetails": "Voir le détail des erreurs",
     "errorSummaryLastScan": "Dernier scan à {{time}}",
     "searchFailed": "Échec de la recherche",
-    "errorSummaryFailed": "Analyse des erreurs indisponible"
+    "errorSummaryFailed": "Analyse des erreurs indisponible",
+    "errorSummarySteps": {
+      "plugin": "Plugin : {{name}}",
+      "planned": "À analyser : {{name}}",
+      "reading": "Lecture : {{name}}",
+      "empty": "Ignoré (vide) : {{name}}",
+      "counting": "Comptage : {{name}} ({{count}} lignes)",
+      "noError": "Ignoré (0 erreur) : {{name}}",
+      "done": "Lu et validé : {{name}}",
+      "failed": "Erreur de lecture ou d'analyse : {{name}}",
+      "skippedLarge": "Ignorés (trop volumineux) : {{count}} fichier(s) pour {{name}}",
+      "errors": "{{count}} erreur(s)"
+    }
   },
   "security": {
     "subTabs": {
@@ -1454,7 +1466,8 @@
     "discover": "Découvrir",
     "type": "Type",
     "testImpossibleHelp": "Test de connexion impossible (voir les logs du serveur)",
-    "testError": "Erreur lors du test de connexion"
+    "testError": "Erreur lors du test de connexion",
+    "npmPartial": "Installation NPM incomplète : vérifiez le chemin"
   },
   "hostSystemFiles": {
     "systemBase": "Fichiers Système de Base",
@@ -2271,5 +2284,43 @@
     "convertFailed": "Impossible de convertir le fichier en base64",
     "otherTimezone": "Autre…",
     "timezoneExample": "ex: America/Toronto"
+  },
+  "serverErrors": {
+    "USERNAME_TOO_SHORT": "Le nom d'utilisateur doit contenir au moins 3 caractères",
+    "USERNAME_TOO_LONG": "Le nom d'utilisateur ne peut pas dépasser 30 caractères",
+    "INVALID_USERNAME": "Le nom d'utilisateur ne peut contenir que des lettres, chiffres, _, . et -",
+    "EMAIL_REQUIRED": "L'email est requis",
+    "EMAIL_TOO_LONG": "Email trop long",
+    "INVALID_EMAIL": "Format d'email invalide",
+    "INVALID_AVATAR": "Avatar invalide",
+    "AVATAR_TOO_LARGE": "Avatar trop volumineux",
+    "PASSWORD_TOO_SHORT": "Le mot de passe doit contenir au moins 8 caractères",
+    "PASSWORD_TOO_LONG": "Le mot de passe ne peut pas dépasser 72 caractères",
+    "WRONG_PASSWORD": "L'ancien mot de passe est incorrect",
+    "ACCOUNT_LOCKED": "Trop de tentatives de connexion. Réessayez dans {{minutes}} min.",
+    "IP_BLOCKED": "Adresse IP bloquée après trop de tentatives. Réessayez dans {{minutes}} min.",
+    "RATE_LIMITED": "Trop de requêtes, réessayez plus tard",
+    "REGISTRATION_CLOSED": "Les inscriptions sont fermées : demandez un compte à un administrateur",
+    "MISSING_CREDENTIALS": "Le nom d'utilisateur et le mot de passe sont requis",
+    "CANNOT_DELETE_SELF": "Vous ne pouvez pas supprimer votre propre compte",
+    "USER_NOT_FOUND": "Utilisateur introuvable",
+    "PLUGIN_NOT_FOUND": "Plugin introuvable",
+    "INVALID_PATH": "Chemin invalide",
+    "ABSOLUTE_PATH_REQUIRED": "Un chemin absolu est requis",
+    "MQTT_NOT_CONNECTED": "MQTT non connecté : vérifiez la configuration",
+    "MQTT_TEST_FAILED": "Connexion au broker impossible : {{reason}}"
+  },
+  "logTest": {
+    "title": "Test de la visionneuse de logs",
+    "plugin": "Plugin :",
+    "choosePlugin": "-- Choisir un plugin --",
+    "files": "Fichiers disponibles :",
+    "noFile": "Aucun fichier trouvé",
+    "logs": "Logs :",
+    "noLog": "Aucun log trouvé",
+    "error": "Erreur : {{message}}",
+    "shown": "{{shown}} logs affichés sur {{total}}",
+    "filesFailed": "Impossible de charger les fichiers",
+    "logsFailed": "Impossible de charger les logs"
   }
 }

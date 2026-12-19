@@ -3,6 +3,8 @@ import { Request, Response, NextFunction } from 'express';
 export interface ApiError extends Error {
   statusCode?: number;
   code?: string;
+  /** Values the interface puts in the translated message */
+  params?: Record<string, string | number>;
 }
 
 export const errorHandler = (
@@ -21,7 +23,8 @@ export const errorHandler = (
     success: false,
     error: {
       code,
-      message
+      message,
+      ...(err.params ? { params: err.params } : {})
     }
   });
 };
@@ -32,9 +35,10 @@ export const asyncHandler = (fn: (req: Request, res: Response, next: NextFunctio
   };
 };
 
-export const createError = (message: string, statusCode: number, code?: string): ApiError => {
+export const createError = (message: string, statusCode: number, code?: string, params?: ApiError['params']): ApiError => {
   const error: ApiError = new Error(message);
   error.statusCode = statusCode;
   error.code = code;
+  error.params = params;
   return error;
 };

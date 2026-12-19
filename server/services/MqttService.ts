@@ -208,7 +208,7 @@ class MqttService {
         const mqttLib = this.mqttLib;
         return new Promise((resolve) => {
             const timeout = setTimeout(() => {
-                resolve({ ok: false, message: 'Timeout (10s) — broker injoignable' });
+                resolve({ ok: false, message: 'Timeout (10 s), broker unreachable' });
             }, 10_000);
 
             try {
@@ -228,13 +228,13 @@ class MqttService {
                 testClient.on('connect', () => {
                     clearTimeout(timeout);
                     testClient.end(true);
-                    resolve({ ok: true, message: `Connexion réussie à ${config.broker}` });
+                    resolve({ ok: true, message: `Connected to ${config.broker}` });
                 });
 
                 testClient.on('error', (err: Error) => {
                     clearTimeout(timeout);
                     testClient.end(true);
-                    resolve({ ok: false, message: `Erreur : ${err.message}` });
+                    resolve({ ok: false, message: err.message });
                 });
             } catch (err: unknown) {
                 clearTimeout(timeout);

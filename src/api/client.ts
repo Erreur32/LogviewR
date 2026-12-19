@@ -7,6 +7,12 @@ function sanitizeForLog(input: unknown, maxLen = 200): string {
   return str.slice(0, maxLen).replaceAll(/[\n\r\t]/g, ' ');
 }
 
+/** Text of an error the server names by its code, in the language of the interface */
+function serverErrorText(error?: ApiResponse<unknown>['error']): string | undefined {
+  const key = `serverErrors.${error?.code}`;
+  return error?.code && i18n.exists(key) ? i18n.t(key, error.params) : undefined;
+}
+
 class ApiClient {
   private baseUrl: string;
 
@@ -107,13 +113,15 @@ class ApiClient {
           });
         }
         
+        const known = serverErrorText(data?.error);
+
         // Network error (no connection, timeout, etc.)
         if (response.status === 0 || response.status >= 500) {
           return {
             success: false,
             error: {
-              code: 'NETWORK_ERROR',
-              message: i18n.t('apiErrors.unreachable')
+              code: known ? data.error.code : 'NETWORK_ERROR',
+              message: known ?? i18n.t('apiErrors.unreachable')
             }
           };
         }
@@ -122,7 +130,7 @@ class ApiClient {
         if (response.status >= 400 && response.status < 500) {
           // Special handling for 401 (Unauthorized) - authentication errors
           if (response.status === 401) {
-            const errorMessage = data?.error?.message || data?.msg || 'Invalid credentials';
+            const errorMessage = known || data?.error?.message || data?.msg || 'Invalid credentials';
             // Dispatch session-expired only for protected routes, not the login endpoint itself
             if (typeof window !== 'undefined' && !endpoint.includes('/api/users/login')) {
               window.dispatchEvent(new CustomEvent('auth:session-expired'));
@@ -140,7 +148,7 @@ class ApiClient {
             success: false,
             error: {
               code: 'CLIENT_ERROR',
-              message: data?.error?.message || data?.msg || i18n.t('apiErrors.http', { status: `${response.status} ${response.statusText}` })
+              message: known || data?.error?.message || data?.msg || i18n.t('apiErrors.http', { status: `${response.status} ${response.statusText}` })
             }
           };
         }

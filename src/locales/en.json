@@ -346,7 +346,19 @@
     "errorSummaryShowDetails": "Show error details",
     "errorSummaryLastScan": "Last scan at {{time}}",
     "searchFailed": "Search failed",
-    "errorSummaryFailed": "Could not load the error analysis"
+    "errorSummaryFailed": "Could not load the error analysis",
+    "errorSummarySteps": {
+      "plugin": "Plugin: {{name}}",
+      "planned": "To analyse: {{name}}",
+      "reading": "Reading: {{name}}",
+      "empty": "Skipped (empty): {{name}}",
+      "counting": "Counting: {{name}} ({{count}} lines)",
+      "noError": "Skipped (0 errors): {{name}}",
+      "done": "Read and checked: {{name}}",
+      "failed": "Read or analysis error: {{name}}",
+      "skippedLarge": "Skipped (too large): {{count}} file(s) for {{name}}",
+      "errors": "{{count}} error(s)"
+    }
   },
   "security": {
     "subTabs": {
@@ -1455,7 +1467,8 @@
     "discover": "Discover",
     "type": "Type",
     "testImpossibleHelp": "The connection test could not run (see the server logs)",
-    "testError": "The connection test failed"
+    "testError": "The connection test failed",
+    "npmPartial": "Incomplete NPM installation: check the path"
   },
   "hostSystemFiles": {
     "systemBase": "System base files",
@@ -2272,5 +2285,43 @@
     "convertFailed": "Could not convert the file to base64",
     "otherTimezone": "Other…",
     "timezoneExample": "e.g. America/Toronto"
+  },
+  "serverErrors": {
+    "USERNAME_TOO_SHORT": "Username must be at least 3 characters",
+    "USERNAME_TOO_LONG": "Username cannot exceed 30 characters",
+    "INVALID_USERNAME": "Username can only contain letters, digits, _, . and -",
+    "EMAIL_REQUIRED": "Email is required",
+    "EMAIL_TOO_LONG": "Email is too long",
+    "INVALID_EMAIL": "Invalid email format",
+    "INVALID_AVATAR": "Invalid avatar",
+    "AVATAR_TOO_LARGE": "Avatar is too large",
+    "PASSWORD_TOO_SHORT": "Password must be at least 8 characters",
+    "PASSWORD_TOO_LONG": "Password cannot exceed 72 characters",
+    "WRONG_PASSWORD": "Current password is incorrect",
+    "ACCOUNT_LOCKED": "Too many failed login attempts. Try again in {{minutes}} min.",
+    "IP_BLOCKED": "IP address blocked after too many attempts. Try again in {{minutes}} min.",
+    "RATE_LIMITED": "Too many requests, try again later",
+    "REGISTRATION_CLOSED": "Registration is closed: ask an administrator for an account",
+    "MISSING_CREDENTIALS": "Username and password are required",
+    "CANNOT_DELETE_SELF": "You cannot delete your own account",
+    "USER_NOT_FOUND": "User not found",
+    "PLUGIN_NOT_FOUND": "Plugin not found",
+    "INVALID_PATH": "Invalid path",
+    "ABSOLUTE_PATH_REQUIRED": "An absolute path is required",
+    "MQTT_NOT_CONNECTED": "MQTT is not connected: check the configuration",
+    "MQTT_TEST_FAILED": "Could not connect to the broker: {{reason}}"
+  },
+  "logTest": {
+    "title": "Log viewer test",
+    "plugin": "Plugin:",
+    "choosePlugin": "-- Choose a plugin --",
+    "files": "Available files:",
+    "noFile": "No file found",
+    "logs": "Logs:",
+    "noLog": "No log found",
+    "error": "Error: {{message}}",
+    "shown": "Showing {{shown}} of {{total}} logs",
+    "filesFailed": "Could not load the files",
+    "logsFailed": "Could not load the logs"
   }
 }

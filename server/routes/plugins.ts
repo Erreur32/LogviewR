@@ -139,13 +139,13 @@ function stripTrailingSlashes(p: string): string {
  */
 function sanitizeInputPath(p: unknown): string {
     if (typeof p !== 'string' || p.length === 0) {
-        throw createError('chemin invalide', 400, 'INVALID_PATH');
+        throw createError('Invalid path', 400, 'INVALID_PATH');
     }
     if (p.includes('\0')) {
-        throw createError('chemin invalide (null byte)', 400, 'INVALID_PATH');
+        throw createError('Invalid path (null byte)', 400, 'INVALID_PATH');
     }
     if (!path.isAbsolute(p)) {
-        throw createError('chemin absolu requis', 400, 'INVALID_PATH');
+        throw createError('An absolute path is required', 400, 'ABSOLUTE_PATH_REQUIRED');
     }
     return p;
 }
@@ -468,7 +468,7 @@ const PATH_STATUS_MAX = 100;
 function pathList(v: unknown): string[] {
     if (v === undefined) return [];
     if (!Array.isArray(v) || v.length > PATH_STATUS_MAX || !v.every(p => typeof p === 'string')) {
-        throw createError('files/dirs: tableau de chemins attendu', 400, 'INVALID_PARAM');
+        throw createError('files/dirs: an array of paths is expected', 400, 'INVALID_PARAM');
     }
     return v as string[];
 }
@@ -493,7 +493,7 @@ router.post('/path-status', npmRouteRateLimit, requireAuth, requireAdmin, asyncH
 // Returns: { found, source: 'sqlite' | 'conf' | 'none', path?, resolvedPath? }
 router.post('/npm/detect-db', npmRouteRateLimit, requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
     const { basePath } = req.body as { basePath?: string };
-    if (!basePath) throw createError('basePath manquant', 400, 'MISSING_PARAM');
+    if (!basePath) throw createError('basePath is required', 400, 'MISSING_PARAM');
 
     const normalizedBase = stripTrailingSlashes(sanitizeInputPath(basePath));
     const sources: { source: 'sqlite' | 'conf'; rel: string }[] = [
@@ -517,7 +517,7 @@ router.post('/npm/detect-db', npmRouteRateLimit, requireAuth, requireAdmin, asyn
         candidates,
         resolved: candidates.map(resolveHostPath),
         isDocker: detectDocker(),
-        message: 'Ni database.sqlite ni nginx/proxy_host trouvés dans les chemins candidats',
+        message: 'Neither database.sqlite nor nginx/proxy_host found in the candidate paths',
     } });
 }));
 
@@ -527,7 +527,7 @@ router.post('/npm/detect-db', npmRouteRateLimit, requireAuth, requireAdmin, asyn
 // Found = logs/ plus a domain source: database.sqlite, or nginx/proxy_host/ (NPM on MySQL/MariaDB).
 router.post('/npm/detect-layout', npmRouteRateLimit, requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
     const { path: inputPath } = req.body as { path?: string };
-    if (!inputPath) throw createError('path manquant', 400, 'MISSING_PARAM');
+    if (!inputPath) throw createError('path is required', 400, 'MISSING_PARAM');
 
     const normalized = stripTrailingSlashes(sanitizeInputPath(inputPath)) || '/';
 
@@ -586,8 +586,8 @@ router.post('/npm/detect-layout', npmRouteRateLimit, requireAuth, requireAdmin, 
         candidates: partial,
         isDocker: detectDocker(),
         message: best.logsFound || best.dbFound || best.confFound
-            ? 'Layout NPM partiel — vérifiez le chemin'
-            : 'Aucun layout NPM détecté à cet emplacement',
+            ? 'Partial NPM layout: check the path'
+            : 'No NPM layout found at this location',
     } });
 }));
 
@@ -686,13 +686,13 @@ router.get('/npm/domain-map', npmRouteRateLimit, requireAuth, asyncHandler(async
     }
     const basePath = pluginManager.getPlugin('npm') ? npmBasePath() : '';
     if (!basePath) {
-        return res.json({ success: true, result: { map: {}, source: 'none', reason: 'NPM basePath non configuré' } });
+        return res.json({ success: true, result: { map: {}, source: 'none', reason: 'NPM basePath is not configured' } });
     }
 
     try {
         const loaded = loadNpmProxyHosts(basePath);
         if (!loaded) {
-            return res.json({ success: true, result: { map: {}, source: 'none', reason: 'database.sqlite et nginx/proxy_host introuvables ou chemin invalide' } });
+            return res.json({ success: true, result: { map: {}, source: 'none', reason: 'database.sqlite and nginx/proxy_host not found, or invalid path' } });
         }
         const map: Record<string, string> = {};
         const names: Record<string, string[]> = {};
@@ -702,7 +702,7 @@ router.get('/npm/domain-map', npmRouteRateLimit, requireAuth, asyncHandler(async
         }
         res.json({ success: true, result: { map, names, source: loaded.source } });
     } catch (err) {
-        res.json({ success: true, result: { map: {}, source: 'none', reason: `Erreur lecture NPM : ${err instanceof Error ? err.message : 'unknown'}` } });
+        res.json({ success: true, result: { map: {}, source: 'none', reason: `Could not read NPM: ${err instanceof Error ? err.message : 'unknown'}` } });
     }
 }));
 

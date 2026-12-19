@@ -14,12 +14,17 @@ Coming from a version before 0.23.1? Read "Before you update" below first: your 
 - **Machine tag:** the logs of the machine LogviewR runs on have one too (favorites, recent logs, search, largest files), as soon as another machine sends its logs.
 - **Recent logs:** every log displayed counts, however it was opened, and the first time counts for one. With a machine chosen on the dashboard, its 10 latest logs are listed, instead of its share of the 10 latest of all the machines.
 - **Largest files:** with all the machines, each one has its share of the list, so a busy machine no longer hides the others. The machine tag is in front of the path.
-- **English:** about 200 texts that stayed in French are translated (log viewer, date filter, charts, account creation, profile, plugin options, animation settings, error messages), and the dates follow the language chosen.
+- **MQTT settings:** a test, a save or a publication that fails now says so. The screen showed "success" in every case.
+- **Password change:** a wrong current password is named as such. The screen said that the server could not be reached.
+- **English:** about 200 texts that stayed in French are translated (log viewer, date filter, charts, account creation, profile, plugin options, animation settings, error messages, messages of the server), and the dates follow the language chosen. The names of the MQTT sensors in Home Assistant do not change.
 
 ### Technical
 
 - `src/utils/dateLocale.ts`: locale of the dates shown. `src/utils/__tests__/locales.test.ts`: French and English must have the same keys and the same values to fill in.
 - `GET /api/log-viewer/largest-files`: `limit` applies to each machine.
+- Errors of the server: the interface translates `error.code` (`serverErrors` in the locales) and fills in `error.params`. An unknown code shows the message of the server, in English. New codes for account fields (`USERNAME_TOO_SHORT`, `PASSWORD_TOO_LONG`, `WRONG_PASSWORD`...) replace `WEAK_PASSWORD` and some of the `INVALID_*` ones.
+- `GET /api/log-viewer/error-summary/progress`: steps are `{ step, pluginId, filePath, size, count }` instead of a French `message`.
+- 28 files that no page displayed any more are removed (network, server and speed test widgets, old plugin window, old WebSocket hook), about 5,500 lines.
 
 ## [0.23.6] - 2026-12-19
 

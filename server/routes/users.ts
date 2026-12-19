@@ -38,30 +38,36 @@ function rateLimit(name: string, maxReq: number, windowMs: number) {
     });
 }
 
+/** Why a value is refused: the interface translates the code (serverErrors in the locales) */
+interface Refusal { code: string; message: string }
+function refuse(refusal: Refusal | null): void {
+    if (refusal) throw createError(refusal.message, 400, refusal.code);
+}
+
 // ── Input validation helpers ──────────────────────────────────────────────────
 const USERNAME_RE = /^[a-zA-Z0-9_.-]+$/;
-function validateUsername(u: string): string | null {
-    if (!u || u.length < 3) return 'Le nom d\'utilisateur doit contenir au moins 3 caractères';
-    if (u.length > 30) return 'Le nom d\'utilisateur ne peut pas dépasser 30 caractères';
-    if (!USERNAME_RE.test(u)) return 'Le nom d\'utilisateur ne peut contenir que des lettres, chiffres, _, ., -';
+function validateUsername(u: string): Refusal | null {
+    if (!u || u.length < 3) return { code: 'USERNAME_TOO_SHORT', message: 'Username must be at least 3 characters' };
+    if (u.length > 30) return { code: 'USERNAME_TOO_LONG', message: 'Username cannot exceed 30 characters' };
+    if (!USERNAME_RE.test(u)) return { code: 'INVALID_USERNAME', message: 'Username can only contain letters, digits, _, . and -' };
     return null;
 }
-function validateEmail(e: string): string | null {
-    if (!e) return 'L\'email est requis';
-    if (e.length > 254) return 'Email trop long';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) return 'Format d\'email invalide';
+function validateEmail(e: string): Refusal | null {
+    if (!e) return { code: 'EMAIL_REQUIRED', message: 'Email is required' };
+    if (e.length > 254) return { code: 'EMAIL_TOO_LONG', message: 'Email is too long' };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) return { code: 'INVALID_EMAIL', message: 'Invalid email format' };
     return null;
 }
 const AVATAR_MAX_LENGTH = 7_000_000; // 5 MB image (the UI limit) once base64-encoded
-function validateAvatar(a: unknown): string | null {
+function validateAvatar(a: unknown): Refusal | null {
     if (a === '' || a === null) return null; // clear the avatar
-    if (typeof a !== 'string' || !a.startsWith('data:image/')) return 'Avatar invalide';
-    if (a.length > AVATAR_MAX_LENGTH) return 'Avatar trop volumineux';
+    if (typeof a !== 'string' || !a.startsWith('data:image/')) return { code: 'INVALID_AVATAR', message: 'Invalid avatar' };
+    if (a.length > AVATAR_MAX_LENGTH) return { code: 'AVATAR_TOO_LARGE', message: 'Avatar is too large' };
     return null;
 }
-function validatePassword(p: string): string | null {
-    if (!p || p.length < 8) return 'Le mot de passe doit contenir au moins 8 caractères';
-    if (p.length > 72) return 'Le mot de passe ne peut pas dépasser 72 caractères';
+function validatePassword(p: string): Refusal | null {
+    if (!p || p.length < 8) return { code: 'PASSWORD_TOO_SHORT', message: 'Password must be at least 8 characters' };
+    if (p.length > 72) return { code: 'PASSWORD_TOO_LONG', message: 'Password cannot exceed 72 characters' };
     return null;
 }
 
@@ -81,14 +87,11 @@ router.post('/register', rateLimit('register', 5, 60_000), asyncHandler(async (r
     }
     const { username, email, password } = req.body;
 
-    const usernameErr = validateUsername(username);
-    if (usernameErr) throw createError(usernameErr, 400, 'INVALID_USERNAME');
+    refuse(validateUsername(username));
 
-    const emailErr = validateEmail(email);
-    if (emailErr) throw createError(emailErr, 400, 'INVALID_EMAIL');
+    refuse(validateEmail(email));
 
-    const passwordErr = validatePassword(password);
-    if (passwordErr) throw createError(passwordErr, 400, 'WEAK_PASSWORD');
+    refuse(validatePassword(password));
 
     let user;
     try {
@@ -146,12 +149,13 @@ router.post('/login', rateLimit('login', 10, 60_000), asyncHandler(async (req, r
         await securityNotificationService.notifyBlockedLogin(
             username,
             clientIp,
-            `Compte bloqué temporairement. Réessayez dans ${Math.ceil(remainingTime / 60)} minutes.`
+            `Account temporarily locked. Try again in ${Math.ceil(remainingTime / 60)} minutes.`
         );
         throw createError(
             `Too many failed login attempts. Please try again in ${Math.ceil(remainingTime / 60)} minutes.`,
             429,
-            'ACCOUNT_LOCKED'
+            'ACCOUNT_LOCKED',
+            { minutes: Math.ceil(remainingTime / 60) }
         );
     }
 
@@ -167,7 +171,8 @@ router.post('/login', rateLimit('login', 10, 60_000), asyncHandler(async (req, r
         throw createError(
             `IP address blocked due to too many failed attempts. Please try again in ${Math.ceil(remainingTime / 60)} minutes.`,
             429,
-            'IP_BLOCKED'
+            'IP_BLOCKED',
+            { minutes: Math.ceil(remainingTime / 60) }
         );
     }
 
@@ -332,14 +337,11 @@ router.get('/:id', requireAuth, requireAdmin, asyncHandler(async (req: Authentic
 router.post('/', requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
     const { username, email, password, role } = req.body;
 
-    const usernameErr = validateUsername(username);
-    if (usernameErr) throw createError(usernameErr, 400, 'INVALID_USERNAME');
+    refuse(validateUsername(username));
 
-    const emailErr = validateEmail(email);
-    if (emailErr) throw createError(emailErr, 400, 'INVALID_EMAIL');
+    refuse(validateEmail(email));
 
-    const passwordErr = validatePassword(password);
-    if (passwordErr) throw createError(passwordErr, 400, 'WEAK_PASSWORD');
+    refuse(validatePassword(password));
 
     const safeRole = ['admin', 'user'].includes(role) ? role : 'user';
 
@@ -397,18 +399,15 @@ router.put('/:id', rateLimit('update', 10, 60_000), requireAuth, asyncHandler(as
     
     // Everyone can update their email, username, and avatar (same rules as account creation)
     if (req.body.email !== undefined) {
-        const emailErr = validateEmail(req.body.email);
-        if (emailErr) throw createError(emailErr, 400, 'INVALID_EMAIL');
+        refuse(validateEmail(req.body.email));
         updateData.email = req.body.email;
     }
     if (req.body.username !== undefined) {
-        const usernameErr = validateUsername(req.body.username);
-        if (usernameErr) throw createError(usernameErr, 400, 'INVALID_USERNAME');
+        refuse(validateUsername(req.body.username));
         updateData.username = req.body.username;
     }
     if (req.body.avatar !== undefined) {
-        const avatarErr = validateAvatar(req.body.avatar);
-        if (avatarErr) throw createError(avatarErr, 400, 'INVALID_AVATAR');
+        refuse(validateAvatar(req.body.avatar));
         updateData.avatar = req.body.avatar; // Base64 data URI
     }
     if (updateData.role !== undefined && !['admin', 'user', 'viewer'].includes(updateData.role)) {
@@ -419,8 +418,7 @@ router.put('/:id', rateLimit('update', 10, 60_000), requireAuth, asyncHandler(as
     // It invalidates every existing token of that account (see authService.issueToken).
     let passwordChanged = false;
     if (req.body.password && req.body.oldPassword) {
-        const pwdErr = validatePassword(req.body.password);
-        if (pwdErr) throw createError(pwdErr, 400, 'WEAK_PASSWORD');
+        refuse(validatePassword(req.body.password));
         await authService.changePassword(userId, req.body.oldPassword, req.body.password);
         passwordChanged = true;
     }

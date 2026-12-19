@@ -521,7 +521,7 @@ server.listen(port, host, () => {
   if (isDockerEnv && !hostIP) {
     logger.info(
       'Server',
-      'Pour afficher l\'IP de la machine host dans le bandeau (ex: 192.168.32.150), définissez HOST_IP dans votre fichier .env (ex: HOST_IP=192.168.32.150).'
+      'To show the IP of the host machine in the banner, set HOST_IP in your .env file (e.g. HOST_IP=192.168.1.10).'
     );
   }
   

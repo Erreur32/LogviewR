@@ -147,7 +147,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         logsFound?: boolean;
         dbFound?: boolean;
         confFound?: boolean;
-        message?: string;
+        networkError?: boolean;
     } | null>(null);
     const [npmLayoutDetecting, setNpmLayoutDetecting] = useState(false);
 
@@ -668,6 +668,12 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         finally { setNpmDbDetecting(false); }
     };
 
+    /** Why the NPM folder could not be filled in */
+    const npmLayoutProblem = (layout: NonNullable<typeof npmLayoutDetect>): string => {
+        if (layout.networkError) return t('common.errors.network');
+        return layout.logsFound || layout.dbFound || layout.confFound ? t('pluginOptions.npmPartial') : t('pluginOptions.npmNotDetected');
+    };
+
     // NPM full-layout discovery from NPM root path
     // - Detects logs/ dir and a domain source (database.sqlite or nginx/proxy_host/)
     // - Auto-fills basePath (logs dir)
@@ -693,10 +699,10 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
 
                 addAction(t('pluginOptions.npmDetected'), true);
             } else if (result) {
-                addAction(result.message || t('pluginOptions.npmNotDetected'), false);
+                addAction(npmLayoutProblem(result), false);
             }
         } catch {
-            setNpmLayoutDetect({ found: false, message: t('common.errors.network') });
+            setNpmLayoutDetect({ found: false, networkError: true });
             addAction(t('pluginOptions.npmDetectFailed'), false);
         }
         finally { setNpmLayoutDetecting(false); }
@@ -1313,10 +1319,10 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                                         {npmLayoutDetect.confFound && <span className="font-sans text-gray-400">({t('pluginConfig.npmConfSourceHint')})</span>}
                                                     </div>
                                                 )}
-                                                {!npmLayoutDetect.found && npmLayoutDetect.message && (
+                                                {!npmLayoutDetect.found && (
                                                     <div className="flex items-center gap-1.5 text-amber-400 mt-1">
                                                         <AlertCircle size={11} />
-                                                        <span className="font-sans">{npmLayoutDetect.message}</span>
+                                                        <span className="font-sans">{npmLayoutProblem(npmLayoutDetect)}</span>
                                                     </div>
                                                 )}
                                             </div>

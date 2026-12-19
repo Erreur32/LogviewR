@@ -5,16 +5,11 @@ import { MachineSelect } from './components/ui/MachineSelect';
 import { ALL_MACHINES } from './stores/machinesStore';
 import { Header, Footer, type PageType } from './components/layout';
 import {
-  Card,
-  BarChart,
-  DevicesList,
-  HistoryLog,
   LogHistoryCard,
   DashboardSearchCard,
   LargestFilesCard,
   QuickPluginStatsCard
 } from './components/widgets';
-import { ActionButton, UnsupportedFeature } from './components/ui';
 import { UserLoginModal, UserRegistrationModal } from './components/modals';
 
 // ── URL-based navigation (React Router) ─────────────────────────────────────

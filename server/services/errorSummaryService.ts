@@ -307,13 +307,6 @@ function isAccessLogFile(file: { path: string; type: string }): boolean {
 /** Plugins for which we also scan access logs (to count 4xx/5xx/3xx in addition to error logs). */
 const PLUGINS_WITH_ACCESS_LOGS = ['apache', 'nginx', 'npm'];
 
-/** Format file size for progress messages (e.g. "1.2 MB"). */
-function formatFileSize(bytes: number): string {
-    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${bytes} B`;
-}
-
 /** Exclude compressed/archive paths (.gz, .tar.gz, .tgz) and rotated logs (.log.1, .log.2, …) from error summary scan. */
 function isCompressedOrArchivePath(path: string): boolean {
     const lower = path.toLowerCase();
@@ -328,12 +321,22 @@ let errorSummaryCache: { result: ErrorSummaryResult; timestamp: number } | null 
 /** Scan running now, shared by every request that arrives before it ends */
 let errorSummaryRun: Promise<ErrorSummaryResult> | null = null;
 
-/** Progress messages for live UI (last N entries) */
-const PROGRESS_MAX = 15;
-const errorSummaryProgress: { message: string; pluginId?: string; filePath?: string }[] = [];
+/** One step of the scan: the interface words it (dashboard.errorSummarySteps in the locales) */
+export interface ErrorSummaryStep {
+    step: 'plugin' | 'planned' | 'reading' | 'empty' | 'counting' | 'noError' | 'done' | 'failed' | 'skippedLarge';
+    pluginId: string;
+    filePath?: string;
+    size?: number;
+    /** Lines, errors or files, depending on the step */
+    count?: number;
+}
 
-function pushProgress(message: string, detail?: { pluginId?: string; filePath?: string }): void {
-    errorSummaryProgress.push({ message, ...detail });
+/** Last steps, for the live UI */
+const PROGRESS_MAX = 15;
+const errorSummaryProgress: ErrorSummaryStep[] = [];
+
+function pushProgress(step: ErrorSummaryStep): void {
+    errorSummaryProgress.push(step);
     if (errorSummaryProgress.length > PROGRESS_MAX) {
         errorSummaryProgress.shift();
     }
@@ -342,7 +345,7 @@ function pushProgress(message: string, detail?: { pluginId?: string; filePath?: 
 /**
  * Get current progress messages for error summary (for polling from frontend).
  */
-export function getErrorSummaryProgress(): { message: string; pluginId?: string; filePath?: string }[] {
+export function getErrorSummaryProgress(): ErrorSummaryStep[] {
     return [...errorSummaryProgress];
 }
 
@@ -371,7 +374,7 @@ export function refreshErrorSummary(): boolean {
     return true;
 }
 
-export type ErrorSummaryProgressCallback = (message: string, detail?: { pluginId?: string; filePath?: string }) => void;
+export type ErrorSummaryProgressCallback = (step: ErrorSummaryStep) => void;
 
 /**
  * Build error summary for dashboard. Uses in-memory cache (TTL 5 min) to avoid re-scanning on every request.
@@ -458,7 +461,7 @@ async function processOneFile(
     onProgress?: ErrorSummaryProgressCallback
 ): Promise<{ summary: ErrorFileSummary | null; error: AnalysisErrorEntry | null }> {
     const fileName = file.path.split('/').pop() ?? file.path;
-    onProgress?.(file.size > 0 ? `Lecture: ${fileName} (${formatFileSize(file.size)})` : `Lecture: ${fileName}`, { pluginId, filePath: file.path });
+    onProgress?.({ step: 'reading', pluginId, filePath: file.path, size: file.size });
     try {
         const located = locateListedLog(pluginId, file.path);
         if (!located) throw new LogPathDeniedError();
@@ -470,11 +473,11 @@ async function processOneFile(
         });
 
         if (logLines.length === 0) {
-            onProgress?.(`Ignoré (vide): ${fileName}`, { pluginId, filePath: file.path });
+            onProgress?.({ step: 'empty', pluginId, filePath: file.path });
             return { summary: null, error: null };
         }
 
-        onProgress?.(`Comptage: ${fileName} (${logLines.length} lignes)`, { pluginId, filePath: file.path });
+        onProgress?.({ step: 'counting', pluginId, filePath: file.path, count: logLines.length });
 
         const allowStatusCodes = pluginHasHttpStatusCodes(pluginId);
         const counts = countErrorsByBucket(logLines, allowStatusCodes);
@@ -489,7 +492,7 @@ async function processOneFile(
                 : [];
 
         if (errorCount === 0 && suspiciousFindings.length === 0) {
-            onProgress?.(`Ignoré (0 erreur): ${fileName}`, { pluginId, filePath: file.path });
+            onProgress?.({ step: 'noError', pluginId, filePath: file.path });
             return { summary: null, error: null };
         }
 
@@ -519,12 +522,12 @@ async function processOneFile(
             topErrors,
             suspiciousFindings: suspiciousFindings.length > 0 ? suspiciousFindings : undefined
         };
-        onProgress?.(`Lu et validé: ${fileName} (${formatFileSize(file.size)}, ${errorCount} erreurs)`, { pluginId, filePath: file.path });
+        onProgress?.({ step: 'done', pluginId, filePath: file.path, size: file.size, count: errorCount });
         return { summary, error: null };
     } catch (e) {
         const errMsg = e instanceof Error ? e.message : String(e);
         logger.warn('ErrorSummaryService', `Error processing ${file.path}: ${errMsg}`);
-        onProgress?.(`Erreur lecture/analyse: ${fileName}`, { pluginId, filePath: file.path });
+        onProgress?.({ step: 'failed', pluginId, filePath: file.path });
         return {
             summary: null,
             error: {
@@ -561,7 +564,7 @@ async function computeErrorSummary(onProgress?: ErrorSummaryProgressCallback): P
         const pluginConfig = PluginConfigRepository.findByPluginId(pluginId);
         if (!pluginConfig?.enabled) continue;
 
-        onProgress?.(`Plugin: ${pluginId}`, { pluginId });
+        onProgress?.({ step: 'plugin', pluginId });
 
         const candidates = (await listFilesByMachine(pluginId, plugin)).map((ofMachine) => errorCandidates(pluginId, ofMachine));
         const skippedLarge = candidates.flat().filter((f) => f.size > config.maxFileSizeBytes);
@@ -580,15 +583,13 @@ async function computeErrorSummary(onProgress?: ErrorSummaryProgressCallback): P
             });
         }
         if (skippedLarge.length > 0) {
-            const msg = `Ignorés (trop volumineux): ${skippedLarge.length} fichier(s) pour ${pluginId}`;
-            logger.info('ErrorSummaryService', msg);
-            onProgress?.(msg, { pluginId });
+            logger.info('ErrorSummaryService', `Skipped (too large): ${skippedLarge.length} file(s) for ${pluginId}`);
+            onProgress?.({ step: 'skippedLarge', pluginId, count: skippedLarge.length });
         }
 
         for (const file of errorFiles) {
             if (file.size === 0) continue;
-            const plannedName = file.path.split('/').pop() ?? file.path;
-            onProgress?.(`À analyser: ${plannedName} (${formatFileSize(file.size)})`, { pluginId, filePath: file.path });
+            onProgress?.({ step: 'planned', pluginId, filePath: file.path, size: file.size });
         }
 
         const readCompressed = (pluginConfig.settings?.readCompressed as boolean) ?? false;
