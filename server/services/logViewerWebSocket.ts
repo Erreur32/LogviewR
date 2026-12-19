@@ -29,6 +29,7 @@ interface Subscription {
     asked: string;
     filePath: string;
     originPath: string;
+    machineId?: string;
     pluginId: string;
     logType: string;
     /** Aborting it releases the file watcher of a follow stream */
@@ -288,6 +289,7 @@ class LogViewerWebSocketService {
                 asked: filePath,
                 filePath: located.path,
                 originPath: located.originPath,
+                machineId: located.machineId,
                 pluginId,
                 logType,
                 follow: new AbortController(),
@@ -327,10 +329,12 @@ class LogViewerWebSocketService {
 
     /** Send the lines already in the file after `fromLine`, at the pace of the client */
     private async sendBacklog(ws: ClientWebSocket, fileId: string, subscription: Subscription, fromLine: number): Promise<void> {
-        const { pluginId, filePath, logType, follow, isAllowedPath } = subscription;
+        const { pluginId, filePath, originPath, machineId, logType, follow, isAllowedPath } = subscription;
         const existingResults = await logParserService.parseLogFile({
             pluginId,
             filePath,
+            originPath,
+            machineId,
             logType,
             maxLines: STREAM_BACKLOG_MAX_LINES,
             fromLine: 0,
@@ -429,6 +433,8 @@ class LogViewerWebSocketService {
                 {
                     pluginId,
                     filePath,
+                    originPath: subscription.originPath,
+                    machineId: subscription.machineId,
                     logType,
                     follow: true,
                     fromLine: 0,

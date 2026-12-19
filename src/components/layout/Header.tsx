@@ -19,7 +19,7 @@ import type { PageType } from './Footer';
 import type { LogFileInfo } from '../../types/logViewer';
 import { fetchOsType } from '../../utils/osType';
 import { MachineSelect } from '../ui/MachineSelect';
-import { logFileName } from '../../utils/logPath';
+import { logFileName, lastingPath } from '../../utils/logPath';
 
 export type LiveMode = 'off' | 'live' | 'auto';
 
@@ -587,7 +587,7 @@ export const Header: React.FC<HeaderProps> = ({
           files={availableFiles}
           selectedFilePath={selectedFilePath}
           onFileSelect={(filePath, logType) => {
-            addToLogFileHistory(filePath, logType);
+            addToLogFileHistory(lastingPath(availableFiles, filePath), logType);
             onFileSelect?.(filePath, logType);
           }}
           pluginName={pluginName}
@@ -629,7 +629,7 @@ export const Header: React.FC<HeaderProps> = ({
           isOpen={isRegexEditorOpen}
           onClose={() => setIsRegexEditorOpen(false)}
           pluginId={pluginId}
-          filePath={availableFiles?.find((f) => f.path === selectedFilePath)?.originPath ?? selectedFilePath}
+          filePath={selectedFilePath}
           logType={logType}
           onSave={() => {
             // Trigger refresh if onRefresh is available

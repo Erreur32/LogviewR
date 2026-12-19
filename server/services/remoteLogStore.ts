@@ -64,6 +64,12 @@ function buildRef(machineId: string, streamId: string, originPath: string, day: 
     return `${REF_PREFIX}${machineId}/${streamId}/${path.basename(originPath)}.${day.replaceAll('-', '')}`;
 }
 
+/** Names a log of another machine whatever the day: the key of its settings */
+export const machineLogKey = (machineId: string, originPath: string): string => `${REF_PREFIX}${machineId}${originPath}`;
+
+/** Machine of a log received from another one, undefined for a log of this machine */
+export const senderOf = (ref: string): string | undefined => REF_RE.exec(ref)?.[1];
+
 export function isRemoteRef(filePath: string): boolean {
     return filePath.startsWith(REF_PREFIX);
 }
@@ -186,6 +192,13 @@ class RemoteLogStore {
     }
 
     /** Number of logs of a machine, and the room they take. */
+    /** Paths, on the machine, of the logs it sends for a plugin */
+    originPathsOf(machineId: string, pluginId: string): string[] {
+        return (getRemoteDatabase()
+            .prepare('SELECT origin_path AS originPath FROM remote_streams WHERE machine_id = ? AND plugin_id = ?')
+            .all(machineId, pluginId) as { originPath: string }[]).map(({ originPath }) => originPath);
+    }
+
     usageOf(machineId: string): { logs: number; bytes: number } {
         const files = this.dayFilesOf(machineId);
         return { logs: new Set(files.map((file) => file.streamId)).size, bytes: files.reduce((sum, file) => sum + file.size, 0) };
@@ -257,7 +270,7 @@ class RemoteLogStore {
     }
 
     /** Log behind a reference, or null when it is malformed, unknown, not received, or made for another plugin. */
-    locate(pluginId: string, ref: string): { path: string; originPath: string } | null {
+    locate(pluginId: string, ref: string): { path: string; originPath: string; machineId: string } | null {
         const match = REF_RE.exec(ref);
         if (!match) return null;
         const [, machineId, streamId, name, year, month, dayOfMonth] = match;
@@ -265,7 +278,7 @@ class RemoteLogStore {
         if (stream?.machineId !== machineId || stream.pluginId !== pluginId || path.basename(stream.originPath) !== name) return null;
         // Path built from what is stored only, never from the text of the reference
         const day = this.daysOf(stream.machineId, stream.id).find((stored) => stored === `${year}-${month}-${dayOfMonth}`);
-        return day === undefined ? null : { path: this.fileOf(stream.machineId, stream.id, day), originPath: stream.originPath };
+        return day === undefined ? null : { path: this.fileOf(stream.machineId, stream.id, day), originPath: stream.originPath, machineId };
     }
 
     private daysOf(machineId: string, streamId: string): string[] {

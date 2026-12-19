@@ -10,7 +10,7 @@ import { pluginManager } from './pluginManager.js';
 import { logParserService } from './logParserService.js';
 import { logReaderService } from './logReaderService.js';
 import { locateListedLog, LogPathDeniedError } from './logPathGuard.js';
-import { LOCAL_MACHINE_ID, remoteLogStore } from './remoteLogStore.js';
+import { LOCAL_MACHINE_ID, remoteLogStore, senderOf } from './remoteLogStore.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import type { LogSourcePlugin, LogFileInfo } from '../plugins/base/LogSourcePluginInterface.js';
 import { logger } from '../utils/logger.js';
@@ -313,7 +313,7 @@ export function accessEntriesFromLines(
 ): ParsedAccessEntry[] {
     const entries: ParsedAccessEntry[] = [];
     for (const line of lines) {
-        const parsed = logParserService.parseLogLine(pluginId, line, 'access', file.originPath ?? file.path);
+        const parsed = logParserService.parseLogLine(pluginId, line, 'access', file.originPath ?? file.path, senderOf(file.path));
         if (!parsed) continue;
         const p = parsed as ParsedAccessEntry;
         if (!hasAccessFields(p)) continue;

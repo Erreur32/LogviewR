@@ -53,6 +53,7 @@ import { TopsTab } from './log-analytics/TopsTab';
 import { HttpSecurityTab } from './log-analytics/HttpSecurityTab';
 import { formatBytes } from './log-analytics/utils';
 import { MachineSelect } from '../components/ui/MachineSelect';
+import { createLatestRun } from '../utils/latestRun';
 import { chosenMachineId, LOCAL_MACHINE_ID } from '../stores/machinesStore';
 
 interface LogAnalyticsPageProps {
@@ -188,6 +189,10 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
     /** True once the current query's full scan result has been applied — guards against a late
      *  quick-fetch response (network jitter) overwriting more complete full-scan data. */
     const fullDataArrivedRef = useRef(false);
+    /** A late answer must not show the figures of one machine under the name of another */
+    const [startFullRun] = useState(createLatestRun);
+    const [startQuickRun] = useState(createLatestRun);
+    const [startCalendarRun] = useState(createLatestRun);
     /** True once the full raw-scan fetch has been requested (not necessarily resolved) for the
      *  current filter set — lets the "http"/"tops" tabs defer it until first visited instead of
      *  scanning eagerly for tabs the user may never open. Reset whenever filters change. */
@@ -275,6 +280,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
     }, []);
 
     const fetchAnalytics = useCallback(async (force = false) => {
+        const isLatest = startFullRun();
         fullDataArrivedRef.current = false;
         setFullDataReady(false);
         const isPluginEnabled =
@@ -328,11 +334,12 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
                 `/api/log-viewer/analytics?from=${encodeURIComponent(fromStr)}&to=${encodeURIComponent(toStr)}&bucket=${bucketHour}&topLimit=15${pluginParam}${fileScopeParam}${compressedParam}${forceParam}${machineParam}`
             );
 
+            if (res.success && res.result) setCachedAnalytics(cacheKey, res.result);
+            if (!isLatest()) return;
             if (res.success && res.result) {
                 applyAnalyticsResult(res.result);
                 fullDataArrivedRef.current = true;
                 setFullDataReady(true);
-                setCachedAnalytics(cacheKey, res.result);
             } else {
                 resetAnalyticsState();
             }
@@ -345,12 +352,13 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
                 setError(res.error?.message || t('logAnalytics.loadError'));
             }
         } catch (err) {
+            if (!isLatest()) return;
             setError(err instanceof Error ? err.message : t('logAnalytics.loadError'));
             resetAnalyticsState();
         } finally {
-            setIsLoading(false);
+            if (isLatest()) setIsLoading(false);
         }
-    }, [pluginId, machineId, machineParam, enabledLogPlugins, timeRange, customFrom, customTo, fileScope, includeCompressed, t, resetAnalyticsState, applyAnalyticsResult]);
+    }, [pluginId, machineId, machineParam, enabledLogPlugins, timeRange, customFrom, customTo, fileScope, includeCompressed, t, resetAnalyticsState, applyAnalyticsResult, startFullRun]);
 
     /**
      * DB-first preview: reads `log_daily_stats` (instant) instead of re-parsing raw log files.
@@ -360,6 +368,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
      * possibly-up-to-15-min-stale rollup row.
      */
     const fetchQuickAnalytics = useCallback(async (live = false) => {
+        const isLatest = startQuickRun();
         const isPluginEnabled =
             pluginId === 'all'
                 ? enabledLogPlugins.length > 0
@@ -375,7 +384,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
             const res = await api.get<QuickAnalyticsResult>(
                 `/api/log-viewer/analytics/rollup?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}${pluginParam}${liveParam}${machineParam}`
             );
-            if (res.success && res.result && Array.isArray(res.result.timeseries)) {
+            if (isLatest() && res.success && res.result && Array.isArray(res.result.timeseries)) {
                 setQuickCoverage(res.result.coverage);
                 // Never clobber a full-scan result that already arrived (e.g. cache hit resolving
                 // before this network round-trip does) — this is only a fast preview.
@@ -391,7 +400,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
         } finally {
             if (live) setIsLiveRefreshing(false);
         }
-    }, [pluginId, machineParam, enabledLogPlugins, timeRange, customFrom, customTo]);
+    }, [pluginId, machineParam, enabledLogPlugins, timeRange, customFrom, customTo, startQuickRun]);
 
     // Lazy loading, same rule for all 3 tabs: the DB-first quick preview + calendar fetch
     // already cover almost everything ("Graphes": overview/timeseries/bandwidth/status trends;
@@ -454,6 +463,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
     const calendarWindowSynced = timeRange === '7d' || timeRange === '30d';
 
     const fetchCalendar = useCallback(async (force = false) => {
+        const isLatest = startCalendarRun();
         const cacheKey = `${machineId}:${pluginId}:${calendarWindowDays}`;
 
         if (!force) {
@@ -471,14 +481,14 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
             const forceParam = force ? '&force=true' : '';
             const res = await api.get<CalendarApiResponse>(`/api/log-viewer/analytics/calendar?windowDays=${calendarWindowDays}${pluginParam}${forceParam}${machineParam}`);
             if (!res.success || !res.result || Array.isArray((res.result as unknown as { ok?: false }).ok)) return;
-            applyCalendarResult(res.result);
             setCachedCalendar(cacheKey, res.result);
+            if (isLatest()) applyCalendarResult(res.result);
         } catch {
             /* silent, heatmap will just render no-data */
         } finally {
-            setIsCalendarLoading(false);
+            if (isLatest()) setIsCalendarLoading(false);
         }
-    }, [pluginId, machineId, machineParam, calendarWindowDays, applyCalendarResult]);
+    }, [pluginId, machineId, machineParam, calendarWindowDays, applyCalendarResult, startCalendarRun]);
 
     useEffect(() => {
         fetchCalendar();

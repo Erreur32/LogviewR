@@ -24,6 +24,7 @@ import { AUTO_REFRESH_DEFAULT_MS, AUTO_REFRESH_STORAGE_KEY } from '../utils/cons
 import type { LogFileInfo, LogViewerResponse, LogEntry, LogFilters as LogFiltersType } from '../types/logViewer.js';
 import { IpPanel } from './banviewr/IpPanel.js';
 import { useBanviewrStore } from '../stores/banviewrStore.js';
+import { findLog, logKey } from '../utils/logPath';
 import { chosenMachineId, LOCAL_MACHINE_ID, machineIdOf } from '../stores/machinesStore';
 import { fetchOsType } from '../utils/osType';
 
@@ -191,7 +192,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
     const saveLastFile = (pluginId: string, filePath: string, logType: string) => {
         if (!rememberLastFile) return;
         try {
-            localStorage.setItem(getLastFileKey(pluginId), JSON.stringify({ filePath, logType }));
+            localStorage.setItem(getLastFileKey(pluginId), JSON.stringify({ filePath: logKey(filePath), logType }));
         } catch (err) {
             console.warn('[LogViewerPage] Failed to save last file:', err);
         }
@@ -309,13 +310,14 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
     }, [isFollowing, selectedFilePath, selectedPluginId, unsubscribe, setFollowing, clearLogs, setSelectedFile, setPage]);
 
     // Handle file select from header (moved before loadFiles to avoid lint errors)
-    const handleFileSelectFromHeader = useCallback((filePath: string, logType: string) => {
+    const handleFileSelectFromHeader = useCallback((asked: string, logType: string) => {
         // A log of another machine (history): its list is loaded first, then the log is opened
-        if (selectedPluginId && machineIdOf(filePath) !== machineId) {
-            changeMachine(machineIdOf(filePath));
-            sessionStorage.setItem(PENDING_FILE_KEY, JSON.stringify({ pluginId: selectedPluginId, filePath, logType }));
+        if (selectedPluginId && machineIdOf(asked) !== machineId) {
+            changeMachine(machineIdOf(asked));
+            sessionStorage.setItem(PENDING_FILE_KEY, JSON.stringify({ pluginId: selectedPluginId, filePath: asked, logType }));
             return;
         }
+        const filePath = findLog(availableFiles, asked)?.path ?? asked;
         // Unsubscribe from previous file if following
         if (isFollowing && selectedFilePath && selectedPluginId) {
             const fileId = `${selectedPluginId}:${selectedFilePath}`;
@@ -328,7 +330,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
         if (selectedPluginId) {
             saveLastFile(selectedPluginId, filePath, logType);
         }
-    }, [isFollowing, selectedFilePath, selectedPluginId, unsubscribe, setSelectedFile, setFollowing, saveLastFile, setPage, machineId, changeMachine]);
+    }, [isFollowing, selectedFilePath, selectedPluginId, unsubscribe, setSelectedFile, setFollowing, saveLastFile, setPage, machineId, changeMachine, availableFiles]);
 
     // Load available files for selected plugin using direct route
     useEffect(() => {
@@ -363,7 +365,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                     // Handle both formats: { files: [...] } or direct array
                     const filesArray = data.files || (Array.isArray(data) ? data : []);
                     if (filesArray && filesArray.length > 0) {
-                        const mappedFiles = filesArray.map((file: any) => ({
+                        const mappedFiles: LogFileInfo[] = filesArray.map((file: any) => ({
                             path: file.path,
                             originPath: file.originPath,
                             type: file.type,
@@ -385,9 +387,8 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                                     const parsed = JSON.parse(pending) as { pluginId: string; filePath: string; logType: string };
                                     if (parsed.pluginId === selectedPluginId && parsed.filePath && parsed.logType) {
                                         sessionStorage.removeItem(PENDING_FILE_KEY);
-                                        if (mappedFiles.some(f => f.path === parsed.filePath)) {
-                                            fileToLoad = { path: parsed.filePath, type: parsed.logType };
-                                        }
+                                        const asked = findLog(mappedFiles, parsed.filePath);
+                                        if (asked) fileToLoad = { path: asked.path, type: parsed.logType };
                                     }
                                 }
                             } catch {
@@ -395,7 +396,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                             }
                             
                             if (!fileToLoad && initialDefaultLogFile) {
-                                const fileExists = mappedFiles.find(f => f.path === initialDefaultLogFile);
+                                const fileExists = findLog(mappedFiles, initialDefaultLogFile);
                                 if (fileExists && fileExists.readable !== false && fileExists.size > 0) {
                                     fileToLoad = { path: fileExists.path, type: fileExists.type };
                                 }
@@ -404,7 +405,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                             if (!fileToLoad) {
                                 const lastFile = loadLastFile(selectedPluginId);
                                 if (lastFile) {
-                                    const fileExists = mappedFiles.find(f => f.path === lastFile.filePath);
+                                    const fileExists = findLog(mappedFiles, logKey(lastFile.filePath));
                                     if (fileExists && fileExists.readable !== false && fileExists.size > 0) {
                                         fileToLoad = { path: fileExists.path, type: fileExists.type };
                                     }
@@ -462,6 +463,12 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
         };
     }, [selectedPluginId, pluginName, setLoading, setError, setSelectedFile, initialDefaultLogFile, getPluginDefaultAccessLog, machineId]);
 
+    /** False once another log (or another machine) was chosen: a late answer must not be shown under its name */
+    const isStillOpen = useCallback((filePath: string): boolean => {
+        const current = useLogViewerStore.getState();
+        return current.selectedFilePath === filePath && current.selectedPluginId === selectedPluginId;
+    }, [selectedPluginId]);
+
     // Load raw logs (without parsing)
     const loadRawLogs = useCallback(async (filePath: string) => {
         if (!selectedPluginId) {
@@ -481,6 +488,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                     maxLines: RAW_VIEW_MAX_LINES
                 }
             );
+            if (!isStillOpen(filePath)) return;
 
             if (response.success && response.result?.lines) {
                 setRawLogs(response.result.lines);
@@ -489,13 +497,14 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                 setError(response.error?.message || 'Failed to load raw logs');
             }
         } catch (err) {
+            if (!isStillOpen(filePath)) return;
             const errorMessage = err instanceof Error ? err.message : 'Failed to load raw logs';
             console.error('[LogViewerPage] Exception loading raw logs:', err);
             setError(errorMessage);
         } finally {
-            setLoading(false);
+            if (isStillOpen(filePath)) setLoading(false);
         }
-    }, [selectedPluginId, setLoading, setError]);
+    }, [selectedPluginId, setLoading, setError, isStillOpen]);
 
     // Load logs for selected file using direct route
     const loadLogs = useCallback(async (filePath: string, logType: string) => {
@@ -503,6 +512,8 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
             console.warn('[LogViewerPage] Cannot load logs: no plugin selected');
             return;
         }
+
+        if (!isStillOpen(filePath)) return;
 
         console.log('[LogViewerPage] Loading logs:', { pluginId: selectedPluginId, filePath, logType, viewMode });
 
@@ -528,6 +539,8 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                     logType
                 }
             );
+
+            if (!isStillOpen(filePath)) return;
 
             console.log('[LogViewerPage] Response received:', { success: response.success, hasResult: !!response.result, error: response.error });
 
@@ -570,13 +583,14 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                 setError(errorMsg);
             }
         } catch (err) {
+            if (!isStillOpen(filePath)) return;
             const errorMessage = err instanceof Error ? err.message : 'Failed to load logs';
             console.error('[LogViewerPage] Exception loading logs:', err);
             setError(errorMessage);
         } finally {
-            setLoading(false);
+            if (isStillOpen(filePath)) setLoading(false);
         }
-    }, [selectedPluginId, viewMode, setLoading, setError, setLogs, setColumns, loadRawLogs]);
+    }, [selectedPluginId, viewMode, setLoading, setError, setLogs, setColumns, loadRawLogs, isStillOpen]);
 
     // Load the lines just before the loaded ones
     const loadOlder = useCallback(async () => {
@@ -619,9 +633,10 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
     // Automatically load logs when file is selected
     useEffect(() => {
         if (selectedFilePath && selectedLogType && selectedPluginId) {
-            setTimeout(() => {
-                loadLogs(selectedFilePath, selectedLogType);
+            const timer = setTimeout(() => {
+                void loadLogs(selectedFilePath, selectedLogType);
             }, 100);
+            return () => clearTimeout(timer);
         }
     }, [selectedFilePath, selectedLogType, selectedPluginId, loadLogs]);
 

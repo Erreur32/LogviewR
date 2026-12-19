@@ -5,7 +5,7 @@
 import React, { useEffect } from 'react';
 import { Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useFavoritesStore } from '../../stores/favoritesStore';
+import { findFavorite, useFavoritesStore } from '../../stores/favoritesStore';
 
 interface FavoriteStarProps {
     pluginId: string;
@@ -19,7 +19,7 @@ export const FavoriteStar: React.FC<FavoriteStarProps> = ({ pluginId, filePath, 
     const loaded = useFavoritesStore(s => s.loaded);
     const load = useFavoritesStore(s => s.load);
     const toggle = useFavoritesStore(s => s.toggle);
-    const active = useFavoritesStore(s => s.favorites.some(f => f.pluginId === pluginId && f.filePath === filePath));
+    const active = useFavoritesStore(s => findFavorite(s.favorites, pluginId, filePath) !== undefined);
 
     useEffect(() => {
         if (!loaded) void load();

@@ -11,6 +11,8 @@ import { Code, Edit2, Trash2, Play, Copy, CheckCircle2, AlertCircle, Loader2, Sp
 import { Section } from './SettingsSection';
 import { SettingsCard, SettingBlock, FIELD_CLASS } from './settings/SettingsUi';
 import { api } from '../api/client';
+import { MachineBadge } from './ui/MachineBadge';
+import { displayPath } from '../utils/logPath';
 import { RegexEditorModal } from './modals/RegexEditorModal';
 import { usePluginStore } from '../stores/pluginStore';
 
@@ -134,7 +136,7 @@ export const RegexManagementSection: React.FC = () => {
     };
 
     const handleDelete = async (pluginId: string, filePath: string) => {
-        if (!confirm(t('regex.deleteConfirm', { path: filePath }))) {
+        if (!confirm(t('regex.deleteConfirm', { path: displayPath(filePath) }))) {
             return;
         }
 
@@ -214,8 +216,9 @@ export const RegexManagementSection: React.FC = () => {
                                                 <div key={`${regex.filePath}-${index}`} className="rounded-lg border lv-border lv-inset p-3">
                                                     <div className="flex items-start justify-between gap-3">
                                                         <div className="min-w-0 flex-1">
-                                                            <div className="text-sm font-mono text-gray-200 truncate" title={regex.filePath}>
-                                                                {regex.filePath}
+                                                            <div className="text-sm font-mono text-gray-200 flex items-center gap-2" title={displayPath(regex.filePath)}>
+                                                                <span className="truncate">{displayPath(regex.filePath)}</span>
+                                                                <MachineBadge filePath={regex.filePath} />
                                                             </div>
                                                             <div className="text-xs text-gray-500 mt-0.5">
                                                                 {t('regex.type')}: {regex.logType}

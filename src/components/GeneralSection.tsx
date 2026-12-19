@@ -10,6 +10,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, CheckCircle2, Download, FileText, Loader2, Network, RefreshCw, Rocket, Save, Settings } from 'lucide-react';
 import { api } from '../api/client';
+import { LOCAL_MACHINE_ID, useMachinesStore } from '../stores/machinesStore';
+import { displayPath, logKey } from '../utils/logPath';
 import { usePluginStore } from '../stores/pluginStore';
 import { useNotificationStore } from '../stores/notificationStore';
 import { useUpdateStore } from '../stores/updateStore';
@@ -206,6 +208,10 @@ const UpdateCheckCard: React.FC = () => {
 // ── Default page ──────────────────────────────────────────────────────────────
 
 // Module-level cache so the card keeps its values across tab switches
+interface LogChoice { path: string; type: string }
+/** Logs of one machine, offered as the log opened by default */
+interface MachineLogs { id: string; name: string; files: LogChoice[] }
+
 let _defaultPageCache: { defaultPage: string; defaultPluginId: string; defaultLogFile: string; rememberLastFile: boolean } | null = null;
 
 const DefaultPageCard: React.FC = () => {
@@ -217,9 +223,10 @@ const DefaultPageCard: React.FC = () => {
   const [rememberLastFile, setRememberLastFile] = useState<boolean>(_defaultPageCache?.rememberLastFile ?? true);
   // /fail2ban is the BanviewR page: a valid default while the BanviewR plugin is on
   const banviewrActive = plugins.some(p => p.id === 'banviewr' && p.enabled);
-  const [availableLogFiles, setAvailableLogFiles] = useState<Array<{ path: string; type: string }>>([]);
+  const [availableLogFiles, setAvailableLogFiles] = useState<MachineLogs[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingFiles, setIsLoadingFiles] = useState(false);
+  const loadMachines = useMachinesStore((s) => s.load);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const autoSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   // Values as stored on the server: nothing is saved until the form differs from them
@@ -259,6 +266,7 @@ const DefaultPageCard: React.FC = () => {
 
   // Load available log files when plugin changes
   useEffect(() => {
+    let cancelled = false;
     const loadLogFiles = async () => {
       if (!defaultPluginId) {
         setAvailableLogFiles([]);
@@ -266,23 +274,28 @@ const DefaultPageCard: React.FC = () => {
       }
       setIsLoadingFiles(true);
       try {
-        const response = await api.get<{ files: Array<{ path: string; type: string }> }>(
-          `/api/log-viewer/plugins/${defaultPluginId}/files-direct`
-        );
-        if (response.success && response.result) {
-          const data = response.result as any;
-          const filesArray = data.files || (Array.isArray(data) ? data : []);
-          setAvailableLogFiles(filesArray.map((f: any) => ({ path: f.path, type: f.type })));
-        }
+        await loadMachines();
+        const { machines, localName } = useMachinesStore.getState();
+        const senders = [{ id: LOCAL_MACHINE_ID, name: localName || t('machines.local') }, ...machines];
+        const groups = await Promise.all(senders.map(async ({ id, name }) => {
+          const response = await api.get<{ files: LogChoice[] }>(
+            `/api/log-viewer/plugins/${defaultPluginId}/files-direct${id === LOCAL_MACHINE_ID ? '' : `?machine=${encodeURIComponent(id)}`}`
+          );
+          // A received log is listed once, not once a day: it opens on its latest day
+          const files = new Map((response.result?.files ?? []).map(({ path, type }) => [logKey(path), type]));
+          return { id, name, files: [...files].map(([path, type]) => ({ path, type })) };
+        }));
+        if (!cancelled) setAvailableLogFiles(groups.filter(({ files }) => files.length > 0));
       } catch (error) {
         console.error('Failed to load log files:', error);
-        setAvailableLogFiles([]);
+        if (!cancelled) setAvailableLogFiles([]);
       } finally {
-        setIsLoadingFiles(false);
+        if (!cancelled) setIsLoadingFiles(false);
       }
     };
     void loadLogFiles();
-  }, [defaultPluginId]);
+    return () => { cancelled = true; };
+  }, [defaultPluginId, loadMachines, t]);
 
   // Auto-save with a 500 ms debounce
   const autoSave = useCallback(async () => {
@@ -394,15 +407,19 @@ const DefaultPageCard: React.FC = () => {
             <select
               id="general-default-log-file"
               value={defaultLogFile}
-              title={defaultLogFile || undefined}
+              title={defaultLogFile ? displayPath(defaultLogFile) : undefined}
               onChange={(e) => setDefaultLogFile(e.target.value)}
               className={`w-48 ${FIELD_CLASS}`}
             >
               <option value="">{t('admin.general.defaultPageSection.selectFile')}</option>
-              {availableLogFiles.map(file => (
-                <option key={file.path} value={file.path}>
-                  {file.path} ({file.type})
-                </option>
+              {availableLogFiles.map(({ id, name, files }) => (
+                <optgroup key={id} label={name}>
+                  {files.map(file => (
+                    <option key={file.path} value={file.path}>
+                      {displayPath(file.path)} ({file.type})
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           )}
