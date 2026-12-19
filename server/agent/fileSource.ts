@@ -13,6 +13,8 @@ const FIRST_READ_BYTES = 50 * 1024 * 1024;
 const HEAD_BYTES = 256;
 /** A program may still write in a file just renamed: it is left once quiet for this long */
 const QUIET_MS = 30_000;
+/** Two writes closer than the clock of the file system leave the same date: a newer file is always read */
+const SETTLED_MS = 1_000;
 const NEWLINE = 0x0a;
 
 interface FileCursor {
@@ -43,7 +45,9 @@ function openExact(file: string): OpenFile {
     }
 }
 
-function readAt(fd: number, offset: number, length: number): Buffer {
+function readAt(fd: number, offset: number, wanted: number): Buffer {
+    // No larger than what is there: most logs have nothing new, and memory is slow to clear
+    const length = Math.max(0, Math.min(wanted, fs.fstatSync(fd).size - offset));
     const buffer = Buffer.alloc(length);
     let done = 0;
     while (done < length) {
@@ -57,6 +61,9 @@ function readAt(fd: number, offset: number, length: number): Buffer {
 const hashHead = (fd: number, bytes: number): string => createHash('sha256').update(readAt(fd, 0, bytes)).digest('hex');
 
 const isSame = (stat: fs.Stats, cursor: FileCursor): boolean => stat.dev === cursor.dev && stat.ino === cursor.ino;
+
+/** Changes with any write, truncation or replacement of the file */
+const stateOf = (stat: fs.Stats, { offset, head }: FileCursor): string => [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs, offset, head].join(' ');
 
 function cursorAt({ fd, stat }: OpenFile, offset: number): FileCursor {
     const headBytes = Math.min(HEAD_BYTES, offset);
@@ -84,16 +91,28 @@ function readAfterLoss(file: OpenFile, offset: number, text: string): Block {
 export class FileSource implements Source {
     /** Kept open, so that a file renamed, compressed or deleted can still be read to its end */
     private held: OpenFile | null = null;
+    /** State of the file, and place in it, when there was nothing new */
+    private idle = '';
 
     constructor(readonly pluginId: string, readonly logType: string, readonly originPath: string) {}
 
     async read(cursor: unknown): Promise<Block | null> {
+        const from = cursor as FileCursor | null;
+        if (from && this.idle !== '' && this.idle === this.stateNow(from)) return null;
         const current = this.openCurrent();
         try {
-            return this.next(current, cursor as FileCursor | null);
+            const block = this.next(current, from);
+            const settled = !block && from && current && isSame(current.stat, from) && Date.now() - current.stat.mtimeMs > SETTLED_MS;
+            this.idle = settled ? stateOf(current.stat, from) : '';
+            return block;
         } finally {
             if (current && current !== this.held) fs.closeSync(current.fd);
         }
+    }
+
+    private stateNow(cursor: FileCursor): string | null {
+        const stat = fs.lstatSync(this.originPath, { throwIfNoEntry: false });
+        return stat ? stateOf(stat, cursor) : null;
     }
 
     /** The log is not followed any more: a deleted file kept open would still take its room */
