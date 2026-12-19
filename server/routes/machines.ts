@@ -3,6 +3,7 @@
  *
  * /api/machines              GET     machines, certificate of the receiver, hash of the agent installer
  * /api/machines/code         POST    { name } one-time code, 15 minutes, for a new machine or a known one
+ * /api/machines/:id          PUT     { name } new name, its logs and its access stay
  * /api/machines/:id/revoke   POST    refuses what the machine sends from now on, its logs stay
  * /api/machines/:id          DELETE  removes the machine, its logs and its statistics
  */
@@ -51,6 +52,18 @@ router.post('/code', autoLog('machine', 'enroll-code'), asyncHandler(async (req:
         return;
     }
     res.json({ success: true, result: { ok: true, ...remoteAgents.createEnrollCode(name) } });
+}));
+
+router.put('/:id', autoLog('machine', 'rename', (req) => String(req.params.id)), asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const { name } = (req.body ?? {}) as { name?: unknown };
+    const machine = remoteLogStore.findMachine(String(req.params.id));
+    if (!machine) {
+        res.json(UNKNOWN);
+        return;
+    }
+    const valid = typeof name === 'string' && NAME_RE.test(name);
+    const error = valid ? 'NAME_TAKEN' : 'INVALID_NAME';
+    res.json({ success: true, result: valid && remoteLogStore.renameMachine(machine.id, name) ? { ok: true } : { ok: false, error } });
 }));
 
 router.post('/:id/revoke', autoLog('machine', 'revoke', (req) => String(req.params.id)), asyncHandler(async (req: AuthenticatedRequest, res) => {

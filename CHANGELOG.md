@@ -5,6 +5,19 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-12-19
+
+### For users
+
+- **Administration > Machines:** one window to add a machine or to change it: name, code, install command, refusal, removal. The command and the code are shown one after the other, and the window says when the machine is allowed.
+- **Administration > Machines:** a machine can be renamed, and the log folders to send (Nginx Proxy Manager for example) can be typed: they are added to the command.
+- **Copy buttons** of commands and codes now work when LogviewR is opened by its IP, over HTTP.
+
+### Technical
+
+- `PUT /api/machines/:id` renames a machine. Adding a machine with a name already used is refused: it would have stopped the access of the known one.
+- The install command works in a folder of its own.
+
 ## [0.21.0] - 2026-12-19
 
 ### For users

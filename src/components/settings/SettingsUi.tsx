@@ -224,7 +224,7 @@ export const CollapsibleCard: React.FC<{
  * Large window over the page (plugin options...): closes on Escape or a click on the backdrop;
  * the content brings its own title bar and close button. Scrolls inside, the page stays put.
  */
-export const SettingsModal: React.FC<{ label: string; onClose: () => void; children: React.ReactNode }> = ({ label, onClose, children }) => {
+export const SettingsModal: React.FC<{ label: string; onClose: () => void; children: React.ReactNode; narrow?: boolean }> = ({ label, onClose, children, narrow }) => {
     React.useEffect(() => {
         const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); };
         globalThis.addEventListener('keydown', onKey);
@@ -237,7 +237,7 @@ export const SettingsModal: React.FC<{ label: string; onClose: () => void; child
             className="fixed inset-0 z-[10000] flex items-start justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto"
             onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
         >
-            <div role="dialog" aria-modal="true" aria-label={label} className="relative w-full max-w-[96rem] my-auto rounded-xl border lv-border lv-card shadow-2xl p-4 sm:p-5">
+            <div role="dialog" aria-modal="true" aria-label={label} className={`relative w-full ${narrow ? 'max-w-2xl' : 'max-w-[96rem]'} my-auto rounded-xl border lv-border lv-card shadow-2xl p-4 sm:p-5`}>
                 {children}
             </div>
         </div>,

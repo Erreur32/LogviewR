@@ -23,9 +23,11 @@ Il écoute sur le port 7501. Gardez ce port sur le réseau local ou un VPN, jama
 
 ## 2. Ajouter une machine
 
-1. Dans LogviewR, ouvrez **Administration > Machines**, tapez un nom, puis **Créer un code**.
-2. Vérifiez l'adresse de LogviewR telle que la machine la voit.
-3. Sur la machine, en root, collez la commande affichée. Elle demande le code, valable une fois pendant 15 minutes.
+1. Dans LogviewR, ouvrez **Administration > Machines**, puis **Ajouter une machine**. Tapez un nom, puis **Créer un code**.
+2. Vérifiez l'adresse de LogviewR telle que la machine la voit. Indiquez les dossiers de logs si les dossiers habituels ne suffisent pas.
+3. Sur la machine, en root, collez la commande. Quand elle demande le code, collez le code, valable une fois pendant 15 minutes.
+
+La fenêtre dit quand la machine est autorisée. **Modifier**, sur la ligne d'une machine, ouvre la même fenêtre : nom, nouveau code, refus, suppression.
 
 Il faut systemd, OpenSSL 3, `curl` et un processeur Intel/AMD ou ARM 64 bits (Debian 12, Ubuntu 22.04 ou plus récent). L'agent prend environ 120 Mo sur le disque.
 
@@ -68,7 +70,7 @@ Avant l'envoi, l'agent masque les formes habituelles : `token=`, `password=`, `a
 ## Mettre à jour, retirer
 
 - **Mettre à jour :** sans nouveau code. Prenez l'installeur de la nouvelle version et lancez `sh install-agent.sh --version X.Y.Z --upgrade`. Les agents ne se mettent jamais à jour seuls, et une version plus ancienne est refusée.
-- **Refuser une machine :** **Administration > Machines**, cercle barré. Ses logs restent.
+- **Refuser une machine :** **Administration > Machines**, **Modifier**, puis **Refuser**. Ses logs restent.
 - **Retirer l'agent :** `sh install-agent.sh --uninstall`. Ses réglages sont mis de côté, pas effacés.
 
 Sauvegardez `data/remote/tls/receiver.pem` : sans lui, il faut réinscrire tous les agents.

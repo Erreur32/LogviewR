@@ -73,7 +73,7 @@ describe('administration of the machines', () => {
         (await call('GET')).result.machines?.find((machine) => machine.id === id);
 
     it('is for administrators only', async () => {
-        for (const [method, route] of [['GET', ''], ['POST', '/code'], ['POST', '/0000000000000000/revoke'], ['DELETE', '/0000000000000000']]) {
+        for (const [method, route] of [['GET', ''], ['POST', '/code'], ['POST', '/0000000000000000/revoke'], ['PUT', '/0000000000000000'], ['DELETE', '/0000000000000000']]) {
             assert.equal((await call(method, route, method === 'GET' ? undefined : { name: 'x' }, 'bob')).status, 403, method + route);
         }
     });
@@ -101,6 +101,18 @@ describe('administration of the machines', () => {
         assert.equal(await listed(machineId), undefined);
         assert.equal(fs.existsSync(path.join(dir, machineId)), false);
         assert.equal((getDatabase().prepare('SELECT COUNT(*) AS n FROM log_daily_stats').get() as { n: number }).n, 0);
+    });
+
+    it('renames a machine, except to the name of another one', async () => {
+        const { machineId = '', code = '' } = (await call('POST', '/code', { name: 'old name' })).result;
+        const access = remoteAgents.enroll(code);
+        await call('POST', '/code', { name: 'other' });
+        assert.equal((await call('PUT', `/${machineId}`, { name: 'new name' })).result.ok, true);
+        assert.deepEqual([(await listed(machineId))?.name, remoteAgents.isAllowed(machineId, access?.secret ?? '')], ['new name', true]);
+        assert.equal((await call('PUT', `/${machineId}`, { name: 'other' })).result.error, 'NAME_TAKEN');
+        assert.equal((await call('PUT', `/${machineId}`, { name: '<b>' })).result.error, 'INVALID_NAME');
+        assert.equal((await call('PUT', '/0000000000000000', { name: 'x' })).result.error, 'UNKNOWN_MACHINE');
+        assert.equal((await listed(machineId))?.name, 'new name');
     });
 
     it('refuses odd names and unknown machines', async () => {
