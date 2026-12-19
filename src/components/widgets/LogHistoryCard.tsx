@@ -6,6 +6,7 @@
  * starred from here. Clicking an entry opens it in the log viewer.
  */
 
+import { dateLocale } from '../../utils/dateLocale';
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { History, FileText, Star } from 'lucide-react';
@@ -44,13 +45,13 @@ function loadHistoryFromStorage(): LogFileHistoryEntry[] {
         const raw = localStorage.getItem(LOGFILE_HISTORY_KEY);
         if (!raw) return [];
         const parsed = JSON.parse(raw) as LogFileHistoryEntry[];
-        return Array.isArray(parsed) ? parsed.slice(0, MAX_ENTRIES) : [];
+        return Array.isArray(parsed) ? parsed : [];
     } catch {
         return [];
     }
 }
 
-const formatDate = (ts: number) => new Date(ts).toLocaleString('fr-FR', {
+const formatDate = (ts: number) => new Date(ts).toLocaleString(dateLocale(), {
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',
@@ -64,7 +65,7 @@ export const LogHistoryCard: React.FC<LogHistoryCardProps> = ({ onOpenLog, machi
     const [tab, setTab] = useState<QuickTab | null>(null);
     const allFavorites = useFavoritesStore(s => s.favorites);
     const isShown = ({ filePath }: { filePath: string }) => isOnMachine(filePath, machineId);
-    const history = allHistory.filter(isShown);
+    const history = allHistory.filter(isShown).slice(0, MAX_ENTRIES);
     const favorites = allFavorites.filter(isShown);
     const loadFavorites = useFavoritesStore(s => s.load);
 

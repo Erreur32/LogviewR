@@ -228,7 +228,7 @@ export const Header: React.FC<HeaderProps> = ({
     if (!pluginId || !pluginName) return;
     setLogFileHistory((prev) => {
       const existing = prev.find((e) => e.filePath === filePath && e.pluginId === pluginId);
-      const viewCount = (existing?.viewCount ?? 1) + 1;
+      const viewCount = (existing ? existing.viewCount ?? 1 : 0) + 1;
       const entry: LogFileHistoryEntry = {
         filePath,
         logType,
@@ -244,6 +244,16 @@ export const Header: React.FC<HeaderProps> = ({
       return next;
     });
   }, [pluginId, pluginName]);
+
+  // Every log displayed counts, however it was opened. Its file is in the list once the page has really opened it.
+  const displayedLogRef = useRef('');
+  useEffect(() => {
+    if (pageType !== 'log-viewer' || !selectedFilePath || !logType || !availableFiles?.some((file) => file.path === selectedFilePath)) return;
+    const displayed = `${pluginId}:${selectedFilePath}`;
+    if (displayedLogRef.current === displayed) return;
+    displayedLogRef.current = displayed;
+    addToLogFileHistory(lastingPath(availableFiles, selectedFilePath), logType);
+  }, [pageType, pluginId, selectedFilePath, logType, availableFiles, addToLogFileHistory]);
 
   const clearLogFileHistory = useCallback(() => {
     setLogFileHistory([]);
@@ -591,10 +601,7 @@ export const Header: React.FC<HeaderProps> = ({
           onClose={() => setIsFileSelectorModalOpen(false)}
           files={availableFiles}
           selectedFilePath={selectedFilePath}
-          onFileSelect={(filePath, logType) => {
-            addToLogFileHistory(lastingPath(availableFiles, filePath), logType);
-            onFileSelect?.(filePath, logType);
-          }}
+          onFileSelect={(filePath, logType) => onFileSelect?.(filePath, logType)}
           pluginName={pluginName}
           pluginId={pluginId}
         />

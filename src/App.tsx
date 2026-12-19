@@ -5,16 +5,11 @@ import { MachineSelect } from './components/ui/MachineSelect';
 import { ALL_MACHINES } from './stores/machinesStore';
 import { Header, Footer, type PageType } from './components/layout';
 import {
-  Card,
-  BarChart,
-  DevicesList,
-  HistoryLog,
   LogHistoryCard,
   DashboardSearchCard,
   LargestFilesCard,
   QuickPluginStatsCard
 } from './components/widgets';
-import { ActionButton, UnsupportedFeature } from './components/ui';
 import { UserLoginModal, UserRegistrationModal } from './components/modals';
 
 // ── URL-based navigation (React Router) ─────────────────────────────────────
@@ -88,14 +83,17 @@ import { useAnimationParameters, AnimationParametersContext } from './hooks/useA
 import { AnimatedBackground } from './components/AnimatedBackground';
 
 // Loading component for lazy-loaded pages
-const PageLoader = () => (
+const PageLoader = () => {
+    const { t } = useTranslation();
+    return (
   <div className="flex items-center justify-center min-h-[400px]">
     <div className="text-center">
       <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-      <p className="text-gray-400 text-sm">Chargement...</p>
+      <p className="text-gray-400 text-sm">{t('common.loading')}</p>
     </div>
   </div>
 );
+};
 
 const App: React.FC = () => {
   const { t } = useTranslation();
@@ -402,7 +400,7 @@ const App: React.FC = () => {
       <div className="min-h-screen bg-theme-primary flex items-center justify-center">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-          <p className="text-gray-400">Chargement...</p>
+          <p className="text-gray-400">{t('common.loading')}</p>
         </div>
       </div>
     );

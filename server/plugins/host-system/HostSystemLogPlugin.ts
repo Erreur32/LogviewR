@@ -854,7 +854,7 @@ export class HostSystemLogPlugin extends BasePlugin implements LogSourcePlugin {
                     type: 'custom',
                     enabled: false,
                     customParserConfig: {
-                        regex: '' // Doit être défini par l'utilisateur
+                        regex: '' // To be set by the user
                     },
                     detected: true
                 });

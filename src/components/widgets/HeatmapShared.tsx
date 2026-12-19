@@ -3,6 +3,7 @@
  * legend and the follow-mouse tooltip portal, both parameterized by the heatmap's RGB accent.
  */
 
+import { useTranslation } from 'react-i18next';
 import React from 'react';
 import { createPortal } from 'react-dom';
 
@@ -10,9 +11,11 @@ interface HeatmapLegendProps {
     cellRgb: string;
 }
 
-export const HeatmapLegend: React.FC<HeatmapLegendProps> = ({ cellRgb }) => (
+export const HeatmapLegend: React.FC<HeatmapLegendProps> = ({ cellRgb }) => {
+    const { t } = useTranslation();
+    return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem', marginTop: '.5rem', fontSize: '.68rem', color: '#6b7280' }}>
-        <span>Moins</span>
+        <span>{t('charts.less')}</span>
         {[0, 0.25, 0.5, 0.75, 1].map(v => (
             <div key={v} style={{
                 width: 13, height: 13,
@@ -20,9 +23,10 @@ export const HeatmapLegend: React.FC<HeatmapLegendProps> = ({ cellRgb }) => (
                 borderRadius: 2, flexShrink: 0,
             }} />
         ))}
-        <span>Plus</span>
+        <span>{t('charts.more')}</span>
     </div>
 );
+};
 
 export interface HeatmapTip {
     x: number;

@@ -50,11 +50,11 @@ export const LogPluginStatsCard: React.FC<LogPluginStatsCardProps> = ({
                 setStats(response.result);
                 setIsLoading(false);
             } else {
-                setError(response.error?.message || 'Failed to load stats');
+                setError(response.error?.message || t('common.errors.loadFailed'));
                 setIsLoading(false);
             }
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Failed to load stats');
+            setError(err instanceof Error ? err.message : t('common.errors.loadFailed'));
             setIsLoading(false);
         }
     }, [pluginId, machineId]);

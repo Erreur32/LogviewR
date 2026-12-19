@@ -10,6 +10,7 @@ import { UserRepository, type User, type CreateUserInput } from '../database/mod
 import { logger } from '../utils/logger.js';
 import crypto from 'node:crypto';
 import { getDatabase } from '../database/connection.js';
+import { createError } from '../middleware/errorHandler.js';
 
 /** `openssl rand -base64 32` gives 44 characters; anything under 32 is easy to brute-force offline */
 export const MIN_JWT_SECRET_LENGTH = 32;
@@ -399,8 +400,8 @@ export class AuthService {
      * Change user password
      */
     async changePassword(userId: number, oldPassword: string, newPassword: string): Promise<boolean> {
-        if (!newPassword || newPassword.length < 8) throw new Error('Le nouveau mot de passe doit contenir au moins 8 caractères');
-        if (newPassword.length > 72) throw new Error('Le mot de passe ne peut pas dépasser 72 caractères');
+        if (!newPassword || newPassword.length < 8) throw createError('Password must be at least 8 characters', 400, 'PASSWORD_TOO_SHORT');
+        if (newPassword.length > 72) throw createError('Password cannot exceed 72 characters', 400, 'PASSWORD_TOO_LONG');
 
         const user = UserRepository.findById(userId);
         if (!user) {
@@ -410,7 +411,7 @@ export class AuthService {
         // Verify old password
         const valid = await this.verifyPassword(oldPassword, user.passwordHash);
         if (!valid) {
-            throw new Error('Current password is incorrect');
+            throw createError('Current password is incorrect', 400, 'WRONG_PASSWORD');
         }
 
         // Hash new password

@@ -7,6 +7,7 @@
  * full-width card holding the event list.
  */
 
+import { dateLocale } from '../utils/dateLocale';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Filter, RefreshCw, AlertCircle, Info, AlertTriangle, Trash2, Loader2, SlidersHorizontal, Wrench, ListChecks } from 'lucide-react';
@@ -80,7 +81,7 @@ export const LogsManagementSection: React.FC = () => {
 
     const formatDate = (timestamp: string) => {
         const date = new Date(timestamp);
-        return date.toLocaleString('fr-FR', {
+        return date.toLocaleString(dateLocale(), {
             day: '2-digit',
             month: '2-digit',
             year: 'numeric',

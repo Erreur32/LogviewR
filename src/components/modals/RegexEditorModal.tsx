@@ -128,7 +128,7 @@ export const RegexEditorModal: React.FC<RegexEditorModalProps> = ({
                 }
                 onClose();
             } else {
-                setError(response.error?.message || 'Erreur lors de la sauvegarde');
+                setError(response.error?.message || t('common.errors.saveFailed'));
             }
         } catch (err) {
             setError(err instanceof Error ? err.message : t('regex.editorSaveError'));

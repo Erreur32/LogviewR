@@ -8,6 +8,7 @@
  * Layout follows /settings/analysis: one card per topic, controls in the fixed right column.
  */
 
+import { dateLocale } from '../utils/dateLocale';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -295,7 +296,7 @@ export const AppLogsSection: React.FC = () => {
 
     const formatTimestamp = (timestamp: string) => {
         const date = new Date(timestamp);
-        return date.toLocaleTimeString('fr-FR', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        return date.toLocaleTimeString(dateLocale(), { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
     };
 
     const filteredLogs = useMemo(() => {

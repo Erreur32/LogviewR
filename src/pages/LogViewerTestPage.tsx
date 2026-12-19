@@ -5,10 +5,12 @@
  */
 
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useLogViewerStore, type LogEntry as StoreLogEntry } from '../stores/logViewerStore.js';
 import { api } from '../api/client.js';
 
 export function LogViewerTestPage() {
+    const { t } = useTranslation();
     const {
         selectedPluginId,
         selectedFileId,
@@ -50,7 +52,7 @@ export function LogViewerTestPage() {
                     setAvailableFiles(response.result.files);
                 }
             } catch (err) {
-                setError(err instanceof Error ? err.message : 'Failed to load files');
+                setError(err instanceof Error ? err.message : t('logTest.filesFailed'));
             } finally {
                 setLoading(false);
             }
@@ -83,7 +85,7 @@ export function LogViewerTestPage() {
                     }
                 }
             } catch (err) {
-                setError(err instanceof Error ? err.message : 'Failed to load logs');
+                setError(err instanceof Error ? err.message : t('logTest.logsFailed'));
             } finally {
                 setLoading(false);
             }
@@ -94,17 +96,17 @@ export function LogViewerTestPage() {
 
     return (
         <div className="p-6">
-            <h1 className="text-2xl font-bold mb-4">Log Viewer Test</h1>
+            <h1 className="text-2xl font-bold mb-4">{t('logTest.title')}</h1>
 
             {/* Plugin Selection */}
             <div className="mb-4">
-                <label className="block mb-2">Select Plugin:</label>
+                <label className="block mb-2">{t('logTest.plugin')}</label>
                 <select
                     value={selectedPluginId || ''}
                     onChange={(e) => setSelectedPlugin(e.target.value || null)}
                     className="border rounded p-2"
                 >
-                    <option value="">-- Select Plugin --</option>
+                    <option value="">{t('logTest.choosePlugin')}</option>
                     {plugins.map((pluginId) => (
                         <option key={pluginId} value={pluginId}>
                             {pluginId}
@@ -116,11 +118,11 @@ export function LogViewerTestPage() {
             {/* Files List */}
             {selectedPluginId && (
                 <div className="mb-4">
-                    <h2 className="text-xl font-semibold mb-2">Available Files:</h2>
+                    <h2 className="text-xl font-semibold mb-2">{t('logTest.files')}</h2>
                     {isLoading ? (
-                        <p>Loading files...</p>
+                        <p>{t('common.loading')}</p>
                     ) : availableFiles.length === 0 ? (
-                        <p>No files found</p>
+                        <p>{t('logTest.noFile')}</p>
                     ) : (
                         <ul className="list-disc list-inside">
                             {availableFiles.map((file, index) => (
@@ -145,18 +147,18 @@ export function LogViewerTestPage() {
             {/* Error Display */}
             {error && (
                 <div className="mb-4 p-4 bg-red-100 border border-red-400 text-red-700 rounded">
-                    Error: {error}
+                    {t('logTest.error', { message: error })}
                 </div>
             )}
 
             {/* Logs Display */}
             {selectedFileId && (
                 <div className="mb-4">
-                    <h2 className="text-xl font-semibold mb-2">Logs:</h2>
+                    <h2 className="text-xl font-semibold mb-2">{t('logTest.logs')}</h2>
                     {isLoading ? (
-                        <p>Loading logs...</p>
+                        <p>{t('common.loading')}</p>
                     ) : logs.length === 0 ? (
-                        <p>No logs found</p>
+                        <p>{t('logTest.noLog')}</p>
                     ) : (
                         <div className="overflow-x-auto">
                             <table className="min-w-full border-collapse border border-gray-300">
@@ -182,7 +184,7 @@ export function LogViewerTestPage() {
                                 </tbody>
                             </table>
                             <p className="mt-2 text-sm text-gray-600">
-                                Showing {Math.min(50, logs.length)} of {logs.length} logs
+                                {t('logTest.shown', { shown: Math.min(50, logs.length), total: logs.length })}
                             </p>
                         </div>
                     )}

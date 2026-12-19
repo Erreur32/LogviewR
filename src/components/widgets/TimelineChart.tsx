@@ -4,6 +4,7 @@
  * Displays time-series data as bars or curve, with spaced date/time labels for readability.
  */
 
+import { useTranslation } from 'react-i18next';
 import React, { useMemo, useState } from 'react';
 import { BarChart2, TrendingUp } from 'lucide-react';
 import { MiniBarChart } from './BarChart';
@@ -177,6 +178,7 @@ export const TimelineChart: React.FC<TimelineChartProps> = ({
     barLabel = 'Barres',
     curveLabel = 'Courbe'
 }) => {
+    const { t } = useTranslation();
     const [mode, setMode] = useState<'bar' | 'curve'>('curve');
     const width = 100;
     const padding = 0;
@@ -203,7 +205,7 @@ export const TimelineChart: React.FC<TimelineChartProps> = ({
     if (!data || data.length === 0) {
         return (
             <div className="h-32 flex items-center justify-center text-gray-500 text-sm">
-                No data
+                {t('charts.noData')}
             </div>
         );
     }

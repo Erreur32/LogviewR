@@ -6,6 +6,7 @@
  * and method/status distribution charts.
  */
 
+import { dateLocale } from '../utils/dateLocale';
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
     ChevronLeft,
@@ -606,7 +607,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
         try {
             const f = new Date(from);
             const t = new Date(to);
-            return `${f.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} → ${t.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`;
+            return `${f.toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' })} → ${t.toLocaleString(dateLocale(), { dateStyle: 'short', timeStyle: 'short' })}`;
         } catch {
             return '—';
         }

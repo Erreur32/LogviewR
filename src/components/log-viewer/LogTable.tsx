@@ -5,6 +5,7 @@
  * Avec tri adaptatif, statistiques et formatage amélioré
  */
 
+import { dateLocale } from '../../utils/dateLocale';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowUp, ArrowDown, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Archive, ShieldAlert, Search, X } from 'lucide-react';
 import { DomainInitial } from '../ui/DomainInitial';
@@ -566,7 +567,7 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                     const [, user, cmdType, command] = cronMatch;
                     return (
                         <div className="inline-flex items-center gap-1.5">
-                            <Tooltip content={`Utilisateur : ${user}`}>
+                            <Tooltip content={`${t('logTable.user')}: ${user}`}>
                                 <span
                                     className="px-1.5 py-0.5 text-xs font-medium cursor-help"
                                     style={getUserBadgeStyle(user)}
@@ -574,7 +575,7 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                                     {user}
                                 </span>
                             </Tooltip>
-                            <Tooltip content={`Type de commande : ${cmdType}`}>
+                            <Tooltip content={`${t('logTable.commandType')}: ${cmdType}`}>
                                 <span className="px-1.5 py-0.5 rounded text-xs bg-cyan-500/20 text-cyan-300 font-medium cursor-help">
                                     {cmdType}
                                 </span>
@@ -598,13 +599,13 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                     
                     return (
                         <div className="inline-flex items-center gap-1.5">
-                            <Tooltip content={`Type de service : ${serviceType}`}>
+                            <Tooltip content={`${t('logTable.serviceType')}: ${serviceType}`}>
                                 <span className="px-1.5 py-0.5 rounded text-xs bg-orange-500/20 text-orange-300 font-medium cursor-help">
                                     {serviceType}
                                 </span>
                             </Tooltip>
                             {extractedUser && (
-                                <Tooltip content={`Utilisateur : ${extractedUser}`}>
+                                <Tooltip content={`${t('logTable.user')}: ${extractedUser}`}>
                                     <span
                                         className="px-1.5 py-0.5 text-xs font-medium cursor-help"
                                         style={getUserBadgeStyle(extractedUser)}
@@ -665,7 +666,7 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                 }
                 
                 const timestampStyle = getTimestampStyle(date);
-                const formattedDate = date.toLocaleString('fr-FR', {
+                const formattedDate = date.toLocaleString(dateLocale(), {
                     day: '2-digit',
                     month: '2-digit',
                     year: 'numeric',
@@ -674,7 +675,7 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                     second: '2-digit'
                 });
                 return (
-                    <Tooltip content={`Horodatage : ${formattedDate}`}>
+                    <Tooltip content={`${t('logTable.timestamp')}: ${formattedDate}`}>
                         <span 
                             className="font-mono text-xs px-1.5 py-0.5 rounded cursor-help"
                             style={timestampStyle}
@@ -780,7 +781,7 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                         </Tooltip>
                     );
                 }
-                return <span className="text-gray-300">{Number(value).toLocaleString('fr-FR')}</span>;
+                return <span className="text-gray-300">{Number(value).toLocaleString(dateLocale())}</span>;
             
             case 'badge':
                 if (column === 'level' || column === 'severity') {
@@ -896,7 +897,7 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                             const cleanLevel = level.trim();
                             
                             return (
-                                <Tooltip content={`Tag : ${cleanTagName}${pid ? ` (PID: ${pid})` : ''}${cleanLevel ? ` - Niveau: ${cleanLevel}` : ''}`}>
+                                <Tooltip content={`Tag : ${cleanTagName}${pid ? ` (PID: ${pid})` : ''}${cleanLevel ? ` - ${t('logTable.level')}: ${cleanLevel}` : ''}`}>
                                     <span className="inline-flex items-center gap-1.5 cursor-help">
                                         <span className="px-1.5 py-0.5 rounded text-xs bg-purple-500/20 text-purple-300 font-medium">
                                             {cleanTagName}
@@ -933,7 +934,7 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                     if (userValue && userValue.trim() !== '' && userValue !== 'undefined' && userValue !== 'null') {
                         const userStyle = getUserBadgeStyle(userValue);
                         return (
-                            <Tooltip content={`Utilisateur : ${userValue}`}>
+                            <Tooltip content={`${t('logTable.user')}: ${userValue}`}>
                                 <span
                                     className="px-1.5 py-0.5 text-xs cursor-help"
                                     style={userStyle}
@@ -978,7 +979,7 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                 if (column === 'url' || column === 'urlPath') {
                     const str = String(value);
                     return (
-                        <Tooltip content={`URL complète : ${str}`} wrap>
+                        <Tooltip content={`${t('logTable.fullUrl')}: ${str}`} wrap>
                             <span className="text-gray-300 cursor-help">
                                 {str}
                             </span>
@@ -1000,7 +1001,7 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
             <div className={`flex items-center justify-center p-12 ${className}`}>
                 <div className="flex flex-col items-center gap-3">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-cyan-500"></div>
-                    <div className="text-gray-400">Chargement des logs...</div>
+                    <div className="text-gray-400">{t('logTable.loading')}</div>
                 </div>
             </div>
         );
@@ -1042,7 +1043,7 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                             <FavoriteStar pluginId={pluginId} filePath={selectedFilePath} logType={logType} />
                         )}
                         {npmDomainForFile && (
-                            <Tooltip content={`Domaine NPM (proxy_host.domain_names)`}>
+                            <Tooltip content={t('logTable.npmDomain')}>
                                 <span className="flex items-center gap-1 text-xs text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 rounded px-1.5 py-0.5 cursor-help">
                                     <DomainInitial domain={npmDomainForFile} size={12} />
                                     <span className="font-mono">{npmDomainForFile}</span>
@@ -1069,7 +1070,7 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                     )}
                     <Tooltip content={t('logViewer.totalLinesTooltip')}>
                         <span className="cursor-help">
-                            {t('logViewer.table.lines', { count: stats.total, formatted: stats.total.toLocaleString('fr-FR') })}
+                            {t('logViewer.table.lines', { count: stats.total, formatted: stats.total.toLocaleString(dateLocale()) })}
                         </span>
                     </Tooltip>
                     <span aria-hidden="true" className="text-gray-600">·</span>
@@ -1168,21 +1169,21 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                         <div className="text-amber-400/90 text-lg font-medium mb-2">
                             {isSearchNoResults
                                 ? (filters?.search
-                                    ? `Aucun résultat pour « ${filters.search} »`
-                                    : 'Aucun résultat pour les filtres sélectionnés')
-                                : 'Aucun log disponible'}
+                                    ? t('logTable.noMatchFor', { search: filters.search })
+                                    : t('logTable.noMatch'))
+                                : t('logTable.noLog')}
                         </div>
                         <div className="text-gray-500 text-sm">
                             {isSearchNoResults
-                                ? 'Modifiez la recherche ou les filtres pour afficher des logs.'
-                                : 'Les logs correspondant aux filtres sélectionnés seront affichés ici.'}
+                                ? t('logTable.changeFilters')
+                                : t('logTable.willShow')}
                         </div>
                         {isSearchNoResults && filters && onFiltersChange && (
                             <button
                                 onClick={() => onFiltersChange({ search: undefined })}
                                 className="mt-4 px-4 py-2 rounded-lg border border-cyan-500/50 bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 transition-colors text-sm"
                             >
-                                Effacer la recherche
+                                {t('logTable.clearSearch')}
                             </button>
                         )}
                     </div>

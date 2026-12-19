@@ -43,6 +43,25 @@ export function viewToOpen(services: MachineServices, machineId: string, pluginI
     return other ? { machineId: other, pluginId } : { machineId, pluginId: services[machineId][0] };
 }
 
+/**
+ * The first logs of a list already sorted, with a fair share for each machine: the logs of a busy
+ * one would otherwise hide all the others. The order is kept.
+ */
+export function shareOfEach<T extends { path: string }>(sorted: T[], count: number): T[] {
+    const byMachine = new Map<string, T[]>();
+    for (const file of sorted) {
+        const id = machineIdOf(file.path);
+        byMachine.set(id, [...(byMachine.get(id) ?? []), file]);
+    }
+    const share = Math.floor(count / Math.max(byMachine.size, 1));
+    const kept = new Set([...byMachine.values()].flatMap((files) => files.slice(0, share)));
+    for (const file of sorted) {
+        if (kept.size >= count) break;
+        kept.add(file);
+    }
+    return sorted.filter((file) => kept.has(file));
+}
+
 const CHOICE_KEY = 'logviewr_machine';
 const MACHINE_ID_RE = /^[a-f0-9]{16}$/;
 

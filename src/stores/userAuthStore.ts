@@ -5,6 +5,7 @@
  * This is separate from the Freebox auth store
  */
 
+import i18n from '../i18n';
 import { create } from 'zustand';
 import { api } from '../api/client';
 import type { ApiResponse } from '../types/api';
@@ -106,8 +107,8 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
                 set({
                     isLoading: false,
                     error: isAuthError 
-                        ? 'Nom d\'utilisateur ou mot de passe incorrect'
-                        : (response.error?.message || 'Erreur de connexion')
+                        ? i18n.t('apiErrors.badLogin')
+                        : (response.error?.message || i18n.t('apiErrors.login'))
                 });
                 return false;
             }
@@ -128,8 +129,8 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
             
             // Check if it's a network error (only if not an auth error)
             const isNetworkError = !isAuthError && (
-                errorMessage.includes('Impossible de contacter') ||
-                errorMessage.includes('serveur') ||
+                errorCode === 'NETWORK_ERROR' ||
+                errorCode === 'CONNECTION_REFUSED' ||
                 errorMessage.includes('network') ||
                 errorMessage.includes('ECONNREFUSED') ||
                 errorMessage.includes('Failed to fetch') ||
@@ -140,10 +141,10 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
             set({
                 isLoading: false,
                 error: isAuthError 
-                    ? 'Nom d\'utilisateur ou mot de passe incorrect'
+                    ? i18n.t('apiErrors.badLogin')
                     : (isNetworkError 
-                        ? 'Impossible de contacter le serveur. Vérifiez votre connexion réseau.'
-                        : (error instanceof Error ? error.message : 'Erreur de connexion'))
+                        ? i18n.t('apiErrors.unreachable')
+                        : (error instanceof Error ? error.message : i18n.t('apiErrors.login')))
             });
             return false;
         }

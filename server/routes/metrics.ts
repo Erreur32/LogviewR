@@ -310,7 +310,7 @@ router.post('/mqtt/config', requireAuth, requireAdmin,
         };
         mqttService.saveConfig(updated);
         await mqttService.restart();
-        res.json({ success: true, result: updated, message: 'Configuration MQTT mise à jour' });
+        res.json({ success: true, result: updated, message: 'MQTT configuration updated' });
     })
 );
 
@@ -318,7 +318,7 @@ router.post('/mqtt/config', requireAuth, requireAdmin,
 router.post('/mqtt/test', requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
     const config = { ...mqttService.getConfig(), ...(req.body as Partial<MqttConfig>) };
     const result = await mqttService.testConnection(config as MqttConfig);
-    if (!result.ok) throw createError(result.message, 502, 'MQTT_TEST_FAILED');
+    if (!result.ok) throw createError(result.message, 502, 'MQTT_TEST_FAILED', { reason: result.message });
     res.json({ success: true, message: result.message });
 }));
 
@@ -327,11 +327,11 @@ router.post('/mqtt/publish', requireAuth, requireAdmin,
     autoLog('metrics.mqtt', 'publish-now'),
     asyncHandler(async (_req: AuthenticatedRequest, res) => {
         if (!mqttService.isConnected()) {
-            throw createError('MQTT non connecté — vérifiez la configuration', 503, 'MQTT_NOT_CONNECTED');
+            throw createError('MQTT is not connected: check the configuration', 503, 'MQTT_NOT_CONNECTED');
         }
         const config = mqttService.getConfig();
         await mqttService.publishStats(config);
-        res.json({ success: true, message: 'Stats publiées sur le broker MQTT' });
+        res.json({ success: true, message: 'Statistics published to the MQTT broker' });
     })
 );
 

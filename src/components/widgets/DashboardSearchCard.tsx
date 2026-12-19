@@ -152,10 +152,10 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                 setResult(res.result);
             } else {
                 const errMsg = (res as { error?: string | { message?: string } }).error;
-                setError(typeof errMsg === 'string' ? errMsg : errMsg?.message ?? 'Search failed');
+                setError(typeof errMsg === 'string' ? errMsg : errMsg?.message ?? t('dashboard.searchFailed'));
             }
         } catch (err) {
-            if (!isStale()) setError(err instanceof Error ? err.message : 'Search failed');
+            if (!isStale()) setError(err instanceof Error ? err.message : t('dashboard.searchFailed'));
         } finally {
             if (!isStale()) setIsSearching(false);
         }

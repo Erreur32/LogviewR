@@ -6,6 +6,8 @@
  * Modelled after the old Fail2ban stats heatmap.
  */
 
+import i18n from '../../i18n';
+import { useTranslation } from 'react-i18next';
 import React, { useMemo, useState } from 'react';
 import { useContainerWidth } from '../../hooks/useContainerWidth';
 import { fitHeatmapCellSize } from './heatmapCellSize';
@@ -32,12 +34,13 @@ const DEFAULT_COLOR      = '#10b981';
 
 export const HourDayHeatmap: React.FC<HourDayHeatmapProps> = ({
     data,
-    noDataText    = 'No data',
+    noDataText    = i18n.t('charts.noData'),
     dayLabels     = DEFAULT_DAY_LABELS,
     requestsLabel = 'Requests',
     cellRgb       = DEFAULT_RGB,
     accentColor   = DEFAULT_COLOR,
 }) => {
+    const { t } = useTranslation();
     const [tip, setTip] = useState<{ x: number; y: number; content: React.ReactNode } | null>(null);
 
     // Row height is derived the same way the calendar heatmap (HeatmapChart) sizes its cells from
@@ -120,11 +123,11 @@ export const HourDayHeatmap: React.FC<HourDayHeatmapProps> = ({
                                                 </div>
                                                 {cnt > 0 && (
                                                     <div style={{ fontSize: '.7rem', color: '#6b7280' }}>
-                                                        {Math.round(ratio * 100)}% du maximum
+                                                        {t('charts.shareOfMax', { percent: Math.round(ratio * 100) })}
                                                     </div>
                                                 )}
                                                 {cnt === 0 && (
-                                                    <div style={{ fontSize: '.7rem', color: '#6b7280' }}>Aucune requête</div>
+                                                    <div style={{ fontSize: '.7rem', color: '#6b7280' }}>{t('charts.noRequest')}</div>
                                                 )}
                                             </div>
                                         )});

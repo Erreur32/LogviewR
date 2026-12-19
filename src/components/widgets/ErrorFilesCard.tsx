@@ -19,6 +19,15 @@ import { formatBytes } from '../../utils/constants';
 import { displayPath, logFileName } from '../../utils/logPath';
 import { isOnMachine } from '../../stores/machinesStore';
 
+/** One step of the scan, as the server names it (errorSummaryService) */
+interface ErrorSummaryStep {
+    step: string;
+    pluginId: string;
+    filePath?: string;
+    size?: number;
+    count?: number;
+}
+
 export interface UniqueErrorSample {
     message: string;
     level: string;
@@ -117,7 +126,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ machineId, onOpe
     const [detailsFile, setDetailsFile] = useState<ErrorFileSummary | null>(null);
     const closeDetails = useCallback(() => setDetailsFile(null), []);
     const effectRunRef = useRef(0);
-    const [progressSteps, setProgressSteps] = useState<{ message: string; pluginId?: string; filePath?: string }[]>([]);
+    const [progressSteps, setProgressSteps] = useState<ErrorSummaryStep[]>([]);
     const [progressListCollapsed, setProgressListCollapsed] = useState(true);
     const [enableMorePluginsDismissed, setEnableMorePluginsDismissed] = useState(() => !!sessionStorage.getItem('dashboard.enableMorePluginsDismissed'));
     const [analyzingFilePath, setAnalyzingFilePath] = useState<string | null>(null);
@@ -159,7 +168,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ machineId, onOpe
                 scannedAt: Date.now() - (res.cacheAgeMs ?? 0)
             });
             } else {
-                setError(response.error?.message ?? 'Failed to load error summary');
+                setError(response.error?.message ?? t('dashboard.errorSummaryFailed'));
             }
         } catch (err) {
             if (isDev) {
@@ -167,8 +176,8 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ machineId, onOpe
             }
             const isAbort = err instanceof Error && err.name === 'AbortError';
             setError(isAbort
-                ? (t('dashboard.errorSummaryTimeout') ?? 'Request timed out. Reduce check depth or file count in Settings > Analysis.')
-                : (err instanceof Error ? err.message : 'Failed to load error summary'));
+                ? t('dashboard.errorSummaryTimeout')
+                : (err instanceof Error ? err.message : t('dashboard.errorSummaryFailed')));
         } finally {
             clearTimeout(timeoutId);
             setIsLoading(false);
@@ -264,7 +273,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ machineId, onOpe
         if (!isLoading || data !== null) return;
         setProgressSteps([]);
         const poll = () => {
-            api.get<{ steps: { message: string; pluginId?: string; filePath?: string }[] }>('/api/log-viewer/error-summary/progress')
+            api.get<{ steps: ErrorSummaryStep[] }>('/api/log-viewer/error-summary/progress')
                 .then((res) => {
                     if (res.success && res.result?.steps?.length) {
                         setProgressSteps(res.result.steps);
@@ -314,14 +323,15 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ machineId, onOpe
                                     <>
                                         <ul className="space-y-1 text-sm text-gray-300 font-mono">
                                             {visibleSteps.map((step, i) => {
-                                                const m = step.message.match(/^(.*?)\s+(\([\d.]+\s*(?:MB|KB|B)(?:, \d+ erreurs)?\))$/);
+                                                const name = step.filePath ? logFileName(step.filePath) : step.pluginId;
+                                                const details = [
+                                                    step.size ? formatBytes(step.size) : '',
+                                                    step.step === 'done' ? t('dashboard.errorSummarySteps.errors', { count: step.count }) : '',
+                                                ].filter(Boolean).join(', ');
                                                 return (
-                                                    <li key={i} className="truncate" title={step.filePath ? displayPath(step.filePath) : step.message}>
-                                                        {m ? (
-                                                            <> {m[1]} <span className="text-yellow-400">{m[2]}</span></>
-                                                        ) : (
-                                                            step.message
-                                                        )}
+                                                    <li key={i} className="truncate" title={step.filePath ? displayPath(step.filePath) : undefined}>
+                                                        {t(`dashboard.errorSummarySteps.${step.step}`, { name, count: step.count })}
+                                                        {details && <span className="text-yellow-400"> ({details})</span>}
                                                     </li>
                                                 );
                                             })}
@@ -410,7 +420,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ machineId, onOpe
                                     setEnableMorePluginsDismissed(true);
                                 }}
                                 className="absolute right-2 top-2 p-1 rounded hover:bg-cyan-500/20 text-cyan-400/80 hover:text-cyan-300 transition-colors"
-                                title={t('common.close') || 'Fermer'}
+                                title={t('common.close')}
                             >
                                 <X size={16} />
                             </button>

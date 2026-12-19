@@ -13,6 +13,7 @@
  * state it also writes to (mcp_action_audit, mcp_last_seen).
  */
 
+import { dateLocale } from '../utils/dateLocale';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bot, Loader2, RefreshCw, CheckCircle, XCircle, AlertTriangle, Info, ShieldAlert, BookOpen, Key, Copy, Eye, EyeOff, Trash2, Globe, Activity, BarChart3, ListChecks, Filter } from 'lucide-react';
@@ -373,7 +374,7 @@ const AuditTab: React.FC = () => {
 
     useEffect(() => { loadAudit(); }, [loadAudit]);
 
-    const formatDate = (ms: number) => new Date(ms).toLocaleString('fr-FR', {
+    const formatDate = (ms: number) => new Date(ms).toLocaleString(dateLocale(), {
         day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit'
     });
 
@@ -548,7 +549,7 @@ const TokensTab: React.FC = () => {
         setTimeout(() => setCopied(false), 2000);
     };
 
-    const formatDate = (ms: number) => new Date(ms).toLocaleDateString('fr-FR', {
+    const formatDate = (ms: number) => new Date(ms).toLocaleDateString(dateLocale(), {
         day: '2-digit', month: '2-digit', year: 'numeric'
     });
 
