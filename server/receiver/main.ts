@@ -22,6 +22,8 @@ function setting(name: string, byDefault: number): number {
 
 const port = Number(process.env.RECEIVER_PORT || 7501);
 const kept = { days: setting('RECEIVER_RETENTION_DAYS', 30), bytesPerMachine: setting('RECEIVER_MAX_GB_PER_MACHINE', 2) * GB };
+// Several days always fit: a machine cannot push its past days out by sending a lot today
+RECEIVER_LIMITS.dayBytesPerMachine = kept.bytesPerMachine / 4;
 RECEIVER_LIMITS.freeDiskBytes = setting('RECEIVER_MIN_FREE_GB', 10) * GB;
 
 function clean(): void {
@@ -36,7 +38,7 @@ clean();
 setInterval(clean, CLEANING_MS).unref();
 
 const { key, cert, fingerprint } = loadReceiverTls();
-const server = createReceiver((handler) => createServer({ key, cert, minVersion: 'TLSv1.3' }, handler));
+const server = createReceiver((handler) => createServer({ key, cert, minVersion: 'TLSv1.3', handshakeTimeout: 10_000 }, handler));
 
 server.listen(port, process.env.RECEIVER_HOST || '0.0.0.0', () => {
     console.log(`[Receiver] Listening on port ${port}, certificate ${fingerprint}`);

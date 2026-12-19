@@ -95,9 +95,9 @@ export class FolderWatcher {
     }
 
     private isWanted(file: string, now: number): boolean {
-        const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-        if (!stat?.isFile() || now - stat.mtimeMs > FORGOTTEN_MS) return false;
         try {
+            const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+            if (!stat?.isFile() || now - stat.mtimeMs > FORGOTTEN_MS) return false;
             fs.accessSync(file, fs.constants.R_OK);
             return true;
         } catch {

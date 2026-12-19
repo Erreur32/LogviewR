@@ -39,6 +39,7 @@ export class ReceiverClient {
                 signal: AbortSignal.timeout(2 * TIMEOUT_MS),
                 agent: false,
                 minVersion: 'TLSv1.3',
+                rejectUnauthorized: true, // whatever NODE_TLS_REJECT_UNAUTHORIZED says
                 ca: this.certificate.toString(),
                 checkServerIdentity: (_host: string, cert: PeerCertificate) =>
                     cert.fingerprint256 === this.certificate.fingerprint256 ? undefined : new Error('This is not the expected server')

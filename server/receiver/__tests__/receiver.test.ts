@@ -7,6 +7,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import net from 'node:net';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -20,7 +21,7 @@ process.env.REMOTE_LOGS_DIR = dir;
 
 const { remoteLogStore } = await import('../../services/remoteLogStore.js');
 const { remoteAgents } = await import('../../services/remoteAgents.js');
-const { closeRemoteDatabase } = await import('../../database/remoteDatabase.js');
+const { closeRemoteDatabase, getRemoteDatabase } = await import('../../database/remoteDatabase.js');
 const { createReceiver, RECEIVER_LIMITS } = await import('../receiver.js');
 
 type Answer = { status: number; body: { machineId?: string; secret?: string; position?: number; error?: string } };
@@ -163,6 +164,59 @@ describe('reception of the logs of other machines', () => {
         }
     });
 
+    it('stops a machine at its daily limit, whatever the number of logs', async () => {
+        const before = RECEIVER_LIMITS.dayBytesPerMachine;
+        RECEIVER_LIMITS.dayBytesPerMachine = 6;
+        try {
+            assert.equal((await append(0, 'one\n')).status, 200);
+            assert.equal((await append(0, 'two\n', { 'x-log-path': '/var/log/nginx/other.log' })).body.error, 'DAY_LIMIT');
+        } finally {
+            RECEIVER_LIMITS.dayBytesPerMachine = before;
+        }
+    });
+
+    it('takes one block at a time from a machine', async () => {
+        const answers = await Promise.all([1, 2, 3].map((n) => append(0, 'one\n', { 'x-log-path': `/var/log/nginx/${n}.log` })));
+        assert.ok(answers.some(({ status }) => status === 200));
+        assert.ok(answers.every(({ status, body }) => status === 200 || body.error === 'BUSY'));
+        assert.equal((await append(0, 'one\n')).status, 200); // free again
+    });
+
+    it('closes the connections of an address beyond its share', async () => {
+        const sockets = Array.from({ length: RECEIVER_LIMITS.connectionsPerAddress + 5 }, () => net.connect(port, '127.0.0.1'));
+        let closed = 0;
+        await new Promise<void>((done) => {
+            for (const socket of sockets) {
+                socket.on('error', () => { /* closed by the receiver */ });
+                socket.on('close', () => { if (++closed === 5) done(); });
+            }
+        });
+        for (const socket of sockets) socket.destroy();
+    });
+
+    it('gives its place back to a log with nothing left, and takes it again from the start', async () => {
+        const now = Date.now();
+        await append(0, 'one\n');
+        remoteLogStore.prune({ days: 30, bytesPerMachine: 1e9 }, new Date(now + 40 * 86_400_000));
+        assert.equal(remoteLogStore.listFiles(agent.machineId, 'nginx').length, 0);
+        assert.deepEqual(await append(4, 'two\n'), { status: 409, body: { error: 'POSITION', position: 0 } });
+    });
+
+    it('never follows an id that is not one of ours', () => {
+        const kept = path.join(dir, '..', `${path.basename(dir)}-kept`);
+        fs.mkdirSync(kept);
+        const id = `../${path.basename(kept)}`;
+        const db = getRemoteDatabase();
+        db.prepare('INSERT INTO machines (id, name) VALUES (?, ?)').run(id, 'forged');
+        try {
+            assert.throws(() => remoteLogStore.deleteMachine(id), /Invalid id/);
+            assert.ok(fs.existsSync(kept));
+        } finally {
+            db.prepare('DELETE FROM machines WHERE id = ?').run(id);
+            fs.rmdirSync(kept);
+        }
+    });
+
     it('takes nothing when the disk is nearly full', async () => {
         const before = RECEIVER_LIMITS.freeDiskBytes;
         RECEIVER_LIMITS.freeDiskBytes = Number.MAX_SAFE_INTEGER;
@@ -178,5 +232,6 @@ describe('reception of the logs of other machines', () => {
         let status = 0;
         for (let i = 0; i <= RECEIVER_LIMITS.failuresPerMinute; i++) ({ status } = await enroll('wrong'));
         assert.equal(status, 429);
+        assert.equal((await append(0, 'one\n')).status, 200, 'a known machine at the same address is not kept out');
     });
 });

@@ -7,7 +7,7 @@
  */
 
 import type { ParsedLogEntry } from '../base/LogSourcePluginInterface.js';
-import { parseAccessLogTimestamp, MONTH_MAP, getLevelFromStatus as sharedGetLevelFromStatus } from '../base/ParserUtils.js';
+import { parsableLine, parseAccessLogTimestamp, MONTH_MAP, getLevelFromStatus as sharedGetLevelFromStatus } from '../base/ParserUtils.js';
 
 // IPv4 or IPv6 pattern (supports both), IPv6 bounded to 39 chars to keep matching linear.
 // Capturing by design: every call site
@@ -267,8 +267,9 @@ export class ApacheParser {
      * Same mapping as the built-in "custom format" (vhost_combined with %t first).
      * Used when user sets a custom regex for access.log or access_vhost.*.log so columns (ip, vhost, method, url, status, etc.) are filled.
      */
-    static parseAccessLineWithCustomRegex(line: string, regex: string): ParsedLogEntry | null {
-        if (!line || line.trim().length === 0 || !regex || regex.trim().length === 0) {
+    static parseAccessLineWithCustomRegex(rawLine: string, regex: string): ParsedLogEntry | null {
+        const line = parsableLine(rawLine);
+        if (line === null || !regex || regex.trim().length === 0) {
             return null;
         }
         try {
@@ -461,7 +462,7 @@ export class ApacheParser {
             let module = '';
             
             // Try format [module:level] first
-            const moduleLevelMatch = rest.match(/\[([^:]+):(\w+)\]/);
+            const moduleLevelMatch = /\[([^:[\]]+):(\w+)\]/.exec(rest);
             if (moduleLevelMatch) {
                 module = moduleLevelMatch[1];
                 const levelStr = moduleLevelMatch[2].toLowerCase();
@@ -530,8 +531,9 @@ export class ApacheParser {
         const accessDate = parseAccessLogTimestamp(timestamp);
         if (accessDate) return accessDate;
 
-        // Apache error log format: "Mon Jan 01 12:00:00.123456 2024"
-        const errorMatch = /(\w+)\s+(\w+)\s+(\d{2})\s+(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?\s+(\d{4})/.exec(timestamp);
+        // Apache error log format: "Mon Jan 01 12:00:00.123456 2024". Anchored: a long line must not
+        // be tried again from each of its characters
+        const errorMatch = /^\s*(\w+)\s+(\w+)\s+(\d{2})\s+(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?\s+(\d{4})/.exec(timestamp);
         if (errorMatch) {
             const [, , month, day, hour, minute, second, year] = errorMatch;
             return new Date(

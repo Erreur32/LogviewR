@@ -39,11 +39,14 @@ type Answer = { ok: boolean; error?: string; code?: string; machineId?: string }
 
 const linesOf = (text: string): string[] => text.split('\n').map((line) => line.trim()).filter(Boolean);
 
+/** The installer runs as root: it is checked against the hash LogviewR holds, GitHub alone is not trusted */
+const checkedInstaller = (sha256: string): string => `cd "$(mktemp -d)" && curl -fsSLO ${RELEASES}/v${APP_VERSION}/install-agent.sh && \\\n`
+    + `echo "${sha256}  install-agent.sh" | sha256sum -c && \\\n`
+    + `sh install-agent.sh --version ${APP_VERSION}`;
+
 function installCommand(address: string, { certificate, installerSha256 }: Overview, folders: string[]): string {
     const options = folders.map((folder) => ` \\\n  --folder ${folder}`).join('');
-    return `cd "$(mktemp -d)" && curl -fsSLO ${RELEASES}/v${APP_VERSION}/install-agent.sh && \\\n`
-        + `echo "${installerSha256}  install-agent.sh" | sha256sum -c && \\\n`
-        + `sh install-agent.sh --version ${APP_VERSION} --server https://${address}:7501 --certificate ${certificate}${options}`;
+    return `${checkedInstaller(installerSha256)} --server https://${address}:7501 --certificate ${certificate}${options}`;
 }
 
 /** The two things to copy: the command first, then the code it asks for. */
@@ -142,6 +145,11 @@ export const MachineDialog: React.FC<MachineDialogProps> = ({ machine, overview,
                 {machine && !code && (
                     <SettingBlock label={t('machines.admin.access', { status: t(`machines.admin.statuses.${machine.status}`) })} help={t(machine.status === 'active' ? 'machines.admin.newCodeHelp' : 'machines.admin.firstCodeHelp')}>
                         <button type="button" onClick={renew} disabled={busy} className={machine.status === 'active' ? SECONDARY : PRIMARY}><KeyRound size={14} />{t('machines.admin.create')}</button>
+                    </SettingBlock>
+                )}
+                {machine?.status === 'active' && !code && (
+                    <SettingBlock label={t('machines.admin.update')} help={t('machines.admin.updateHelp')}>
+                        <CopyBlock text={`${checkedInstaller(overview.installerSha256)} --upgrade`} />
                     </SettingBlock>
                 )}
                 {machine && code && machine.status === 'active' && <p className="py-4 text-sm text-emerald-300">{t('machines.admin.enrolled')}</p>}

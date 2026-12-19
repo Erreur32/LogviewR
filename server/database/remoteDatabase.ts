@@ -21,7 +21,9 @@ export function remoteLogsDirectory(): string {
 function databaseFile(): string {
     if (process.env.DATABASE_PATH === ':memory:' && !process.env.REMOTE_LOGS_DIR) return ':memory:';
     const file = path.join(remoteLogsDirectory(), 'remote.db');
-    fs.closeSync(fs.openSync(file, 'a', 0o600)); // created readable by its owner only
+    // Created readable by its owner only. Never through a link: the receiver can write in this directory
+    const { O_APPEND, O_CREAT, O_NOFOLLOW, O_WRONLY } = fs.constants;
+    fs.closeSync(fs.openSync(file, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600));
     return file;
 }
 
@@ -30,6 +32,7 @@ export function getRemoteDatabase(): Database.Database {
     db = new Database(databaseFile());
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
+    db.pragma('trusted_schema = OFF');
     db.pragma('busy_timeout = 5000');
     db.exec(`
         CREATE TABLE IF NOT EXISTS machines (

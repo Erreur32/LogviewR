@@ -5,6 +5,19 @@
  * to eliminate cross-parser code duplication.
  */
 
+/** Longer lines are shown as they are, not parsed */
+const MAX_PARSED_CHARS = 64 * 1024;
+
+/**
+ * Line as the parsers may read it, or null when it is blank or too long. The line breaks other than
+ * the newline become spaces: `.` stops at them, so one in the middle of a line makes the patterns
+ * ending with `(.+)$` try every position again, for minutes on a line made for that.
+ */
+export function parsableLine(line: string): string | null {
+    if (!line || line.length > MAX_PARSED_CHARS || line.trim() === '') return null;
+    return line.replace(/[\r\n\u2028\u2029]/g, ' ');
+}
+
 /** Month abbreviation → zero-based index */
 export const MONTH_MAP: Record<string, number> = {
     'Jan': 0, 'Feb': 1, 'Mar': 2, 'Apr': 3, 'May': 4, 'Jun': 5,

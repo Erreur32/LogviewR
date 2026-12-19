@@ -36,6 +36,8 @@ export interface ReadLogOptions {
     signal?: AbortSignal;
     /** Tested on the real path of each file opened; when false, the read fails with LogFileRefusedError */
     isAllowedPath?: PathCheck;
+    /** readLastLines on a plain file: stops once the lines kept reach this size, even with fewer lines */
+    maxBytes?: number;
 }
 
 /** A page of a log, in file order */
@@ -376,7 +378,7 @@ export class LogReaderService {
      * @returns Array of log lines (last maxLines)
      */
     async readLastLines(filePath: string, maxLines: number, options: ReadLogOptions = {}): Promise<LogLine[]> {
-        const { encoding = this.DEFAULT_ENCODING, isAllowedPath } = options;
+        const { encoding = this.DEFAULT_ENCODING, isAllowedPath, maxBytes } = options;
         if (maxLines <= 0) return [];
 
         try {
@@ -391,7 +393,8 @@ export class LogReaderService {
             }
 
             // Uncompressed: read from end efficiently (O(chunk size) memory, not O(file size))
-            return await this.readLastLinesFromEnd(filePath, maxLines, encoding, isAllowedPath);
+            const { lines } = await this.readBackward(filePath, maxLines, encoding, isAllowedPath, undefined, maxBytes);
+            return lines.map((line, i) => ({ line, lineNumber: i + 1, filePath }));
         } catch (error) {
             if (isUnreadableLog(error)) return [];
             throw error;
@@ -461,28 +464,26 @@ export class LogReaderService {
     }
 
     /**
-     * Read last N lines from end of file (uncompressed only). Reads backwards in 64 KB chunks,
+     * The maxLines lines ending at `before` (end of the file by default), and the offset where they
+     * start, for a file that is not compressed. Reads backwards in 64 KB chunks,
      * so memory stays O(chunk) whatever the file size. Works on bytes: a line (or a multi-byte
      * character) cut by a chunk boundary is joined before decoding, and each byte is read once.
      */
-    private async readLastLinesFromEnd(filePath: string, maxLines: number, encoding: BufferEncoding, isAllowedPath?: PathCheck): Promise<LogLine[]> {
-        const { lines } = await this.readBackward(filePath, maxLines, encoding, isAllowedPath);
-        return lines.map((line, i) => ({ line, lineNumber: i + 1, filePath }));
-    }
-
-    /** The maxLines lines ending at `before` (end of the file by default), and the offset where they start. */
     private async readBackward(
         filePath: string,
         maxLines: number,
         encoding: BufferEncoding,
         isAllowedPath?: PathCheck,
-        before?: LogCursor
+        before?: LogCursor,
+        maxBytes = Infinity
     ): Promise<{ lines: string[]; start: number; ino: number }> {
         const CHUNK_SIZE = 65536; // 64 KB
         const { handle: fd, stats: { size, ino } } = await openLogFile(filePath, isAllowedPath);
         const readEnd = before?.position ?? size;
         const reversed: string[] = [];
         let firstLineStart = readEnd;
+        let keptBytes = 0;
+        const enough = (): boolean => reversed.length >= maxLines || keptBytes >= maxBytes;
         // Pieces, in file order, of the line whose start is not read yet
         let pieces: Buffer[] = [];
         let pieceBytes = 0;
@@ -495,6 +496,7 @@ export class LogReaderService {
         const takeLine = (): string => {
             const line = Buffer.concat(pieces).toString(encoding);
             pieces = [];
+            keptBytes += pieceBytes;
             pieceBytes = 0;
             return line.endsWith('\r') ? line.slice(0, -1) : line;
         };
@@ -502,7 +504,7 @@ export class LogReaderService {
         try {
             if (before && (before.ino !== ino || before.position > size)) throw new LogCursorExpiredError();
             let pos = readEnd;
-            while (pos > 0 && reversed.length < maxLines) {
+            while (pos > 0 && !enough()) {
                 const start = Math.max(0, pos - CHUNK_SIZE);
                 const chunk = Buffer.alloc(pos - start);
                 const { bytesRead } = await fd.read(chunk, 0, chunk.length, start);
@@ -510,7 +512,7 @@ export class LogReaderService {
                 // The newline ending the part read terminates the last line, it does not start an empty one
                 if (pos === readEnd && end > 0 && chunk[end - 1] === 0x0a) end--;
                 let nl = end > 0 ? chunk.lastIndexOf(0x0a, end - 1) : -1;
-                while (nl !== -1 && reversed.length < maxLines) {
+                while (nl !== -1 && !enough()) {
                     addPiece(chunk.subarray(nl + 1, end));
                     reversed.push(takeLine());
                     firstLineStart = start + nl + 1;
@@ -521,7 +523,7 @@ export class LogReaderService {
                 pos = start;
             }
             // Start of the file reached: what is left is the first line
-            if (pos === 0 && reversed.length < maxLines) {
+            if (pos === 0 && !enough()) {
                 if (pieceBytes > 0) reversed.push(takeLine());
                 firstLineStart = 0;
             }

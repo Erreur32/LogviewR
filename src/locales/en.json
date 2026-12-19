@@ -1949,6 +1949,8 @@
       "nameTaken": "Another machine already has this name.",
       "access": "Access: {{status}}",
       "firstCodeHelp": "A code lets this machine send its logs. Its logs and statistics already here stay.",
+      "update": "Update the agent",
+      "updateHelp": "To run as root on the machine, without a new code. Its settings stay.",
       "enrolled": "Done: this machine is allowed, its logs are coming.",
       "folders": "Log folders (optional)",
       "foldersHelp": "Empty: the usual folders (Nginx, Apache) and the system logs. Otherwise these only, one per line: nginx, apache, npm or host-system, then a colon and the path. The system journal is always sent.",

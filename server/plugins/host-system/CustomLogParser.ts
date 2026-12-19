@@ -5,6 +5,7 @@
  * Allows users to define their own parsing rules
  */
 
+import { parsableLine } from '../base/ParserUtils.js';
 import type { ParsedLogEntry } from '../base/LogSourcePluginInterface.js';
 
 export interface CustomParserConfig {
@@ -25,10 +26,9 @@ export class CustomLogParser {
      * @param config Custom parser configuration
      * @returns Parsed log entry or null if parsing fails
      */
-    static parseCustomLine(line: string, config: CustomParserConfig): ParsedLogEntry | null {
-        if (!line || line.trim().length === 0) {
-            return null;
-        }
+    static parseCustomLine(rawLine: string, config: CustomParserConfig): ParsedLogEntry | null {
+        const line = parsableLine(rawLine);
+        if (line === null) return null;
 
         if (!config.regex) {
             // No regex provided, return raw message
@@ -55,32 +55,8 @@ export class CustomLogParser {
                 level: 'info'
             };
 
-            // Extract groups based on configuration
             if (config.groups) {
-                // Extract timestamp if configured
-                if (config.groups.timestamp !== undefined && match[config.groups.timestamp]) {
-                    result.timestamp = this.parseTimestamp(match[config.groups.timestamp]);
-                }
-
-                // Extract level if configured
-                if (config.groups.level !== undefined && match[config.groups.level]) {
-                    const rawLevel = match[config.groups.level];
-                    result.level = config.levelMapping?.[rawLevel] || this.normalizeLevel(rawLevel);
-                }
-
-                // Extract message if configured
-                if (config.groups.message !== undefined && match[config.groups.message]) {
-                    result.message = match[config.groups.message].trim();
-                }
-
-                // Extract custom fields
-                for (const [fieldName, groupIndex] of Object.entries(config.groups)) {
-                    if (fieldName !== 'timestamp' && fieldName !== 'level' && fieldName !== 'message') {
-                        if (groupIndex !== undefined && match[groupIndex]) {
-                            result[fieldName] = match[groupIndex];
-                        }
-                    }
-                }
+                this.applyGroups(result, match, config);
             } else {
                 // No groups configured, try to extract common patterns
                 result.timestamp = this.tryExtractTimestamp(line);
@@ -98,6 +74,18 @@ export class CustomLogParser {
         }
     }
 
+    /** Fills the entry with the groups set by the user: the three known fields, then their own */
+    private static applyGroups(result: ParsedLogEntry, match: RegExpMatchArray, config: CustomParserConfig): void {
+        for (const [fieldName, groupIndex] of Object.entries(config.groups ?? {})) {
+            const value = groupIndex === undefined ? undefined : match[groupIndex];
+            if (!value) continue;
+            if (fieldName === 'timestamp') result.timestamp = this.parseTimestamp(value);
+            else if (fieldName === 'level') result.level = config.levelMapping?.[value] || this.normalizeLevel(value);
+            else if (fieldName === 'message') result.message = value.trim();
+            else result[fieldName] = value;
+        }
+    }
+
     /**
      * Try to extract timestamp from line
      */
@@ -107,7 +95,7 @@ export class CustomLogParser {
             // ISO 8601
             /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/,
             // Syslog format
-            /\w+\s+\d+\s+\d+:\d+:\d+/,
+            /\w{1,9}\s{1,9}\d{1,2}\s{1,9}\d{1,2}:\d{1,2}:\d{1,2}/,
             // Unix timestamp
             /\d{10,13}/
         ];
@@ -179,7 +167,7 @@ export class CustomLogParser {
         const currentYear = now.getFullYear();
         
         // Try to parse: "Jan 1 12:00:00"
-        const dateMatch = timestamp.match(/(\w+)\s+(\d+)\s+(\d+):(\d+):(\d+)/);
+        const dateMatch = timestamp.match(/(\w{1,9})\s+(\d{1,2})\s+(\d{1,2}):(\d+):(\d+)/);
         
         if (dateMatch) {
             const [, month, day, hour, minute, second] = dateMatch;

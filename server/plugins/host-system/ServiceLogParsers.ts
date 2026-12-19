@@ -179,7 +179,7 @@ export function parseLynisLine(line: string): ParsedLogEntry | null {
     if (/^Warning:/i.test(message)) level = 'warn';
     else if (/^Suggestion:/i.test(message)) level = 'notice';
     else if (/^(Error|Fatal)/i.test(message)) level = 'error';
-    const test = /\[test:([^\]]+)\]/.exec(message)?.[1];
+    const test = /\[test:([^\][]+)\]/.exec(message)?.[1];
     return { timestamp, level, message, ...(test && test !== '-' && { test }) };
 }
 

@@ -5,6 +5,32 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.1] - 2026-12-19
+
+### ⚠️ Before you update: check your `docker-compose.yml`
+
+Updating the image does not change your compose file. This version asks for nothing new in it, but the recent ones did. Compare yours with the [`docker-compose.yml`](docker-compose.yml) of this version, and keep a copy of your old file.
+
+- **You come from a version before 0.18.17:** LogviewR no longer controls fail2ban. Remove `cap_add: NET_ADMIN`, the `fail2ban.sock` volume and the fail2ban folders mounted for writing, and add `security_opt: no-new-privileges:true`.
+- **You come from a version before 0.19.0:** the database is changed at the first start, and a copy is kept as `data/dashboard.db.before-v0.19.0`. You need that copy to go back to an older version.
+- **You want the logs of other machines (0.20.0 and later):** your file must hold the `logviewr-receiver` service, and port 7501 must be reachable from your local network only. If you set `LOGVIEWR_UID`, give the receiver the same `user:`.
+- **You already use the receiver:** update both containers together, or the receiver stays on the old version: `docker compose --profile agents pull && docker compose --profile agents up -d`. Then update the agents.
+- **You have a single machine:** nothing to add, the receiver stays off.
+
+### For users
+
+- **Administration > Machines, Change:** command to update the agent of a machine; it checks the installer before running it.
+- **Security:** review of all the routes and of what another machine can send. Nothing let anyone in or mixed two machines, but a machine taken over by an attacker could slow LogviewR down or fill the room of the others. Agents should be updated too.
+
+### Technical
+
+- A very long line no longer blocks the parsers (Apache mostly): longer than 64 KB, it is shown but not parsed. The error summary reads a limited size per file.
+- Receiver: 512 MB a day per machine, one block at a time per machine, 20 connections per address, and wrong sign-ins no longer keep out a known machine at the same address. Logs with nothing left give their place back.
+- A forbidden path is answered 403 instead of 500, an unknown plugin 404. `POST /api/settings/stats-ui`, a setting shared by everyone, is for administrators only.
+- Ids read from the shared database are checked before they become a path.
+- Agent: a folder it cannot search no longer stops it, a journal entry that is too large is skipped, refused blocks are not kept in memory, faster masking of JSON web tokens.
+- Release: the agent is built without cache, and the attestation must name the commit of the tag.
+
 ## [0.23.0] - 2026-12-19
 
 ### For users

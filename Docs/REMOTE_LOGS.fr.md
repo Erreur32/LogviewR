@@ -58,6 +58,7 @@ L'agent lit ce que le groupe `adm` peut lire. L'installeur nomme les fichiers il
 | Place par machine, les jours les plus anciens partent d'abord | 2 Go | `RECEIVER_MAX_GB_PER_MACHINE` |
 | Disque libre sous lequel rien n'est reçu | 10 Go | `RECEIVER_MIN_FREE_GB` |
 | Par log et par jour, le reste arrive le lendemain | 200 Mo | |
+| Par machine et par jour, la suite arrive le lendemain | 512 Mo | le quart de `RECEIVER_MAX_GB_PER_MACHINE` |
 | Première copie d'un fichier : sa fin | 50 Mo | |
 | Première copie du journal | 10 000 entrées | |
 
@@ -71,7 +72,7 @@ Avant l'envoi, l'agent masque les formes habituelles : `token=`, `password=`, `a
 
 ## Mettre à jour, retirer
 
-- **Mettre à jour :** sans nouveau code. Prenez l'installeur de la nouvelle version et lancez `sh install-agent.sh --version X.Y.Z --upgrade`. Les agents ne se mettent jamais à jour seuls, et une version plus ancienne est refusée.
+- **Mettre à jour :** sans nouveau code. Dans LogviewR, **Administration > Machines**, **Modifier**, copiez la commande **Mettre à jour l'agent** et lancez-la en root : elle vérifie l'installeur avant de l'exécuter. Les agents ne se mettent jamais à jour seuls, et une version plus ancienne est refusée.
 - **Refuser une machine :** **Administration > Machines**, **Modifier**, puis **Refuser**. Ses logs restent.
 - **Retirer l'agent :** `sh install-agent.sh --uninstall`. Ses réglages sont mis de côté, pas effacés.
 
