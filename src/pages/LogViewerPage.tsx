@@ -13,6 +13,8 @@ import { usePluginStore } from '../stores/pluginStore.js';
 import { api } from '../api/client.js';
 import { LogTable } from '../components/log-viewer/LogTable.js';
 import { LogFilters } from '../components/log-viewer/LogFilters.js';
+import { OlderLinesBar } from '../components/log-viewer/OlderLinesBar.js';
+import { useNotificationStore } from '../stores/notificationStore.js';
 import { Button } from '../components/ui/Button.js';
 import { Badge } from '../components/ui/Badge.js';
 import { useLogViewerWebSocket } from '../hooks/useLogViewerWebSocket.js';
@@ -54,6 +56,9 @@ interface LogViewerPageProps {
     }) => void;
 }
 
+/** Lines loaded at once in the raw view (client-side pagination) */
+const RAW_VIEW_MAX_LINES = 10_000;
+
 const LOG_PLUGINS_WITH_IP_FILTER = ['apache', 'npm', 'nginx'];
 
 export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initialDefaultLogFile, onBack, onPluginDataChange }: LogViewerPageProps) {
@@ -87,6 +92,10 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
 
     const [viewMode, setViewMode] = useState<'parsed' | 'raw'>('parsed');
     const [rawLogs, setRawLogs] = useState<string[]>([]);
+    // Set when the log has lines before the loaded ones
+    const [olderCursor, setOlderCursor] = useState<string | null>(null);
+    const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+    const addNotification = useNotificationStore((st) => st.addAction);
     const [showExcludedIps, setShowExcludedIps] = useState(false);
     const [addIpModal, setAddIpModal] = useState<string | null>(null);
     const [detailIp, setDetailIp] = useState<string | null>(null);
@@ -418,17 +427,17 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
             setError(null);
             setRawLogs([]);
 
-            const response = await api.post<{ lines: string[]; totalLines: number }>(
+            const response = await api.post<{ lines: string[]; totalLines: number; olderCursor: string | null }>(
                 `/api/log-viewer/plugins/${selectedPluginId}/read-raw`,
                 {
                     filePath,
-                    maxLines: 10000, // Load up to 10000 lines for raw view (client-side pagination)
-                    fromLine: 0
+                    maxLines: RAW_VIEW_MAX_LINES
                 }
             );
 
             if (response.success && response.result?.lines) {
                 setRawLogs(response.result.lines);
+                setOlderCursor(response.result.olderCursor);
             } else {
                 setError(response.error?.message || 'Failed to load raw logs');
             }
@@ -469,9 +478,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                 `/api/log-viewer/plugins/${selectedPluginId}/read-direct`,
                 {
                     filePath,
-                    logType,
-                    maxLines: 0, // 0 = no limit (was 1000)
-                    fromLine: 0
+                    logType
                 }
             );
 
@@ -499,6 +506,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                         });
                     }
                     setLogs(parsedLogs);
+                    setOlderCursor(data.olderCursor);
                 } else {
                     console.warn('[LogViewerPage] No logs in response');
                 }
@@ -522,6 +530,44 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
             setLoading(false);
         }
     }, [selectedPluginId, viewMode, setLoading, setError, setLogs, setColumns, loadRawLogs]);
+
+    // Load the lines just before the loaded ones
+    const loadOlder = useCallback(async () => {
+        if (!selectedPluginId || !selectedFilePath || !selectedLogType || !olderCursor) return;
+        // An auto-refresh reloads the latest lines only: it would drop the older ones
+        setIsAutoRefreshActive(false);
+        setIsLoadingOlder(true);
+        try {
+            const raw = viewMode === 'raw';
+            const response = await api.post<Partial<LogViewerResponse> & { lines?: string[]; error?: string }>(
+                `/api/log-viewer/plugins/${selectedPluginId}/${raw ? 'read-raw' : 'read-direct'}`,
+                {
+                    filePath: selectedFilePath,
+                    logType: selectedLogType,
+                    before: olderCursor,
+                    ...(raw ? { maxLines: RAW_VIEW_MAX_LINES } : {})
+                }
+            );
+            const current = useLogViewerStore.getState();
+            if (current.selectedFilePath !== selectedFilePath || current.selectedPluginId !== selectedPluginId) return;
+            const result = response.result;
+            if (!response.success || !result) {
+                addNotification(response.error?.message || t('logViewer.loadOlderFailed'), false);
+            } else if (result.error === 'LOG_CHANGED') {
+                addNotification(t('logViewer.logChanged'), false);
+                await loadLogs(selectedFilePath, selectedLogType);
+            } else {
+                const { lines = [], logs: olderLogs = [] } = result;
+                if (raw) setRawLogs((loaded) => [...lines, ...loaded]);
+                else setLogs([...olderLogs.map((log) => log.parsed), ...current.logs]);
+                setOlderCursor(result.olderCursor ?? null);
+            }
+        } catch (err) {
+            addNotification(err instanceof Error ? err.message : t('logViewer.loadOlderFailed'), false);
+        } finally {
+            setIsLoadingOlder(false);
+        }
+    }, [selectedPluginId, selectedFilePath, selectedLogType, olderCursor, viewMode, addNotification, t, loadLogs, setLogs]);
 
     // Automatically load logs when file is selected
     useEffect(() => {
@@ -946,6 +992,13 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                         <div className="space-y-6">
                             {selectedFilePath ? (
                                 <>
+                                    {olderCursor && (
+                                        <OlderLinesBar
+                                            loadedCount={viewMode === 'raw' ? rawLogs.length : logs.length}
+                                            isLoading={isLoadingOlder}
+                                            onLoadOlder={() => { void loadOlder(); }}
+                                        />
+                                    )}
                                     {/* Raw View Mode */}
                                     {viewMode === 'raw' ? (
                                         <div className="bg-[#121212] border border-gray-800 rounded-xl overflow-hidden">
@@ -987,7 +1040,10 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                                                         <pre className="p-4 text-xs font-mono text-gray-300 whitespace-pre-wrap break-words">
                                                             {rawLogs.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((line, index) => (
                                                                 <div key={index} className="mb-1">
-                                                                    <span className="text-gray-500 mr-3 select-none">{((currentPage - 1) * pageSize + index + 1).toString().padStart(6, ' ')}</span>
+                                                                    {/* The line number is only known once the start of the log is loaded */}
+                                                                    {!olderCursor && (
+                                                                        <span className="text-gray-500 mr-3 select-none">{((currentPage - 1) * pageSize + index + 1).toString().padStart(6, ' ')}</span>
+                                                                    )}
                                                                     <span>{line}</span>
                                                                 </div>
                                                             ))}

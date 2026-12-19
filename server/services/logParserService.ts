@@ -8,7 +8,7 @@
 
 import type { LogSourcePlugin, ParsedLogEntry } from '../plugins/base/LogSourcePluginInterface.js';
 import { pluginManager } from './pluginManager.js';
-import { logReaderService, type LogLine, type PathCheck } from './logReaderService.js';
+import { logReaderService, type LogLine, type LogPageOptions, type PathCheck } from './logReaderService.js';
 import { logger } from '../utils/logger.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { CustomLogParser, type CustomParserConfig } from '../plugins/host-system/CustomLogParser.js';
@@ -178,7 +178,7 @@ export class LogParserService {
      * Parse log file using the appropriate plugin parser
      */
     async parseLogFile(options: ParseLogFileOptions): Promise<ParsedLogResult[]> {
-        const { pluginId, filePath, logType, maxLines = 0, fromLine = 0, readCompressed = false, signal, isAllowedPath } = options; // 0 = no limit (was 1000)
+        const { pluginId, filePath, maxLines = 0, fromLine = 0, readCompressed = false, signal, isAllowedPath } = options; // 0 = no limit (was 1000)
 
         try {
             // Get plugin
@@ -202,71 +202,94 @@ export class LogParserService {
                 isAllowedPath
             });
 
-            // Check if custom regex exists for this file
-            const customRegexConfig = getCustomRegexConfig(pluginId, filePath);
-            const useCustomParser = customRegexConfig !== null;
-
-            // Parse each line using the appropriate parser
-            const results: ParsedLogResult[] = [];
-
-            for (const logLine of logLines) {
-                let parsed: ParsedLogEntry | null = null;
-
-                if (useCustomParser && customRegexConfig) {
-                    // Apache access: use ApacheParser with custom regex so columns (ip, vhost, method, url, status, etc.) are filled
-                    const isApacheAccess = pluginId === 'apache' && (customRegexConfig.logType === 'access' || logType === 'access');
-                    if (isApacheAccess) {
-                        parsed = ApacheParser.parseAccessLineWithCustomRegex(logLine.line, customRegexConfig.regex);
-                    } else {
-                        const customParserConfig: CustomParserConfig = { regex: customRegexConfig.regex };
-                        parsed = CustomLogParser.parseCustomLine(logLine.line, customParserConfig);
-                    }
-                } else {
-                    try {
-                        parsed = plugin.parseLogLine(logLine.line, logType);
-                    } catch (lineError) {
-                        // One odd line must not fail the whole file: show it unparsed
-                        logger.debug('LogParserService', `Line ${logLine.lineNumber} of ${filePath} not parsed:`, lineError);
-                    }
-                }
-
-                if (parsed) {
-                    // Serialize Date objects to ISO strings for JSON transport
-                    const serializedParsed: any = { ...parsed };
-                    if (serializedParsed.timestamp instanceof Date) {
-                        serializedParsed.timestamp = serializedParsed.timestamp.toISOString();
-                    }
-                    
-                    // Mark as successfully parsed
-                    results.push({
-                        parsed: {
-                            ...serializedParsed,
-                            isParsed: true
-                        },
-                        raw: logLine,
-                        pluginId,
-                        logType: useCustomParser && customRegexConfig ? customRegexConfig.logType : logType
-                    });
-                } else {
-                    // If parsing fails, include raw line with default structure and mark as unparsed
-                    results.push({
-                        parsed: {
-                            message: logLine.line,
-                            level: 'info',
-                            isParsed: false
-                        },
-                        raw: logLine,
-                        pluginId,
-                        logType: useCustomParser && customRegexConfig ? customRegexConfig.logType : logType
-                    });
-                }
-            }
-
-            return results;
+            return this.parseLines(plugin, options, logLines);
         } catch (error) {
             logger.error('LogParserService', `Error parsing log file ${filePath}:`, error);
             throw error;
         }
+    }
+
+    /**
+     * Read and parse one page of a log: its latest lines, or the ones before `before`
+     */
+    async parseLogPage(options: ParseLogFileOptions & LogPageOptions): Promise<{ entries: ParsedLogEntry[]; olderCursor: string | null }> {
+        const { pluginId, filePath } = options;
+        const plugin = pluginManager.getPlugin(pluginId);
+        if (!plugin || !this.isLogSourcePlugin(plugin)) {
+            throw new Error(`Not a log source plugin: ${pluginId}`);
+        }
+        const { lines, olderCursor } = await logReaderService.readLogPage(filePath, options);
+        // The position in the file is not known when reading from its end: no line number is given out
+        const logLines = lines.map((line) => ({ line, lineNumber: 0, filePath }));
+        return { entries: this.parseLines(plugin, options, logLines).map(({ parsed }) => parsed), olderCursor };
+    }
+
+    /**
+     * Parse each line with the custom regex of the file when there is one, else with the plugin
+     */
+    private parseLines(
+        plugin: LogSourcePlugin,
+        { pluginId, filePath, logType }: ParseLogFileOptions,
+        logLines: LogLine[]
+    ): ParsedLogResult[] {
+        const customRegexConfig = getCustomRegexConfig(pluginId, filePath);
+        const useCustomParser = customRegexConfig !== null;
+        const results: ParsedLogResult[] = [];
+
+        for (const logLine of logLines) {
+            let parsed: ParsedLogEntry | null = null;
+
+            if (useCustomParser && customRegexConfig) {
+                // Apache access: use ApacheParser with custom regex so columns (ip, vhost, method, url, status, etc.) are filled
+                const isApacheAccess = pluginId === 'apache' && (customRegexConfig.logType === 'access' || logType === 'access');
+                if (isApacheAccess) {
+                    parsed = ApacheParser.parseAccessLineWithCustomRegex(logLine.line, customRegexConfig.regex);
+                } else {
+                    const customParserConfig: CustomParserConfig = { regex: customRegexConfig.regex };
+                    parsed = CustomLogParser.parseCustomLine(logLine.line, customParserConfig);
+                }
+            } else {
+                try {
+                    parsed = plugin.parseLogLine(logLine.line, logType);
+                } catch (lineError) {
+                    // One odd line must not fail the whole file: show it unparsed
+                    logger.debug('LogParserService', `Line ${logLine.lineNumber} of ${filePath} not parsed:`, lineError);
+                }
+            }
+
+            if (parsed) {
+                // Serialize Date objects to ISO strings for JSON transport
+                const serializedParsed: any = { ...parsed };
+                if (serializedParsed.timestamp instanceof Date) {
+                    serializedParsed.timestamp = serializedParsed.timestamp.toISOString();
+                }
+                
+                // Mark as successfully parsed
+                results.push({
+                    parsed: {
+                        ...serializedParsed,
+                        isParsed: true
+                    },
+                    raw: logLine,
+                    pluginId,
+                    logType: useCustomParser && customRegexConfig ? customRegexConfig.logType : logType
+                });
+            } else {
+                // If parsing fails, include raw line with default structure and mark as unparsed
+                results.push({
+                    parsed: {
+                        message: logLine.line,
+                        level: 'info',
+                        isParsed: false
+                    },
+                    raw: logLine,
+                    pluginId,
+                    logType: useCustomParser && customRegexConfig ? customRegexConfig.logType : logType
+                });
+            }
+        }
+
+        return results;
     }
 
     /**

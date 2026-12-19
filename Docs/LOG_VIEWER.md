@@ -27,6 +27,8 @@ Since v0.17.8 the server only opens files that sit under a log directory configu
 - the base path of every log source of that plugin;
 - every file or directory listed in the plugin settings (for `host-system`: the configured log files and custom files).
 
+Since v0.18.22 a listed file keeps the target it had when it was added: if it is later replaced by a symbolic link, or if a listed link starts pointing elsewhere, it is refused. An admin removes it from the settings, saves, then adds it again to accept the new target. For a link whose target changes every day (dated logs), list the folder instead.
+
 Paths are compared as host paths: the container prefix (`HOST_ROOT_PATH`, default `/host`) is removed first, so `/host/var/log/syslog` and `/var/log/syslog` are the same file. Any other path gets HTTP 403 "This file is outside the log directories configured for this plugin" (on the WebSocket: an `error` message with the same text). To read a file elsewhere, an admin adds it (or its folder) in the plugin settings.
 
 A `basePath` sent with a file list or a scan (`GET /plugins/:pluginId/files`, `files-direct`, `detected-files`, `POST /plugins/:pluginId/scan`) is only honoured for admins; other users always get the saved base path.
@@ -213,8 +215,8 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/plugins/:pluginId/files-direct` | List files on disk |
-| POST | `/plugins/:pluginId/read-direct` | Read and parse a file (allowed directories only, else 403) |
-| POST | `/plugins/:pluginId/read-raw` | Read raw lines (allowed directories only, else 403) |
+| POST | `/plugins/:pluginId/read-direct` | Read and parse the latest lines of a file (allowed directories only, else 403). `olderCursor` in the answer, sent back as `before`, gives the lines just before; `error: "LOG_CHANGED"` means the log was rotated since |
+| POST | `/plugins/:pluginId/read-raw` | Same paging, raw lines (allowed directories only, else 403) |
 | POST | `/search-all` | Search across all logs |
 | GET | `/domains?q=` | Domains matching `q` (dashboard search card) |
 | GET | `/error-summary` | Error summary (cached 5 min) |

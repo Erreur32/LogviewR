@@ -4,6 +4,7 @@
  * Manages all plugins: registration, initialization, and lifecycle
  */
 
+import { rememberListedTargets } from './listedFileTargets.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { checkpointWAL } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
@@ -159,6 +160,7 @@ export class PluginManager {
             enabled: newEnabled,
             settings: mergedSettings
         });
+        rememberListedTargets(pluginId, mergedSettings);
 
         // Create PluginConfig object for plugin initialization
         const newConfig: PluginConfig = {

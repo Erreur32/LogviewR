@@ -1097,6 +1097,11 @@
     "machineHelp": "Machine these system logs come from"
   },
   "logViewer": {
+    "latestLinesOnly_one": "Only the latest line of this log is loaded.",
+    "latestLinesOnly_other": "Only the latest {{count}} lines of this log are loaded.",
+    "loadOlder": "Load older lines",
+    "loadOlderFailed": "Could not load older lines",
+    "logChanged": "This log changed in the meantime (rotation): it was reloaded",
     "linesPerPage": "lines per page",
     "linesTotal": "{{count}} lines total",
     "linesPerPageShort": "lines per page",
