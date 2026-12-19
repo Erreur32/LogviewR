@@ -8,7 +8,8 @@
 import i18n from '../../i18n';
 import { useTranslation } from 'react-i18next';
 import React, { useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { BarTipContent } from './BarTipContent';
+import { HeatmapTooltip } from './HeatmapShared';
 
 export interface PeakHoursDataPoint {
     label: string;
@@ -83,17 +84,7 @@ export const PeakHoursChart: React.FC<PeakHoursChartProps> = ({
                                 cursor: cnt > 0 ? 'default' : undefined,
                             }}
                             onMouseMove={e => setTip({ x: e.clientX, y: e.clientY, content: (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '.18rem' }}>
-                                    <div style={{ fontWeight: 700, color: accentColor, fontSize: '.85rem' }}>{h}h — {h + 1}h</div>
-                                    <div style={{ fontSize: '.78rem', color: '#e6edf3' }}>{cnt} {requestsLabel.toLowerCase()}</div>
-                                    {total > 0 && cnt > 0 && (
-                                        <div style={{ fontSize: '.7rem', color: '#6b7280' }}>
-                                            {t('charts.shareOfTotal', { total: Math.round(cnt / total * 100), peak: Math.round(cnt / maxVal * 100) })}
-                                        </div>
-                                    )}
-                                    {isPeak && <div style={{ fontSize: '.7rem', color: accentColor, fontWeight: 600 }}>{t('charts.peakHour')}</div>}
-                                    {cnt === 0 && <div style={{ fontSize: '.7rem', color: '#6b7280' }}>{t('charts.noRequest')}</div>}
-                                </div>
+                                <BarTipContent title={`${h}h - ${h + 1}h`} count={cnt} total={total} max={maxVal} requestsLabel={requestsLabel} accentColor={accentColor} peakText={isPeak ? t('charts.peakHour') : undefined} />
                             )})}
                             onMouseLeave={() => setTip(null)}
                         />
@@ -118,22 +109,7 @@ export const PeakHoursChart: React.FC<PeakHoursChartProps> = ({
             </div>
 
             {/* follow-mouse tooltip */}
-            {tip && createPortal(
-                <div style={{
-                    position: 'fixed', left: tip.x, top: tip.y - 14,
-                    transform: 'translate(-50%, -100%)',
-                    zIndex: 10050, pointerEvents: 'none',
-                    background: '#161b22',
-                    border: `1px solid rgba(${barRgb},.45)`,
-                    borderLeft: `4px solid rgba(${barRgb},.9)`,
-                    borderRadius: 8, padding: '.5rem .75rem',
-                    boxShadow: '0 8px 28px rgba(0,0,0,.6)',
-                    minWidth: 130,
-                }}>
-                    {tip.content}
-                </div>,
-                document.body
-            )}
+            <HeatmapTooltip tip={tip} cellRgb={barRgb} />
         </div>
     );
 };

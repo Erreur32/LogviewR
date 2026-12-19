@@ -116,6 +116,18 @@ function apacheVhost(filename: string): string | null {
     return host?.includes('.') ? host : null;
 }
 
+/** Not readable, empty, and how many archives it has */
+const FileState: React.FC<{ file?: { readable?: boolean; size: number }; archives: number }> = ({ file, archives }) => {
+    const { t } = useTranslation();
+    return (
+        <>
+            {file?.readable === false && <span className="text-xs text-red-500/70">{t('logFiles.unreadable')}</span>}
+            {file?.size === 0 && file.readable !== false && <span className="text-xs text-gray-600">{t('logFiles.empty')}</span>}
+            {archives > 0 && <span className="text-xs text-gray-500"><span className="text-yellow-50">+{archives}</span> {t('logFiles.archives')}</span>}
+        </>
+    );
+};
+
 export function LogFileSelector({ 
     files, 
     selectedFilePath, 
@@ -745,21 +757,7 @@ export function LogFileSelector({
                                                                             .gz
                                                                         </span>
                                                                     )}
-                                                                    {currentFile?.readable === false && (
-                                                                        <span className="text-xs text-red-500/70">
-                                                                            {t('logFiles.unreadable')}
-                                                                        </span>
-                                                                    )}
-                                                                    {currentFile?.size === 0 && currentFile?.readable !== false && (
-                                                                        <span className="text-xs text-gray-600">
-                                                                            {t('logFiles.empty')}
-                                                                        </span>
-                                                                    )}
-                                                                    {group.isRotated && rotatedFiles.length > 0 && (
-                                                                        <span className="text-xs text-gray-500">
-                                                                            <span className="text-yellow-50">+{rotatedFiles.length}</span>{' '}{t('logFiles.archives')}
-                                                                        </span>
-                                                                    )}
+                                                                    <FileState file={currentFile} archives={group.isRotated ? rotatedFiles.length : 0} />
                                                                 </div>
                                                             </button>
                                                             {currentFile?.size !== undefined && (
@@ -931,21 +929,7 @@ export function LogFileSelector({
                                                                         .gz
                                                                     </span>
                                                                 )}
-                                                                {currentFile?.readable === false && (
-                                                                    <span className="text-xs text-red-500/70">
-                                                                        {t('logFiles.unreadable')}
-                                                                    </span>
-                                                                )}
-                                                                {currentFile?.size === 0 && currentFile?.readable !== false && (
-                                                                    <span className="text-xs text-gray-600">
-                                                                        {t('logFiles.empty')}
-                                                                    </span>
-                                                                )}
-                                                                {rotatedFiles.length > 0 && (
-                                                                    <span className="text-xs text-gray-500">
-                                                                        <span className="text-yellow-50">+{rotatedFiles.length}</span>{' '}{t('logFiles.archives')}
-                                                                    </span>
-                                                                )}
+                                                                <FileState file={currentFile} archives={rotatedFiles.length} />
                                                             </div>
                                                         </button>
                                                         {currentFile?.size !== undefined && (

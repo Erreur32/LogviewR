@@ -25,6 +25,18 @@ export interface AnimationParameter {
 
 export type AnimationParameters = Record<string, AnimationParameterValue>;
 
+/** Same settings for both versions of the aurora */
+const AURORA_PARAMETERS: AnimationParameter[] = [
+  { name: 'speed', type: 'range', default: 0.5, min: 0.1, max: 2.0, step: 0.1, descriptionKey: 'theme.animationSettings.movementSpeed0120' },
+  { name: 'blurIntensity', type: 'range', default: 60, min: 10, max: 100, step: 5, descriptionKey: 'theme.animationSettings.blur10100' },
+  { name: 'colorIntensity', type: 'range', default: 0.7, min: 0.3, max: 1.0, step: 0.1, descriptionKey: 'theme.animationSettings.colourIntensity0310' },
+  { name: 'streakCount', type: 'range', default: 7, min: 3, max: 12, step: 1, descriptionKey: 'theme.animationSettings.numberOfAuroraStreaks312' },
+  { name: 'targetFPS', type: 'range', default: 60, min: 10, max: 100, step: 5, descriptionKey: 'theme.animationSettings.targetFramesPerSecond10100' },
+  { name: 'animationTimeout', type: 'range', default: 5000, min: 0, max: 60000, step: 1000, descriptionKey: 'theme.animationSettings.stopAfterMs0Never' },
+  { name: 'enableAnimationTimeout', type: 'boolean', default: false, descriptionKey: 'theme.animationSettings.stopTheAnimationAfterTheDelay' },
+  { name: 'loop', type: 'boolean', default: true, descriptionKey: 'theme.animationSettings.repeatOffOnceThenPause' },
+];
+
 export const ANIMATION_PARAMETERS: Record<FullAnimationId, AnimationParameter[]> = {
   'animation.all': [
     { name: 'cycleAnimations', type: 'array', default: [...CYCLEABLE_ANIMATION_IDS], descriptionKey: 'theme.animationSettings.animationsInTheCycleTickTheOnesToShow' },
@@ -70,26 +82,8 @@ export const ANIMATION_PARAMETERS: Record<FullAnimationId, AnimationParameter[]>
     { name: 'rotation', type: 'range', default: 45, min: 0, max: 360, step: 5, descriptionKey: 'theme.animationSettings.rotationInDegrees0360' },
     { name: 'loop', type: 'boolean', default: true, descriptionKey: 'theme.animationSettings.repeatOffOnceThenPause' },
   ],
-  'animation.90.aurora': [
-    { name: 'speed', type: 'range', default: 0.5, min: 0.1, max: 2.0, step: 0.1, descriptionKey: 'theme.animationSettings.movementSpeed0120' },
-    { name: 'blurIntensity', type: 'range', default: 60, min: 10, max: 100, step: 5, descriptionKey: 'theme.animationSettings.blur10100' },
-    { name: 'colorIntensity', type: 'range', default: 0.7, min: 0.3, max: 1.0, step: 0.1, descriptionKey: 'theme.animationSettings.colourIntensity0310' },
-    { name: 'streakCount', type: 'range', default: 7, min: 3, max: 12, step: 1, descriptionKey: 'theme.animationSettings.numberOfAuroraStreaks312' },
-    { name: 'targetFPS', type: 'range', default: 60, min: 10, max: 100, step: 5, descriptionKey: 'theme.animationSettings.targetFramesPerSecond10100' },
-    { name: 'animationTimeout', type: 'range', default: 5000, min: 0, max: 60000, step: 1000, descriptionKey: 'theme.animationSettings.stopAfterMs0Never' },
-    { name: 'enableAnimationTimeout', type: 'boolean', default: false, descriptionKey: 'theme.animationSettings.stopTheAnimationAfterTheDelay' },
-    { name: 'loop', type: 'boolean', default: true, descriptionKey: 'theme.animationSettings.repeatOffOnceThenPause' },
-  ],
-  'animation.92.aurora-v2': [
-    { name: 'speed', type: 'range', default: 0.5, min: 0.1, max: 2.0, step: 0.1, descriptionKey: 'theme.animationSettings.movementSpeed0120' },
-    { name: 'blurIntensity', type: 'range', default: 60, min: 10, max: 100, step: 5, descriptionKey: 'theme.animationSettings.blur10100' },
-    { name: 'colorIntensity', type: 'range', default: 0.7, min: 0.3, max: 1.0, step: 0.1, descriptionKey: 'theme.animationSettings.colourIntensity0310' },
-    { name: 'streakCount', type: 'range', default: 7, min: 3, max: 12, step: 1, descriptionKey: 'theme.animationSettings.numberOfAuroraStreaks312' },
-    { name: 'targetFPS', type: 'range', default: 60, min: 10, max: 100, step: 5, descriptionKey: 'theme.animationSettings.targetFramesPerSecond10100' },
-    { name: 'animationTimeout', type: 'range', default: 5000, min: 0, max: 60000, step: 1000, descriptionKey: 'theme.animationSettings.stopAfterMs0Never' },
-    { name: 'enableAnimationTimeout', type: 'boolean', default: false, descriptionKey: 'theme.animationSettings.stopTheAnimationAfterTheDelay' },
-    { name: 'loop', type: 'boolean', default: true, descriptionKey: 'theme.animationSettings.repeatOffOnceThenPause' },
-  ],
+  'animation.90.aurora': AURORA_PARAMETERS,
+  'animation.92.aurora-v2': AURORA_PARAMETERS,
   'animation.94.alien-blackout': [
     { name: 'speed', type: 'range', default: 0.5, min: 0.1, max: 2.0, step: 0.1, descriptionKey: 'theme.animationSettings.starScrollingSpeed0120' },
     { name: 'starCount', type: 'range', default: 2000, min: 500, max: 5000, step: 100, descriptionKey: 'theme.animationSettings.numberOfStars5005000' },
