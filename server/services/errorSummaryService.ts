@@ -314,6 +314,8 @@ function isCompressedOrArchivePath(path: string): boolean {
 /** In-memory cache for error summary to avoid heavy work on every dashboard load */
 const ERROR_SUMMARY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes; "Rescan" invalidates it
 let errorSummaryCache: { result: ErrorSummaryResult; timestamp: number } | null = null;
+/** Scan running now, shared by every request that arrives before it ends */
+let errorSummaryRun: Promise<ErrorSummaryResult> | null = null;
 
 /** Progress messages for live UI (last N entries) */
 const PROGRESS_MAX = 15;
@@ -380,9 +382,6 @@ export async function getErrorSummaryWithMeta(): Promise<{
     errorSummaryRun ??= startErrorSummaryRun();
     return { result: await errorSummaryRun, fromCache: false, cacheAgeMs: 0 };
 }
-
-/** Scan running now, shared by every request that arrives before it ends */
-let errorSummaryRun: Promise<ErrorSummaryResult> | null = null;
 
 function startErrorSummaryRun(): Promise<ErrorSummaryResult> {
     clearErrorSummaryProgress();
