@@ -20,6 +20,9 @@ export function machineIdOf(filePath: string | undefined): string {
     return /^\/@remote\/([^/]+)\//.exec(filePath ?? '')?.[1] ?? LOCAL_MACHINE_ID;
 }
 
+/** True when a log belongs to the machine chosen, or when every machine is */
+export const isOnMachine = (filePath: string, machineId: string): boolean => machineId === ALL_MACHINES || machineIdOf(filePath) === machineId;
+
 const CHOICE_KEY = 'logviewr_machine';
 const MACHINE_ID_RE = /^[a-f0-9]{16}$/;
 

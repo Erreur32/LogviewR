@@ -5,6 +5,18 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.4] - 2026-12-19
+
+Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.
+
+### For users
+
+- **Analysis:** a machine selector at the top of the page (all the machines by default). The files with errors, their totals and the files too large to analyze follow it, without a new scan.
+
+### Technical
+
+- The server still analyzes all the machines at once; the page filters the result (`isOnMachine` in `machinesStore.ts`).
+
 ## [0.23.3] - 2026-12-19
 
 Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.

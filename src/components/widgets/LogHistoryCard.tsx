@@ -14,7 +14,7 @@ import { LOGFILE_HISTORY_KEY, type LogFileHistoryEntry } from '../modals/LogFile
 import { getPluginIcon, getPluginName } from '../../utils/pluginIcons';
 import { useFavoritesStore } from '../../stores/favoritesStore';
 import { FavoriteStar } from '../log-viewer/FavoriteStar';
-import { ALL_MACHINES, machineIdOf } from '../../stores/machinesStore';
+import { isOnMachine } from '../../stores/machinesStore';
 import { MachineBadge } from '../ui/MachineBadge';
 import { displayPath, logFileName } from '../../utils/logPath';
 
@@ -63,7 +63,7 @@ export const LogHistoryCard: React.FC<LogHistoryCardProps> = ({ onOpenLog, machi
     const [isExpanded, setIsExpanded] = useState(defaultExpanded);
     const [tab, setTab] = useState<QuickTab | null>(null);
     const allFavorites = useFavoritesStore(s => s.favorites);
-    const isShown = ({ filePath }: { filePath: string }) => machineId === ALL_MACHINES || machineIdOf(filePath) === machineId;
+    const isShown = ({ filePath }: { filePath: string }) => isOnMachine(filePath, machineId);
     const history = allHistory.filter(isShown);
     const favorites = allFavorites.filter(isShown);
     const loadFavorites = useFavoritesStore(s => s.load);
