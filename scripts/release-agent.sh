@@ -9,6 +9,7 @@ KEY="${AGENT_SIGNING_KEY:-/root/.config/agent-signing/logviewr.key}"
 REPO="Erreur32/LogviewR"
 TAG="v$VERSION"
 cd "$(dirname "$0")/.."
+root=$PWD
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -24,8 +25,7 @@ git show "$TAG:server/agent/install-agent.sh" >"$work/assets/install-agent.sh"
 
 cd "$work/assets"
 for arch in amd64 arm64; do
-  gh attestation verify "logviewr-agent-linux-$arch" -R "$REPO" --source-ref "refs/tags/$TAG" \
-    --signer-workflow "$REPO/.github/workflows/agent.yml" >/dev/null
+  node "$root/scripts/verify-attestation.mjs" "logviewr-agent-linux-$arch" "$TAG"
 done
 sha256sum logviewr-agent-linux-amd64 logviewr-agent-linux-arm64 install-agent.sh >SHA256SUMS
 openssl pkeyutl -sign -rawin -inkey "$KEY" -in SHA256SUMS -out SHA256SUMS.sig
