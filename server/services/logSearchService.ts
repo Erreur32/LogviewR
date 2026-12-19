@@ -6,8 +6,9 @@
  */
 
 import { pluginManager } from './pluginManager.js';
-import { logReaderService, type PathCheck } from './logReaderService.js';
-import { openedPathCheck } from './logPathGuard.js';
+import { logReaderService } from './logReaderService.js';
+import { locateListedLog } from './logPathGuard.js';
+import { LOCAL_MACHINE_ID, remoteLogStore, type Machine } from './remoteLogStore.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { logger } from '../utils/logger.js';
 import { compileSafeRegex } from '../utils/safeRegex.js';
@@ -98,11 +99,15 @@ export interface LogSearchMatch {
     content: string;
     /** Domain/vhost extracted from parsed line, when the plugin exposes one (apache vhost, npm host). */
     domain?: string;
+    /** Machine that sent this log; absent for a log of the machine LogviewR runs on. */
+    machine?: Machine;
 }
 
 export interface LogSearchOptions {
     query: string;
     pluginIds?: string[];
+    /** Only the logs of this machine (LOCAL_MACHINE_ID: the one LogviewR runs on). Default: all. */
+    machineId?: string;
     caseSensitive?: boolean;
     useRegex?: boolean;
     /** When false (default), exclude .gz/.bz2/.xz files from search. When true, include them if plugin allows. */
@@ -235,7 +240,24 @@ async function resolveFilesForPlugin(
     return declared;
 }
 
+interface SearchFile {
+    path: string;
+    type: string;
+    /** Machine that sent this log; absent for a local one */
+    machine?: Machine;
+}
+
+/** Logs of each other machine for a plugin, with the same cap per machine as the local ones. */
+function remoteFilesForPlugin(pluginId: string, machineId: string | undefined): SearchFile[] {
+    return remoteLogStore.listMachines()
+        .filter((machine) => machineId === undefined || machine.id === machineId)
+        .flatMap((machine) => remoteLogStore.listFiles(machine.id, pluginId)
+            .slice(0, MAX_FILES_PER_PLUGIN)
+            .map(({ path: ref, type }) => ({ path: ref, type, machine })));
+}
+
 interface SearchContext {
+    machineId?: string;
     matchLines: MatchFn;
     maxResults: number;
     maxLinesPerFile: number;
@@ -250,15 +272,17 @@ interface FileSearchAccumulator {
 async function searchOneFile(
     pluginId: string,
     plugin: LogSourcePlugin,
-    file: { path: string; type: string },
+    file: SearchFile,
     readCompressed: boolean,
-    ctx: SearchContext & { isAllowedPath: PathCheck },
+    ctx: SearchContext,
     acc: FileSearchAccumulator
 ): Promise<boolean> {
+    const located = locateListedLog(pluginId, file.path);
+    if (!located) return false;
     try {
-        const lines = await logReaderService.readLastLines(file.path, ctx.maxLinesPerFile, {
+        const lines = await logReaderService.readLastLines(located.path, ctx.maxLinesPerFile, {
             readCompressed: readCompressed && isCompressedFile(file.path),
-            isAllowedPath: ctx.isAllowedPath
+            isAllowedPath: located.isAllowedPath
         });
         const hits = await ctx.matchLines(lines.map((l) => l.line));
         for (let i = 0; i < lines.length; i++) {
@@ -274,7 +298,8 @@ async function searchOneFile(
                 logType: file.type,
                 lineNumber: logLine.lineNumber,
                 content: logLine.line,
-                domain: extractDomain(pluginId, plugin, logLine.line, file.type)
+                domain: extractDomain(pluginId, plugin, logLine.line, file.type),
+                machine: file.machine
             });
         }
         return true;
@@ -296,18 +321,20 @@ async function searchLogSourcePlugin(
 
     const pluginReadCompressed = (config?.settings?.readCompressed as boolean) ?? false;
     const readCompressed = ctx.includeCompressed && pluginReadCompressed;
-    const fileCtx = { ...ctx, isAllowedPath: openedPathCheck(pluginId) };
 
-    const allFiles = await resolveFilesForPlugin(pluginId, plugin, config);
-    const files = allFiles
+    const localFiles: SearchFile[] = ctx.machineId === undefined || ctx.machineId === LOCAL_MACHINE_ID
+        ? await resolveFilesForPlugin(pluginId, plugin, config)
+        : [];
+    const files = localFiles
         .filter((f) => readCompressed || !isCompressedFile(f.path))
-        .slice(0, MAX_FILES_PER_PLUGIN);
+        .slice(0, MAX_FILES_PER_PLUGIN)
+        .concat(remoteFilesForPlugin(pluginId, ctx.machineId));
 
     const acc: FileSearchAccumulator = { matches: [], matchCountByFile: new Map() };
     let filesSearched = 0;
     for (const file of files) {
         if (acc.matches.length >= ctx.maxResults) break;
-        const searched = await searchOneFile(pluginId, plugin, file, readCompressed, fileCtx, acc);
+        const searched = await searchOneFile(pluginId, plugin, file, readCompressed, ctx, acc);
         if (searched) filesSearched++;
     }
     return { matches: acc.matches, filesSearched, matchCountByFile: acc.matchCountByFile };
@@ -348,6 +375,7 @@ export async function searchAllLogs(options: LogSearchOptions): Promise<LogSearc
     const {
         query,
         pluginIds,
+        machineId,
         caseSensitive = false,
         useRegex = false,
         includeCompressed = false,
@@ -365,6 +393,7 @@ export async function searchAllLogs(options: LogSearchOptions): Promise<LogSearc
     const matcher = buildLineMatcher(trimmedQuery, caseSensitive, useRegex);
     if (!matcher) return { ...emptyResult(), regexBusy: true };
     const ctx: SearchContext = {
+        machineId,
         matchLines: matcher.matchLines,
         maxResults,
         maxLinesPerFile,

@@ -52,6 +52,8 @@ import { OverviewTab } from './log-analytics/OverviewTab';
 import { TopsTab } from './log-analytics/TopsTab';
 import { HttpSecurityTab } from './log-analytics/HttpSecurityTab';
 import { formatBytes } from './log-analytics/utils';
+import { MachineSelect } from '../components/ui/MachineSelect';
+import { LOCAL_MACHINE_ID } from '../stores/machinesStore';
 
 interface LogAnalyticsPageProps {
     onBack: () => void;
@@ -134,6 +136,8 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
     const { token } = useUserAuthStore();
 
     const [pluginId, setPluginId] = useState<string>(DEFAULT_PLUGIN);
+    const [machineId, setMachineId] = useState<string>(LOCAL_MACHINE_ID);
+    const machineParam = machineId === LOCAL_MACHINE_ID ? '' : `&machine=${encodeURIComponent(machineId)}`;
     const [timeRange, setTimeRange] = useState<'1h' | '24h' | '7d' | '30d' | 'custom'>('24h');
     const [customFrom, setCustomFrom] = useState<string>(() => {
         const d = new Date();
@@ -293,7 +297,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
         // remount. Key on the stable timeRange selector instead; only "custom" needs the exact
         // bounds since those don't change between calls.
         const cacheRange = timeRange === 'custom' ? `${fromStr}|${toStr}` : timeRange;
-        const cacheKey = JSON.stringify({ cacheRange, bucketHour, pluginId, fileScope, includeCompressed });
+        const cacheKey = JSON.stringify({ cacheRange, bucketHour, pluginId, machineId, fileScope, includeCompressed });
 
         if (!force) {
             const cached = getCachedAnalytics(cacheKey);
@@ -321,7 +325,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
 
         try {
             const res = await api.get<AnalyticsApiResponse>(
-                `/api/log-viewer/analytics?from=${encodeURIComponent(fromStr)}&to=${encodeURIComponent(toStr)}&bucket=${bucketHour}&topLimit=15${pluginParam}${fileScopeParam}${compressedParam}${forceParam}`
+                `/api/log-viewer/analytics?from=${encodeURIComponent(fromStr)}&to=${encodeURIComponent(toStr)}&bucket=${bucketHour}&topLimit=15${pluginParam}${fileScopeParam}${compressedParam}${forceParam}${machineParam}`
             );
 
             if (res.success && res.result) {
@@ -346,7 +350,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
         } finally {
             setIsLoading(false);
         }
-    }, [pluginId, enabledLogPlugins, timeRange, customFrom, customTo, fileScope, includeCompressed, t, resetAnalyticsState, applyAnalyticsResult]);
+    }, [pluginId, machineId, machineParam, enabledLogPlugins, timeRange, customFrom, customTo, fileScope, includeCompressed, t, resetAnalyticsState, applyAnalyticsResult]);
 
     /**
      * DB-first preview: reads `log_daily_stats` (instant) instead of re-parsing raw log files.
@@ -369,7 +373,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
         if (live) setIsLiveRefreshing(true);
         try {
             const res = await api.get<QuickAnalyticsResult>(
-                `/api/log-viewer/analytics/rollup?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}${pluginParam}${liveParam}`
+                `/api/log-viewer/analytics/rollup?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}${pluginParam}${liveParam}${machineParam}`
             );
             if (res.success && res.result && Array.isArray(res.result.timeseries)) {
                 setQuickCoverage(res.result.coverage);
@@ -387,7 +391,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
         } finally {
             if (live) setIsLiveRefreshing(false);
         }
-    }, [pluginId, enabledLogPlugins, timeRange, customFrom, customTo]);
+    }, [pluginId, machineParam, enabledLogPlugins, timeRange, customFrom, customTo]);
 
     // Lazy loading, same rule for all 3 tabs: the DB-first quick preview + calendar fetch
     // already cover almost everything ("Graphes": overview/timeseries/bandwidth/status trends;
@@ -450,7 +454,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
     const calendarWindowSynced = timeRange === '7d' || timeRange === '30d';
 
     const fetchCalendar = useCallback(async (force = false) => {
-        const cacheKey = `${pluginId}:${calendarWindowDays}`;
+        const cacheKey = `${machineId}:${pluginId}:${calendarWindowDays}`;
 
         if (!force) {
             const cached = getCachedCalendar(cacheKey);
@@ -465,7 +469,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
         try {
             const pluginParam = pluginId && pluginId !== 'all' ? `&pluginId=${encodeURIComponent(pluginId)}` : '';
             const forceParam = force ? '&force=true' : '';
-            const res = await api.get<CalendarApiResponse>(`/api/log-viewer/analytics/calendar?windowDays=${calendarWindowDays}${pluginParam}${forceParam}`);
+            const res = await api.get<CalendarApiResponse>(`/api/log-viewer/analytics/calendar?windowDays=${calendarWindowDays}${pluginParam}${forceParam}${machineParam}`);
             if (!res.success || !res.result || Array.isArray((res.result as unknown as { ok?: false }).ok)) return;
             applyCalendarResult(res.result);
             setCachedCalendar(cacheKey, res.result);
@@ -474,7 +478,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
         } finally {
             setIsCalendarLoading(false);
         }
-    }, [pluginId, calendarWindowDays, applyCalendarResult]);
+    }, [pluginId, machineId, machineParam, calendarWindowDays, applyCalendarResult]);
 
     useEffect(() => {
         fetchCalendar();
@@ -650,6 +654,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-3">
+                            <MachineSelect value={machineId} onChange={setMachineId} className="stats-header-select" />
                             <div className="flex items-center gap-2">
                                 <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">{t('logAnalytics.statsHeaderPlugin')}</span>
                                 <select

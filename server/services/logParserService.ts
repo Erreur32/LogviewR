@@ -24,6 +24,8 @@ export interface ParsedLogResult {
 export interface ParseLogFileOptions {
     pluginId: string;
     filePath: string;
+    /** Where the log is on its machine, when it was received from another one: its name tells the line format */
+    originPath?: string;
     logType: string;
     maxLines?: number;
     fromLine?: number;
@@ -229,10 +231,10 @@ export class LogParserService {
      */
     private parseLines(
         plugin: LogSourcePlugin,
-        { pluginId, filePath, logType }: ParseLogFileOptions,
+        { pluginId, filePath, originPath, logType }: ParseLogFileOptions,
         logLines: LogLine[]
     ): ParsedLogResult[] {
-        const customRegexConfig = getCustomRegexConfig(pluginId, filePath);
+        const customRegexConfig = getCustomRegexConfig(pluginId, originPath ?? filePath);
         const useCustomParser = customRegexConfig !== null;
         const results: ParsedLogResult[] = [];
 
@@ -299,7 +301,7 @@ export class LogParserService {
         options: ParseLogFileOptions & { follow?: boolean; signal?: AbortSignal },
         callback: (result: ParsedLogResult) => unknown
     ): Promise<void> {
-        const { pluginId, filePath, logType, follow = false, fromLine = 0, readCompressed = false, signal, isAllowedPath } = options;
+        const { pluginId, filePath, originPath, logType, follow = false, fromLine = 0, readCompressed = false, signal, isAllowedPath } = options;
 
         try {
             // Get plugin
@@ -314,7 +316,7 @@ export class LogParserService {
             }
 
             // Check if custom regex exists for this file
-            const customRegexConfig = getCustomRegexConfig(pluginId, filePath);
+            const customRegexConfig = getCustomRegexConfig(pluginId, originPath ?? filePath);
             const resultLogType = customRegexConfig ? customRegexConfig.logType : logType;
             const parseOne = (line: string, lineNumber: number): ParsedLogEntry | null => {
                 if (customRegexConfig) {

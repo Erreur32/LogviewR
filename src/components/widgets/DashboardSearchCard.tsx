@@ -13,6 +13,7 @@ import { getPluginIcon } from '../../utils/pluginIcons';
 import { DomainInitial } from '../ui/DomainInitial';
 import { SettingsCard, Switch } from '../settings/SettingsUi';
 import { fetchOsType } from '../../utils/osType';
+import { MachineBadge } from '../ui/MachineBadge';
 
 // KEEP IN SYNC with server/services/logSearchService.ts (LOG_SOURCE_PLUGINS)
 const LOG_SOURCE_PLUGIN_IDS = ['host-system', 'apache', 'npm', 'nginx'] as const;
@@ -396,6 +397,7 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                                                                         <span className="text-xs text-gray-400 truncate" title={m.filePath}>
                                                                             {m.fileName}
                                                                         </span>
+                                                                        <MachineBadge filePath={m.filePath} />
                                                                         {m.domain && (
                                                                             <span
                                                                                 className="flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 shrink-0"

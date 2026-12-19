@@ -149,6 +149,8 @@ const App: React.FC = () => {
     pluginName: string;
     availableFiles: LogFileInfo[];
     selectedFilePath?: string;
+    machineId: string;
+    onMachineChange: (machineId: string) => void;
     onFileSelect: (filePath: string, logType: string) => void;
     filters?: import('./types/logViewer').LogFilters;
     onFiltersChange?: (filters: Partial<import('./types/logViewer').LogFilters>) => void;
@@ -612,6 +614,8 @@ const App: React.FC = () => {
           pluginName={pluginHeaderData?.pluginName}
           availableFiles={pluginHeaderData?.availableFiles}
           selectedFilePath={pluginHeaderData?.selectedFilePath}
+          machineId={pluginHeaderData?.machineId}
+          onMachineChange={pluginHeaderData?.onMachineChange}
           onFileSelect={pluginHeaderData?.onFileSelect}
           logType={pluginHeaderData?.logType}
           osType={pluginHeaderData?.osType}

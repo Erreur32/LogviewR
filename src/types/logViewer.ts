@@ -27,6 +27,8 @@ export interface LogFilters {
 
 export interface LogFileInfo {
     path: string;
+    /** Log sent by another machine: where it is there */
+    originPath?: string;
     type: 'access' | 'error' | 'syslog' | 'auth' | 'kern' | 'daemon' | 'mail' | 'custom';
     size: number;
     modified: Date | string;

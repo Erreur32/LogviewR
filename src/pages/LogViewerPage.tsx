@@ -24,6 +24,7 @@ import { AUTO_REFRESH_DEFAULT_MS, AUTO_REFRESH_STORAGE_KEY } from '../utils/cons
 import type { LogFileInfo, LogViewerResponse, LogEntry, LogFilters as LogFiltersType } from '../types/logViewer.js';
 import { IpPanel } from './banviewr/IpPanel.js';
 import { useBanviewrStore } from '../stores/banviewrStore.js';
+import { LOCAL_MACHINE_ID, machineIdOf } from '../stores/machinesStore';
 import { fetchOsType } from '../utils/osType';
 
 export type LiveMode = 'off' | 'live' | 'auto';
@@ -38,6 +39,8 @@ interface LogViewerPageProps {
         pluginName: string;
         availableFiles: LogFileInfo[];
         selectedFilePath?: string;
+        machineId: string;
+        onMachineChange: (machineId: string) => void;
         onFileSelect: (filePath: string, logType: string) => void;
         filters?: LogFiltersType;
         onFiltersChange?: (filters: Partial<LogFiltersType>) => void;
@@ -54,6 +57,19 @@ interface LogViewerPageProps {
         onToggleAutoRefresh?: (intervalMs: number) => void;
         autoRefreshIntervalMs?: number;
     }) => void;
+}
+
+/** Log to open once the files of its plugin are listed (also written by the header) */
+const PENDING_FILE_KEY = 'logviewer_pending_file';
+
+/** Machine of the log waiting to be opened for this plugin, null when there is none. */
+function pendingMachineId(pluginId: string): string | null {
+    try {
+        const pending = JSON.parse(sessionStorage.getItem(PENDING_FILE_KEY) ?? 'null') as { pluginId?: string; filePath?: string } | null;
+        return pending?.pluginId === pluginId && pending.filePath ? machineIdOf(pending.filePath) : null;
+    } catch {
+        return null;
+    }
 }
 
 /** Lines loaded at once in the raw view (client-side pagination) */
@@ -122,6 +138,8 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
     const { subscribe, unsubscribe } = useLogViewerWebSocket();
 
     const [availableFiles, setAvailableFiles] = useState<LogFileInfo[]>([]);
+    // Machine whose logs are listed; a link to a log opens the one it belongs to
+    const [machineId, setMachineId] = useState(() => machineIdOf(initialDefaultLogFile));
     const [osType, setOsType] = useState<string | undefined>(undefined);
     const [rememberLastFile, setRememberLastFile] = useState(true);
 
@@ -166,7 +184,9 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
     }, []);
 
     // Helper functions for remembering last file
-    const getLastFileKey = (pluginId: string) => `logviewer_last_file_${pluginId}`;
+    const getLastFileKey = (pluginId: string) => machineId === LOCAL_MACHINE_ID
+        ? `logviewer_last_file_${pluginId}`
+        : `logviewer_last_file_${pluginId}_${machineId}`;
     
     const saveLastFile = (pluginId: string, filePath: string, logType: string) => {
         if (!rememberLastFile) return;
@@ -273,8 +293,29 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
         return pluginNames[selectedPluginId || ''] || selectedPluginId || 'Log Viewer';
     }, [selectedPluginId]);
 
+    const changeMachine = useCallback((id: string) => {
+        if (isFollowing && selectedFilePath && selectedPluginId) {
+            unsubscribe(`${selectedPluginId}:${selectedFilePath}`);
+            setFollowing(false);
+        }
+        // A log still waiting to be opened would bring its own machine back
+        sessionStorage.removeItem(PENDING_FILE_KEY);
+        clearLogs();
+        setRawLogs([]);
+        setOlderCursor(null);
+        setSelectedFile(null, null, null);
+        setPage(1);
+        setMachineId(id);
+    }, [isFollowing, selectedFilePath, selectedPluginId, unsubscribe, setFollowing, clearLogs, setSelectedFile, setPage]);
+
     // Handle file select from header (moved before loadFiles to avoid lint errors)
     const handleFileSelectFromHeader = useCallback((filePath: string, logType: string) => {
+        // A log of another machine (history): its list is loaded first, then the log is opened
+        if (selectedPluginId && machineIdOf(filePath) !== machineId) {
+            changeMachine(machineIdOf(filePath));
+            sessionStorage.setItem(PENDING_FILE_KEY, JSON.stringify({ pluginId: selectedPluginId, filePath, logType }));
+            return;
+        }
         // Unsubscribe from previous file if following
         if (isFollowing && selectedFilePath && selectedPluginId) {
             const fileId = `${selectedPluginId}:${selectedFilePath}`;
@@ -287,7 +328,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
         if (selectedPluginId) {
             saveLastFile(selectedPluginId, filePath, logType);
         }
-    }, [isFollowing, selectedFilePath, selectedPluginId, unsubscribe, setSelectedFile, setFollowing, saveLastFile, setPage]);
+    }, [isFollowing, selectedFilePath, selectedPluginId, unsubscribe, setSelectedFile, setFollowing, saveLastFile, setPage, machineId, changeMachine]);
 
     // Load available files for selected plugin using direct route
     useEffect(() => {
@@ -298,6 +339,12 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
 
         let isCancelled = false;
 
+        const pendingMachine = pendingMachineId(selectedPluginId);
+        if (pendingMachine !== null && pendingMachine !== machineId) {
+            setMachineId(pendingMachine); // runs this effect again
+            return;
+        }
+
         const loadFiles = async () => {
             try {
                 setLoading(true);
@@ -306,7 +353,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                 setAvailableFiles([]);
 
                 const response = await api.get<{ files: Array<{ path: string; type: string; size: number; modified: string }> }>(
-                    `/api/log-viewer/plugins/${selectedPluginId}/files-direct`
+                    `/api/log-viewer/plugins/${selectedPluginId}/files-direct${machineId === LOCAL_MACHINE_ID ? '' : `?machine=${encodeURIComponent(machineId)}`}`
                 );
 
                 if (isCancelled) return;
@@ -318,6 +365,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                     if (filesArray && filesArray.length > 0) {
                         const mappedFiles = filesArray.map((file: any) => ({
                             path: file.path,
+                            originPath: file.originPath,
                             type: file.type,
                             size: file.size,
                             modified: new Date(file.modified),
@@ -332,19 +380,18 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                             let fileToLoad: { path: string; type: string } | null = null;
                             
                             try {
-                                const pending = sessionStorage.getItem('logviewer_pending_file');
+                                const pending = sessionStorage.getItem(PENDING_FILE_KEY);
                                 if (pending) {
                                     const parsed = JSON.parse(pending) as { pluginId: string; filePath: string; logType: string };
                                     if (parsed.pluginId === selectedPluginId && parsed.filePath && parsed.logType) {
-                                        const fileExists = mappedFiles.find(f => f.path === parsed.filePath);
-                                        if (fileExists) {
+                                        sessionStorage.removeItem(PENDING_FILE_KEY);
+                                        if (mappedFiles.some(f => f.path === parsed.filePath)) {
                                             fileToLoad = { path: parsed.filePath, type: parsed.logType };
-                                            sessionStorage.removeItem('logviewer_pending_file');
                                         }
                                     }
                                 }
                             } catch {
-                                sessionStorage.removeItem('logviewer_pending_file');
+                                sessionStorage.removeItem(PENDING_FILE_KEY);
                             }
                             
                             if (!fileToLoad && initialDefaultLogFile) {
@@ -413,7 +460,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
         return () => {
             isCancelled = true;
         };
-    }, [selectedPluginId, pluginName, setLoading, setError, setSelectedFile, initialDefaultLogFile, getPluginDefaultAccessLog]);
+    }, [selectedPluginId, pluginName, setLoading, setError, setSelectedFile, initialDefaultLogFile, getPluginDefaultAccessLog, machineId]);
 
     // Load raw logs (without parsing)
     const loadRawLogs = useCallback(async (filePath: string) => {
@@ -760,6 +807,8 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
             pluginName,
             availableFiles,
             selectedFilePath: selectedFilePath || undefined,
+            machineId,
+            onMachineChange: changeMachine,
             onFileSelect: handleFileSelectFromHeaderRef.current,
             filters: filters as LogFiltersType,
             onFiltersChange: setFilters as (filters: Partial<LogFiltersType>) => void,
@@ -785,7 +834,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
             onToggleAutoRefresh: handleToggleAutoRefreshRef.current,
             autoRefreshIntervalMs
         });
-    }, [selectedPluginId, pluginName, availableFiles, selectedFilePath, selectedLogType, filters, setFilters, osType, isFollowing, isAutoRefreshActive, isConnected, viewMode, logDateRange, setViewMode, liveMode, autoRefreshIntervalMs]);
+    }, [selectedPluginId, pluginName, availableFiles, selectedFilePath, machineId, changeMachine, selectedLogType, filters, setFilters, osType, isFollowing, isAutoRefreshActive, isConnected, viewMode, logDateRange, setViewMode, liveMode, autoRefreshIntervalMs]);
 
     const excludedIpsList = useMemo(() => {
         if (!selectedPluginId || !LOG_PLUGINS_WITH_IP_FILTER.includes(selectedPluginId)) return [];

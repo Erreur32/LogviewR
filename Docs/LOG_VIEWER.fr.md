@@ -214,10 +214,11 @@ Les routes `/api/log-viewer` demandent un JWT et sont limitées à 150 requêtes
 
 | Méthode | Chemin | Rôle |
 |---|---|---|
-| GET | `/plugins/:pluginId/files-direct` | Lister les fichiers sur le disque |
+| GET | `/machines` | Machines qui envoient leurs logs (vide tant qu'il n'y en a pas) |
+| GET | `/plugins/:pluginId/files-direct` | Lister les fichiers sur le disque, ou avec `?machine=<id>` les logs reçus de cette machine |
 | POST | `/plugins/:pluginId/read-direct` | Lire et analyser les dernières lignes d'un fichier (répertoires autorisés seulement, sinon 403). `olderCursor` dans la réponse, renvoyé en `before`, donne les lignes juste avant ; `error: "LOG_CHANGED"` signale une rotation entre-temps |
 | POST | `/plugins/:pluginId/read-raw` | Lire les lignes brutes (répertoires autorisés seulement, sinon 403) |
-| POST | `/search-all` | Recherche dans tous les logs |
+| POST | `/search-all` | Recherche dans tous les logs, ou dans ceux d'une machine avec `machineId` (`local` : celle de LogviewR) |
 | GET | `/domains?q=` | Domaines contenant `q` (cadre de recherche du tableau de bord) |
 | GET | `/error-summary` | Résumé des erreurs (cache 5 min) |
 | POST | `/error-summary/invalidate` | Vider le cache |

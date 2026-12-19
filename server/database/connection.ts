@@ -46,6 +46,12 @@ function getDatabasePath(): string {
 
 const dbPath = getDatabasePath();
 
+/** Directory of the persistent data (database, logs of other machines) */
+export function dataDirectory(): string {
+    if (dbPath === ':memory:') throw new Error('No data directory with an in-memory database');
+    return path.dirname(path.resolve(dbPath));
+}
+
 // Create database instance
 let db: Database.Database | null = null;
 
@@ -122,12 +128,41 @@ export function checkpointWAL(): void {
 }
 
 /**
- * Daily rollup of log-analytics stats (count/unique IPs/bytes/status groups per plugin).
+ * Copy of the database next to it, made before a migration that rebuilds a table. It holds the
+ * same secrets as the database: readable by its owner only.
+ */
+function copyBeforeMigration(database: Database.Database, version: string): void {
+    if (dbPath === ':memory:') return;
+    const copy = `${dbPath}.before-${version}`;
+    const unfinished = `${copy}.tmp`;
+    fs.rmSync(unfinished, { force: true });
+    fs.writeFileSync(unfinished, '', { mode: 0o600 });
+    database.prepare('VACUUM INTO ?').run(unfinished);
+    fs.renameSync(unfinished, copy);
+    logger.info('Database', `Database copied to ${copy} before its migration`);
+}
+
+/** Migration (v0.19.0): one row per day, plugin and machine. Rows written before are this machine's. */
+function addMachineToDailyStats(database: Database.Database): void {
+    const columns = (database.prepare("SELECT name FROM pragma_table_info('log_daily_stats')").all() as { name: string }[]).map((c) => c.name);
+    if (columns.includes('machine_id')) return;
+    copyBeforeMigration(database, 'v0.19.0');
+    const kept = columns.join(', ');
+    database.transaction(() => {
+        database.exec('ALTER TABLE log_daily_stats RENAME TO log_daily_stats_old');
+        createLogDailyStatsTable(database);
+        database.exec(`INSERT INTO log_daily_stats (${kept}) SELECT ${kept} FROM log_daily_stats_old`);
+        database.exec('DROP TABLE log_daily_stats_old');
+    })();
+}
+
+/**
+ * Daily rollup of log-analytics stats (count/unique IPs/bytes/status groups per plugin and machine).
  * Populated going forward by logAnalyticsRollupService; no retroactive backfill since
- * raw log rotation already destroyed that history — this table exists to stop that from
+ * raw log rotation already destroyed that history: this table exists to stop that from
  * happening again for future days.
  */
-function initializeLogDailyStatsTable(database: Database.Database): void {
+function createLogDailyStatsTable(database: Database.Database): void {
     database.exec(`CREATE TABLE IF NOT EXISTS log_daily_stats (
         date         TEXT    NOT NULL,
         plugin_id    TEXT    NOT NULL,
@@ -140,8 +175,20 @@ function initializeLogDailyStatsTable(database: Database.Database): void {
         status_5xx   INTEGER NOT NULL DEFAULT 0,
         status_other INTEGER NOT NULL DEFAULT 0,
         updated_at   INTEGER NOT NULL DEFAULT (strftime('%s','now')),
-        PRIMARY KEY (date, plugin_id)
+        top_urls        TEXT NOT NULL DEFAULT '[]',
+        top_ips         TEXT NOT NULL DEFAULT '[]',
+        top_referers    TEXT NOT NULL DEFAULT '[]',
+        top_user_agents TEXT NOT NULL DEFAULT '[]',
+        status_404   INTEGER NOT NULL DEFAULT 0,
+        static_files INTEGER NOT NULL DEFAULT 0,
+        hour_counts  TEXT,
+        machine_id   TEXT NOT NULL DEFAULT 'local',
+        PRIMARY KEY (date, plugin_id, machine_id)
     )`);
+}
+
+function initializeLogDailyStatsTable(database: Database.Database): void {
+    createLogDailyStatsTable(database);
     // Migration: top-20-per-category JSON columns ({key,count,percent}[]), added after the
     // initial table so the Tops tab can be DB-first too, not just the KPI/graph widgets.
     for (const col of ['top_urls', 'top_ips', 'top_referers', 'top_user_agents']) {
@@ -156,6 +203,7 @@ function initializeLogDailyStatsTable(database: Database.Database): void {
     // hour x day grids can be read from the rollup. NULL = not filled yet (rows written
     // before v0.18.8), '[]' = checked but the raw logs of that day are gone.
     try { database.exec('ALTER TABLE log_daily_stats ADD COLUMN hour_counts TEXT'); } catch { /* already exists */ }
+    addMachineToDailyStats(database);
 }
 
 /**
@@ -418,6 +466,25 @@ export function initializeDatabase(): void {
             FOREIGN KEY (source_id) REFERENCES log_sources(id) ON DELETE CASCADE,
             UNIQUE(source_id, file_path)
         )
+    `);
+
+    // Machines that send their logs, and each log received (see services/remoteLogStore.ts)
+    database.exec(`
+        CREATE TABLE IF NOT EXISTS machines (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+        );
+        CREATE TABLE IF NOT EXISTS remote_streams (
+            id TEXT PRIMARY KEY,
+            machine_id TEXT NOT NULL,
+            plugin_id TEXT NOT NULL,
+            log_type TEXT NOT NULL,
+            origin_path TEXT NOT NULL,
+            created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+            FOREIGN KEY (machine_id) REFERENCES machines(id) ON DELETE CASCADE,
+            UNIQUE(machine_id, plugin_id, origin_path)
+        );
     `);
 
     initializeLogDailyStatsTable(database);

@@ -214,10 +214,11 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/plugins/:pluginId/files-direct` | List files on disk |
+| GET | `/machines` | Machines that send their logs (empty until one does) |
+| GET | `/plugins/:pluginId/files-direct` | List files on disk, or with `?machine=<id>` the logs received from that machine |
 | POST | `/plugins/:pluginId/read-direct` | Read and parse the latest lines of a file (allowed directories only, else 403). `olderCursor` in the answer, sent back as `before`, gives the lines just before; `error: "LOG_CHANGED"` means the log was rotated since |
 | POST | `/plugins/:pluginId/read-raw` | Same paging, raw lines (allowed directories only, else 403) |
-| POST | `/search-all` | Search across all logs |
+| POST | `/search-all` | Search across all logs, of one machine only with `machineId` (`local`: the one LogviewR runs on) |
 | GET | `/domains?q=` | Domains matching `q` (dashboard search card) |
 | GET | `/error-summary` | Error summary (cached 5 min) |
 | POST | `/error-summary/invalidate` | Clear the cache |

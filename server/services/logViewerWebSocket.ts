@@ -17,12 +17,12 @@ import { logReaderService, STREAM_BACKLOG_MAX_LINES, type PathCheck } from './lo
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { authService } from './authService.js';
 import { recheckSocketSession } from '../utils/wsSession.js';
-import { pluginManager } from './pluginManager.js';
-import { allowedLogRoots, isLogSourcePlugin, isPathUnderRoots, LogPathDeniedError, openedPathCheck } from './logPathGuard.js';
+import { locateLog, LogPathDeniedError } from './logPathGuard.js';
 import { sessionTokenFromUpgradeUrl } from './wsTicketService.js';
 
 interface Subscription {
     filePath: string;
+    originPath: string;
     pluginId: string;
     logType: string;
     /** Aborting it releases the file watcher of a follow stream */
@@ -63,17 +63,6 @@ function closeSocket(ws: ClientWebSocket, code: number, reason: string): void {
 function slotRefusal(ws: ClientWebSocket, fileId: string): string | null {
     if (ws.subscriptions?.has(fileId)) return 'Already subscribed to this file';
     if ((ws.subscriptions?.size ?? 0) >= MAX_SUBSCRIPTIONS_PER_SOCKET) return 'Too many active subscriptions';
-    return null;
-}
-
-/** Same rule as the HTTP read routes: only files under the plugin's log directories, no '..' segment */
-function pathRefusal(pluginId: string, filePath: unknown): string | null {
-    const plugin = pluginManager.getPlugin(pluginId);
-    if (!isLogSourcePlugin(plugin) || typeof filePath !== 'string'
-        || filePath.split(/[\\/]/).includes('..')
-        || !isPathUnderRoots(filePath, allowedLogRoots(pluginId, plugin))) {
-        return new LogPathDeniedError().message;
-    }
     return null;
 }
 
@@ -263,14 +252,15 @@ class LogViewerWebSocketService {
         const { fileId, pluginId, filePath, logType, follow = true, fromLine = 0 } = message;
 
         try {
-            const refused = slotRefusal(ws, fileId) ?? pathRefusal(pluginId, filePath);
-            if (refused) {
-                this.sendMessage(ws, { type: 'error', fileId, message: refused });
+            const located = typeof filePath === 'string' && !filePath.split(/[\\/]/).includes('..') ? locateLog(pluginId, filePath) : null;
+            const refused = slotRefusal(ws, fileId);
+            if (refused || !located) {
+                this.sendMessage(ws, { type: 'error', fileId, message: refused ?? new LogPathDeniedError().message });
                 return;
             }
 
             // Verify file exists
-            const fileInfo = await logReaderService.getFileInfo(filePath);
+            const fileInfo = await logReaderService.getFileInfo(located.path);
             if (!fileInfo.exists || !fileInfo.readable) {
                 this.sendMessage(ws, {
                     type: 'error',
@@ -289,11 +279,12 @@ class LogViewerWebSocketService {
 
             // Store subscription
             const subscription: Subscription = {
-                filePath,
+                filePath: located.path,
+                originPath: located.originPath,
                 pluginId,
                 logType,
                 follow: new AbortController(),
-                isAllowedPath: openedPathCheck(pluginId)
+                isAllowedPath: located.isAllowedPath
             };
             ws.subscriptions?.set(fileId, subscription);
 

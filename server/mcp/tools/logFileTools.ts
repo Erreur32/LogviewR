@@ -9,6 +9,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { pluginManager } from '../../services/pluginManager.js';
 import { getActiveLogSourcePluginIds, isLogSourcePlugin, listPluginLogFiles } from '../../services/logFileListService.js';
+import { remoteLogStore, type Machine } from '../../services/remoteLogStore.js';
 import type { LogSourcePlugin } from '../../plugins/base/LogSourcePluginInterface.js';
 import { logger } from '../../utils/logger.js';
 import { errorResult, jsonResult, withMcpGuard } from '../mcpConfig.js';
@@ -22,6 +23,9 @@ export interface ListedFileEntry {
     type: string;
     size: number;
     modified: string;
+    /** Machine that sent this log, and where it is there; absent for a log of this machine */
+    machine?: Machine;
+    originPath?: string;
 }
 
 export type ListFilesResult =
@@ -62,6 +66,11 @@ export async function listLogFiles(params: {
             if (params.pluginId) return { ok: false, error: `Failed to list files for ${pluginId}` };
             logger.warn('McpLogFiles', `Skip plugin ${pluginId}:`, err);
         }
+        for (const machine of remoteLogStore.listMachines()) {
+            for (const { path, originPath, type, size, modified } of remoteLogStore.listFiles(machine.id, pluginId)) {
+                if (size >= minSize) entries.push({ pluginId, path, type, size, modified: modified.toISOString(), machine, originPath });
+            }
+        }
     }
 
     entries.sort((a, b) => b.size - a.size);
@@ -73,7 +82,7 @@ export function registerLogFileTools(server: McpServer): void {
         'log_list_files',
         {
             description: 'List log files with their size, largest first. Optionally restrict to one plugin or to files of at least minSizeBytes. '
-                + 'Without pluginId, merges the files of all enabled plugins. Read-only: file contents are not read.',
+                + 'Without pluginId, merges the files of all enabled plugins. Logs sent by other machines carry a machine field. Read-only: file contents are not read.',
             inputSchema: {
                 pluginId: z.string().max(64).optional(),
                 minSizeBytes: z.number().int().min(0).optional(),
