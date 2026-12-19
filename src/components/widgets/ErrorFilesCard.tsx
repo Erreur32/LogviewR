@@ -13,6 +13,7 @@ import { FileText, RefreshCw, ChevronDown, ChevronRight, ExternalLink, X, Settin
 import { api } from '../../api/client';
 import { getPluginIcon } from '../../utils/pluginIcons';
 import { DomainInitial } from '../ui/DomainInitial';
+import { MachineBadge } from '../ui/MachineBadge';
 import { ErrorFileDetailsModal } from './ErrorFileDetails';
 import { formatBytes, displayPath } from '../../utils/constants';
 
@@ -45,7 +46,7 @@ export interface ErrorFileSummary {
     /** Web logs: site domain (and Apache ServerAlias names) */
     domain?: string;
     aliases?: string[];
-    /** System logs: name of the machine */
+    /** System logs, and logs of another machine: name of the machine */
     machine?: string;
     /** Single-file analysis kept only the newest lines (their number) */
     analyzedLastLines?: number;
@@ -656,6 +657,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                                                                 <span className="text-sm font-medium text-amber-300/90 truncate" title={displayPath(f.filePath)}>
                                                                     {f.fileName}
                                                                 </span>
+                                                                <MachineBadge filePath={f.filePath} />
                                                                 <span className="text-amber-400/80 text-xs shrink-0">{formatBytes(f.sizeBytes)}</span>
                                                             </div>
                                                             <p className="text-xs text-gray-500 truncate font-mono" title={displayPath(f.filePath)}>

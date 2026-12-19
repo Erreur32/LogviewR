@@ -96,6 +96,12 @@ export class FileSource implements Source {
         }
     }
 
+    /** The log is not followed any more: a deleted file kept open would still take its room */
+    close(): void {
+        if (this.held) fs.closeSync(this.held.fd);
+        this.held = null;
+    }
+
     private next(current: OpenFile | null, cursor: FileCursor | null): Block | null {
         if (!cursor) return current && this.first(this.hold(current));
         if (current && isSame(current.stat, cursor)) return this.follow(this.hold(current), cursor);
@@ -138,7 +144,7 @@ export class FileSource implements Source {
     }
 
     private hold(file: OpenFile): OpenFile {
-        if (this.held) fs.closeSync(this.held.fd);
+        this.close();
         this.held = file;
         return file;
     }

@@ -33,11 +33,14 @@ La machine apparaît ensuite dans le sélecteur du Log Viewer et de Log Analytic
 
 ## Choisir les logs
 
-Sans choix, l'agent envoie le journal systemd et les fichiers habituels qu'il trouve : `syslog`, `auth.log`, `kern.log`, et les logs Nginx et Apache. Pour choisir, ajoutez à la commande un `--log plugin:type:/chemin` par fichier :
+Sans choix, l'agent envoie le journal systemd et les fichiers habituels qu'il trouve : `syslog`, `auth.log`, `kern.log`, et tous les logs d'accès et d'erreurs de `/var/log/nginx`, `/var/log/apache2` et `/var/log/httpd`. Pour choisir, ajoutez à la commande un dossier ou un fichier, autant que vous voulez :
 
 ```bash
-sh install-agent.sh ... --log npm:access:/opt/npm/logs/proxy-host-1_access.log
+sh install-agent.sh ... --folder npm:/opt/npm/data/logs --log host-system:custom:/var/log/backup.log
 ```
+
+- `--folder plugin:/chemin` : tous les logs placés directement dedans, y compris ceux créés plus tard. Dans un dossier web, seulement les logs d'accès et d'erreurs : les autres, comme `modsec_audit.log`, peuvent contenir des requêtes entières avec leurs mots de passe. Les fichiers déjà tournés et les logs inchangés depuis 30 jours sont laissés de côté.
+- `--log plugin:type:/chemin` : un seul fichier.
 
 Ou modifiez `/etc/logviewr-agent/agent.json` sur la machine, puis `systemctl restart logviewr-agent`. Un log est toujours un fichier précis : un lien symbolique est refusé.
 

@@ -4,7 +4,7 @@
 
 **Real-time log viewer and log analytics for Apache, Nginx, Nginx Proxy Manager and system logs,<br>with a read-only fail2ban view through BanviewR.**
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.20.1-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.21.0-111827?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-111827?style=for-the-badge&logo=typescript&logoColor=60a5fa)

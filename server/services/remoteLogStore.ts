@@ -160,6 +160,15 @@ class RemoteLogStore {
         }));
     }
 
+    /** The newest day received of each log of a machine: what the current log is on this machine. */
+    listCurrentFiles(sender: string, pluginId: string): RemoteLogFile[] {
+        const newest = new Map<string, RemoteLogFile>();
+        for (const file of this.listFiles(sender, pluginId)) {
+            if (!newest.has(file.originPath)) newest.set(file.originPath, file);
+        }
+        return [...newest.values()];
+    }
+
     /** Number of logs of a machine, and the room they take. */
     usageOf(machineId: string): { logs: number; bytes: number } {
         const files = this.dayFilesOf(machineId);

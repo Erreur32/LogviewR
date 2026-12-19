@@ -33,11 +33,14 @@ The machine then appears in the selector of the Log Viewer and of Log Analytics.
 
 ## Choosing the logs
 
-Without any choice, the agent sends the systemd journal and the usual files it finds: `syslog`, `auth.log`, `kern.log`, and the Nginx and Apache logs. To choose, add one `--log plugin:type:/path` per file to the command:
+Without any choice, the agent sends the systemd journal and the usual files it finds: `syslog`, `auth.log`, `kern.log`, and every access and error log of `/var/log/nginx`, `/var/log/apache2` and `/var/log/httpd`. To choose, add a folder or a file to the command, as many as you want:
 
 ```bash
-sh install-agent.sh ... --log npm:access:/opt/npm/logs/proxy-host-1_access.log
+sh install-agent.sh ... --folder npm:/opt/npm/data/logs --log host-system:custom:/var/log/backup.log
 ```
+
+- `--folder plugin:/path`: every log directly inside, those created later too. In a web folder, access and error logs only: others, such as `modsec_audit.log`, may hold whole requests with their passwords. Rotated files and logs untouched for 30 days are left out.
+- `--log plugin:type:/path`: one file.
 
 Or edit `/etc/logviewr-agent/agent.json` on the machine, then `systemctl restart logviewr-agent`. A log is always a precise file: a symbolic link is refused.
 

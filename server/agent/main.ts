@@ -12,6 +12,7 @@ import { version } from '../../package.json';
 import { ReceiverClient, ReceiverUnavailableError } from './client.js';
 import { type AgentConfig, loadConfig } from './config.js';
 import { FileSource } from './fileSource.js';
+import { FolderWatcher } from './folders.js';
 import { JournalSource } from './journalSource.js';
 import { type Credentials, Sender, writeFileSafely } from './sender.js';
 import type { Source } from './source.js';
@@ -22,6 +23,7 @@ const CREDENTIALS_FILE = path.join(STATE_DIR, 'credentials.json');
 
 const BYTES_PER_SECOND = 2 * 1024 * 1024;
 const POLL_MS = 2_000;
+const FOLDERS_POLL_MS = 30_000;
 const FIRST_RETRY_MS = 5_000;
 const LAST_RETRY_MS = 5 * 60_000;
 const REFUSED_LOG_RETRY_MS = 10 * 60_000;
@@ -53,13 +55,20 @@ function loadCredentials(config: AgentConfig): Credentials {
 
 async function run(config: AgentConfig): Promise<void> {
     const sender = new Sender(new ReceiverClient(config.server, config.certificate), loadCredentials(config), path.join(STATE_DIR, 'state.json'));
-    const sources: Source[] = config.logs.map((log) => new FileSource(log.plugin, log.type, log.path));
-    if (config.journald) sources.push(new JournalSource());
-    const pausedUntil = new Map<Source, number>();
+    const listed: Source[] = config.logs.map((log) => new FileSource(log.plugin, log.type, log.path));
+    if (config.journald) listed.push(new JournalSource());
+    const watcher = new FolderWatcher(config.folders, config.logs);
+    let sources: Source[] = [...listed, ...watcher.refresh()];
+    let foldersReadAt = Date.now();
+    const pausedUntil = new WeakMap<Source, number>();
     console.log(`LogviewR agent ${version}: ${sources.length} logs, to ${config.server.host}`);
 
     let retryMs = FIRST_RETRY_MS;
     for (;;) {
+        if (config.folders.length > 0 && Date.now() - foldersReadAt > FOLDERS_POLL_MS) {
+            sources = [...listed, ...watcher.refresh()];
+            foldersReadAt = Date.now();
+        }
         let sent = 0;
         try {
             for (const source of sources) {
@@ -79,7 +88,7 @@ async function run(config: AgentConfig): Promise<void> {
 }
 
 /** A log that cannot be read or is refused does not stop the others; an unreachable server does. */
-async function sendOrPause(sender: Sender, source: Source, pausedUntil: Map<Source, number>): Promise<number> {
+async function sendOrPause(sender: Sender, source: Source, pausedUntil: WeakMap<Source, number>): Promise<number> {
     try {
         return await sender.sendNext(source);
     } catch (error) {
