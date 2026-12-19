@@ -1,0 +1,303 @@
+/**
+ * The agent: follows log files and the journal, and sends them to a real receiver over pinned TLS.
+ *
+ * Uses Node.js built-in test runner (node:test + node:assert).
+ */
+
+import { describe, it, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as https from 'node:https';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import type { AddressInfo } from 'node:net';
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'logviewr-agent-')));
+process.env.DATABASE_PATH = ':memory:';
+process.env.NODE_ENV = 'test';
+process.env.REMOTE_LOGS_DIR = path.join(root, 'remote');
+
+const { remoteLogStore } = await import('../../services/remoteLogStore.js');
+const { remoteAgents } = await import('../../services/remoteAgents.js');
+const { closeRemoteDatabase } = await import('../../database/remoteDatabase.js');
+const { createReceiver, RECEIVER_LIMITS } = await import('../../receiver/receiver.js');
+const { loadReceiverTls, makeCertificate } = await import('../../receiver/tls.js');
+const { ReceiverClient, ReceiverUnavailableError } = await import('../client.js');
+const { FileSource } = await import('../fileSource.js');
+const { JournalSource } = await import('../journalSource.js');
+const { Sender } = await import('../sender.js');
+const { parseConfig } = await import('../config.js');
+const { redact } = await import('../redact.js');
+
+const LONG_AGO = new Date(Date.now() - 60_000);
+let count = 0;
+let dir = '';
+let log = '';
+beforeEach(() => {
+    dir = path.join(root, `logs-${++count}`);
+    fs.mkdirSync(dir);
+    log = path.join(dir, 'access.log');
+});
+after(() => {
+    closeRemoteDatabase();
+    fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe('following a log file', () => {
+    /** Reads all there is, with the cursor stored as JSON between two reads */
+    async function drain(source: InstanceType<typeof FileSource>, from: unknown = null): Promise<{ text: string; cursor: unknown }> {
+        let cursor = from;
+        let text = '';
+        for (let block = await source.read(cursor); block; block = await source.read(cursor)) {
+            text += block.lines.toString();
+            cursor = JSON.parse(JSON.stringify(block.cursor));
+        }
+        return { text, cursor };
+    }
+    const follow = (): InstanceType<typeof FileSource> => new FileSource('nginx', 'access', log);
+
+    it('reads whole lines, then only the new ones', async () => {
+        const source = follow();
+        fs.writeFileSync(log, 'one\ntwo\nunfini');
+        const first = await drain(source);
+        assert.equal(first.text, 'one\ntwo\n');
+        fs.appendFileSync(log, 'shed\n');
+        assert.equal((await drain(source, first.cursor)).text, 'unfinished\n');
+    });
+
+    for (const restarted of [false, true]) {
+        it(`ends a renamed file before the new one${restarted ? ', after a restart' : ''}`, async () => {
+            let source = follow();
+            fs.writeFileSync(log, 'one\n');
+            const { cursor } = await drain(source);
+            fs.renameSync(log, `${log}.1`);
+            fs.appendFileSync(`${log}.1`, 'late\nlast without end');
+            fs.writeFileSync(log, 'new\n');
+            if (restarted) source = follow();
+            const busy = await drain(source, cursor);
+            assert.equal(busy.text, 'late\n'); // just written: the program may go on
+            fs.utimesSync(`${log}.1`, LONG_AGO, LONG_AGO);
+            assert.equal((await drain(source, busy.cursor)).text, 'last without end\nnew\n');
+        });
+    }
+
+    it('ends a deleted file it had open, and says what it could not read', async () => {
+        const source = follow();
+        fs.writeFileSync(log, 'one\n');
+        const { cursor } = await drain(source);
+        fs.appendFileSync(log, 'two\n');
+        fs.utimesSync(log, LONG_AGO, LONG_AGO);
+        fs.rmSync(log);
+        assert.equal((await drain(source, cursor)).text, 'two\n');
+        fs.writeFileSync(path.join(dir, 'other'), 'keeps the inode of the deleted file busy\n');
+        fs.writeFileSync(log, 'new\n');
+        assert.match((await drain(follow(), cursor)).text, /^\[logviewr-agent\] .*\nnew\n$/);
+    });
+
+    it('starts again after a truncation, even when the file has grown since', async () => {
+        const source = follow();
+        fs.writeFileSync(log, 'one\ntwo\n');
+        const { cursor } = await drain(source);
+        fs.writeFileSync(log, 'another start, longer\n');
+        assert.match((await drain(source, cursor)).text, /^\[logviewr-agent\] .*truncated.*\nanother start, longer\n$/);
+    });
+
+    it('reads the last 50 MB of a big log, and says so', async () => {
+        const line = `${'x'.repeat(1023)}\n`;
+        fs.writeFileSync(log, line.repeat(60 * 1024));
+        const { text } = await drain(follow());
+        assert.match(text.slice(0, 60), /^\[logviewr-agent\] first 10 MB not copied\n/);
+        assert.ok(text.slice(text.indexOf('\n') + 1) === line.repeat(50 * 1024)); // no 100 MB diff
+    });
+
+    it('cuts a line without end, keeps its bytes, drops NUL', async () => {
+        fs.writeFileSync(log, Buffer.concat([Buffer.alloc(2_000_000, 'a'), Buffer.from([0x0a, 0xe9, 0, 0x0a])]));
+        const { text } = await drain(follow());
+        assert.equal(text.replaceAll('\n', '').length, 2_000_001);
+        const block = await follow().read(null);
+        assert.ok(block && block.lines.length < 1024 * 1024);
+    });
+
+    it('refuses a link, and anything that is not a file', async () => {
+        const target = path.join(root, `private-${count}`);
+        fs.writeFileSync(target, 'private\n');
+        fs.symlinkSync(target, log);
+        await assert.rejects(follow().read(null));
+        fs.symlinkSync(dir, `${dir}-link`);
+        fs.writeFileSync(path.join(dir, 'error.log'), 'x\n');
+        await assert.rejects(new FileSource('nginx', 'error', path.join(`${dir}-link`, 'error.log')).read(null), /link/);
+        await assert.rejects(new FileSource('nginx', 'error', dir).read(null), /regular/);
+    });
+});
+
+describe('reading the journal', () => {
+    /** Stands for journalctl: prints its arguments, then two entries */
+    function fakeJournal(): InstanceType<typeof JournalSource> {
+        const command = path.join(dir, 'journalctl');
+        fs.writeFileSync(command, `#!/bin/sh
+echo "$@" >> ${dir}/args
+echo '{"__CURSOR":"s=1;i=1","_PID":"7","_BOOT_ID":"b","__REALTIME_TIMESTAMP":"1797690026780934","MESSAGE":"GET /?token=abcdef"}'
+echo '{"__CURSOR":"s=1;i=2","MESSAGE":[104,105,10,33]}'
+`, { mode: 0o755 });
+        return new JournalSource(command);
+    }
+
+    it('sends the useful fields only, secrets hidden, one entry per line', async () => {
+        const block = await fakeJournal().read(null);
+        assert.equal(block?.cursor, 's=1;i=2');
+        assert.deepEqual(block.lines.toString().trimEnd().split('\n').map((line) => JSON.parse(line) as unknown), [
+            { __REALTIME_TIMESTAMP: '1797690026780934', MESSAGE: 'GET /?token=***', _PID: '7' },
+            { MESSAGE: 'hi\n!' }
+        ]);
+    });
+
+    it('goes on after its cursor', async () => {
+        await fakeJournal().read('s=1;i=2');
+        assert.match(fs.readFileSync(path.join(dir, 'args'), 'utf8'), /--after-cursor=s=1;i=2$/m);
+    });
+});
+
+describe('sending to the receiver', () => {
+    let server: https.Server;
+    let url: URL;
+    let fingerprint = '';
+    let client: InstanceType<typeof ReceiverClient>;
+    let credentials = { machineId: '', secret: '' };
+
+    before(async () => {
+        RECEIVER_LIMITS.freeDiskBytes = 0;
+        const tls = loadReceiverTls();
+        fingerprint = tls.fingerprint;
+        server = createReceiver((handler) => https.createServer({ key: tls.key, cert: tls.cert }, handler));
+        server.listen(0, '127.0.0.1');
+        await new Promise<void>((r) => { server.once('listening', () => r()); });
+        url = new URL(`https://127.0.0.1:${(server.address() as AddressInfo).port}`);
+        client = new ReceiverClient(url, fingerprint);
+    });
+    beforeEach(async () => {
+        const { code } = remoteAgents.createEnrollCode(`machine-${count}`);
+        const { body } = await client.post('/v1/enroll', {}, Buffer.from(JSON.stringify({ code })));
+        credentials = body as typeof credentials;
+    });
+    after(async () => {
+        await new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections(); });
+    });
+
+    const newSender = (through: Pick<InstanceType<typeof ReceiverClient>, 'post'> = client): InstanceType<typeof Sender> =>
+        new Sender(through, credentials, path.join(dir, 'state.json'));
+    const received = (): string => {
+        const [file] = remoteLogStore.listFiles(credentials.machineId, 'nginx');
+        return file ? fs.readFileSync(remoteLogStore.locate('nginx', file.path)!.path, 'utf8') : '';
+    };
+
+    it('copies a log as it grows, across a restart', async () => {
+        const source = new FileSource('nginx', 'access', log);
+        fs.writeFileSync(log, 'one\n');
+        const sender = newSender();
+        assert.equal(await sender.sendNext(source), 4);
+        assert.equal(await sender.sendNext(source), 0);
+        fs.appendFileSync(log, 'two\n');
+        const restarted = newSender();
+        const reopened = new FileSource('nginx', 'access', log);
+        while (await restarted.sendNext(reopened) > 0);
+        assert.equal(received(), 'one\ntwo\n');
+    });
+
+    for (const restarted of [false, true]) {
+        for (const reached of [false, true]) {
+            it(`neither loses nor repeats a line when the ${reached ? 'answer' : 'request'} is lost${restarted ? ', then a restart' : ''}`, async () => {
+                fs.writeFileSync(log, 'one\n');
+                let cut = true;
+                const flaky = { post: async (...args: Parameters<typeof client.post>) => {
+                    const answer = !cut || reached ? await client.post(...args) : null;
+                    if (cut) { cut = false; throw new ReceiverUnavailableError('cut'); }
+                    return answer!;
+                } };
+                let sender = newSender(flaky);
+                let source = new FileSource('nginx', 'access', log);
+                await assert.rejects(sender.sendNext(source), ReceiverUnavailableError);
+                fs.appendFileSync(log, 'two\n');
+                if (restarted) {
+                    sender = newSender();
+                    source = new FileSource('nginx', 'access', log);
+                }
+                while (await sender.sendNext(source) > 0);
+                assert.equal(received(), 'one\ntwo\n');
+            });
+        }
+    }
+
+    it('stops when its secret is revoked', async () => {
+        fs.writeFileSync(log, 'one\n');
+        remoteAgents.revoke(credentials.machineId);
+        await assert.rejects(newSender().sendNext(new FileSource('nginx', 'access', log)), ReceiverUnavailableError);
+        assert.equal(received(), '');
+    });
+
+    it('sends nothing to a server with another certificate', async () => {
+        let requests = 0;
+        const other = https.createServer(makeCertificate(), (_req, res) => { requests++; res.end('{}'); });
+        other.listen(0, '127.0.0.1');
+        await new Promise<void>((r) => { other.once('listening', () => r()); });
+        const impostor = new URL(`https://127.0.0.1:${(other.address() as AddressInfo).port}`);
+        await assert.rejects(new ReceiverClient(impostor, fingerprint).post('/v1/enroll', {}, Buffer.from('{}')), /not the expected server/);
+        assert.equal(requests, 0);
+        await new Promise<void>((r) => { other.close(() => r()); other.closeAllConnections(); });
+    });
+});
+
+describe('what leaves the machine', () => {
+    it('hides the usual secrets', () => {
+        for (const [text, expected] of [
+            ['GET /a?x=1&access_token=abc&y=2 HTTP/1.1', 'GET /a?x=1&access_token=***&y=2 HTTP/1.1'],
+            ['"/reset?password=p%40ss"', '"/reset?password=***"'],
+            ['Authorization: Bearer abcdefgh.ijk', 'Authorization: Bearer ***'],
+            ['cookie eyJhbGciOiJI.eyJzdWIiOiIx.c2lnbmF0', 'cookie ***'],
+            ['https://bob:hunter2@example.org/x', 'https://bob:***@example.org/x'],
+            ['GET /tokens?page=2', 'GET /tokens?page=2']
+        ]) assert.equal(redact(text), expected);
+    });
+
+    it('stays fast on a hostile line', () => {
+        const start = Date.now();
+        for (const piece of ['a_', 'eyJaaaaa.', '://a:', 'token', 'Bearer ']) redact(piece.repeat(150_000));
+        assert.ok(Date.now() - start < 3_000, `${Date.now() - start} ms`);
+    });
+});
+
+describe('settings of the agent', () => {
+    const settings = (over: object): string => JSON.stringify({
+        server: 'https://192.0.2.1:7501', fingerprint: 'ab'.repeat(32), logs: [{ plugin: 'nginx', type: 'access', path: '/var/log/nginx/access.log' }], ...over
+    });
+
+    it('accepts an https server and text logs only', () => {
+        assert.equal(parseConfig(settings({})).fingerprint, Array(32).fill('AB').join(':'));
+        const log = (file: string): object => ({ logs: [{ plugin: 'nginx', type: 'access', path: file }] });
+        for (const over of [
+            { server: 'http://192.0.2.1:7501' }, { fingerprint: 'ab' }, { insecure: true },
+            log('/var/log/../../etc/shadow'), log('relative.log'), log('/var/log/wtmp'), log('/var/log/syslog.2.gz')
+        ]) assert.throws(() => parseConfig(settings(over)), undefined, JSON.stringify(over));
+    });
+});
+
+describe('the receiver program', () => {
+    it('starts without the main database of LogviewR', async () => {
+        const data = path.join(root, 'data');
+        fs.mkdirSync(data);
+        const child = spawn(process.execPath, ['--import', 'tsx', 'server/receiver/main.ts'], {
+            env: { PATH: process.env.PATH, DATABASE_PATH: path.join(data, 'dashboard.db'), RECEIVER_PORT: '0', RECEIVER_HOST: '127.0.0.1' },
+            stdio: ['ignore', 'pipe', 'inherit']
+        });
+        const line = await new Promise<string>((resolve, reject) => {
+            child.stdout.once('data', (part: Buffer) => resolve(part.toString()));
+            child.once('exit', () => reject(new Error('stopped')));
+        });
+        assert.match(line, /certificate ([0-9A-F]{2}:){31}[0-9A-F]{2}/);
+        const stopped = new Promise((r) => { child.once('exit', r); });
+        child.kill('SIGTERM');
+        assert.equal(await stopped, 0);
+        assert.deepEqual(fs.readdirSync(data), ['remote']);
+        assert.equal(fs.statSync(path.join(data, 'remote', 'tls', 'receiver.pem')).mode & 0o777, 0o600);
+    });
+});

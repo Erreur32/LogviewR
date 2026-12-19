@@ -1,0 +1,39 @@
+/**
+ * Settings of the agent, written by root on its machine. Nothing in them can be changed by the
+ * agent or by LogviewR.
+ */
+
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { z } from 'zod';
+
+/** Binary or compressed: not logs one can read line by line */
+const REFUSED_NAME_RE = /^(?:wtmp|btmp|lastlog|faillog)\b|\.(?:gz|xz|bz2|zst|zip|journal)$/i;
+
+const configSchema = z.strictObject({
+    server: z.url({ protocol: /^https$/ }).transform((text) => new URL(text)),
+    fingerprint: z.string()
+        .transform((text) => text.toUpperCase().replaceAll(/[^0-9A-F]/g, ''))
+        .refine((hex) => hex.length === 64, 'not a SHA-256 fingerprint')
+        .transform((hex) => (hex.match(/../g) ?? []).join(':')),
+    journald: z.boolean().default(false),
+    logs: z.array(z.strictObject({
+        plugin: z.enum(['host-system', 'apache', 'npm', 'nginx']),
+        type: z.string().regex(/^[a-z0-9_-]{1,32}$/),
+        path: z.string().regex(/^(?:\/[\w.@+-]+)+$/)
+            .refine((file) => path.normalize(file) === file, 'not a plain path')
+            .refine((file) => !REFUSED_NAME_RE.test(path.basename(file)), 'not a text log')
+    })).max(199).default([])
+});
+
+export type AgentConfig = z.infer<typeof configSchema>;
+
+export function parseConfig(text: string): AgentConfig {
+    return configSchema.parse(JSON.parse(text));
+}
+
+export function loadConfig(file: string): AgentConfig {
+    const { uid, mode } = fs.statSync(file);
+    if (uid !== 0 || (mode & 0o022) !== 0) throw new Error(`${file} must belong to root and be writable by root only`);
+    return parseConfig(fs.readFileSync(file, 'utf8'));
+}

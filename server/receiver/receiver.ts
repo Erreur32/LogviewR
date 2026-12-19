@@ -6,17 +6,19 @@
  * Runs on its own, with access to the received logs only (see remoteDatabase.ts).
  */
 
+import { statfs } from 'node:fs/promises';
 import type { IncomingMessage, RequestListener, Server, ServerResponse } from 'node:http';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
+import { remoteLogsDirectory } from '../database/remoteDatabase.js';
 import { remoteAgents } from '../services/remoteAgents.js';
 import { InvalidRemoteLogError, remoteLogStore } from '../services/remoteLogStore.js';
-import { logger } from '../utils/logger.js';
 
 export const RECEIVER_LIMITS = {
     compressedBytes: 1024 * 1024,
     blockBytes: 8 * 1024 * 1024,
     dayBytesPerLog: 200 * 1024 * 1024,
+    freeDiskBytes: 10 * 1024 ** 3,
     failuresPerMinute: 10,
     requestMs: 60_000
 };
@@ -95,7 +97,7 @@ async function enroll(req: IncomingMessage, address: string, failures: Failures)
     }
     const enrolled = typeof code === 'string' && code !== '' ? remoteAgents.enroll(code) : null;
     if (!enrolled) return failures.refuse(address);
-    logger.info('Receiver', `Machine ${enrolled.machineId} enrolled from ${address}`);
+    console.log(`[Receiver] Machine ${enrolled.machineId} enrolled from ${address}`);
     return enrolled;
 }
 
@@ -106,6 +108,8 @@ async function append(req: IncomingMessage, address: string, failures: Failures)
     const { position, ...log } = declaredLog(req);
     const lines = await unzip(await readBody(req, RECEIVER_LIMITS.compressedBytes));
     if (lines.at(-1) !== 0x0a || lines.includes(0)) throw new Refused(400, 'BAD_BLOCK');
+    const disk = await statfs(remoteLogsDirectory());
+    if (disk.bavail * disk.bsize < RECEIVER_LIMITS.freeDiskBytes) throw new Refused(507, 'DISK_FULL');
     // Checked again after the last wait: the machine may have been revoked meanwhile
     if (!remoteAgents.isAllowed(machineId, secret)) throw new Refused(401, 'UNAUTHORIZED');
     const result = remoteLogStore.receive({ machineId, ...log }, position, lines, RECEIVER_LIMITS.dayBytesPerLog);
@@ -136,7 +140,7 @@ export function createReceiver<S extends Server>(createServer: (handler: Request
                 if (error instanceof Refused) answer(req, res, error.status, { error: error.code, position: error.position });
                 else if (error instanceof InvalidRemoteLogError) answer(req, res, 400, { error: 'BAD_LOG' });
                 else {
-                    logger.error('Receiver', 'Request failed:', error);
+                    console.error('[Receiver] Request failed:', error);
                     answer(req, res, 500, { error: 'INTERNAL' });
                 }
             });

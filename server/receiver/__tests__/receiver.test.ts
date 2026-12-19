@@ -54,6 +54,7 @@ describe('reception of the logs of other machines', () => {
     };
 
     before(async () => {
+        RECEIVER_LIMITS.freeDiskBytes = 0; // whatever this machine has left
         server = createReceiver((handler) => http.createServer(handler));
         server.listen(0, '127.0.0.1');
         await new Promise<void>((r) => { server.once('listening', () => r()); });
@@ -160,6 +161,17 @@ describe('reception of the logs of other machines', () => {
         } finally {
             RECEIVER_LIMITS.dayBytesPerLog = before;
         }
+    });
+
+    it('takes nothing when the disk is nearly full', async () => {
+        const before = RECEIVER_LIMITS.freeDiskBytes;
+        RECEIVER_LIMITS.freeDiskBytes = Number.MAX_SAFE_INTEGER;
+        try {
+            assert.equal((await append(0, 'one\n')).status, 507);
+        } finally {
+            RECEIVER_LIMITS.freeDiskBytes = before;
+        }
+        assert.equal(stored(), '');
     });
 
     it('slows down an address that keeps failing to sign in', async () => {
