@@ -173,18 +173,18 @@ export async function openLogStream(
     gzip: boolean,
     encoding: BufferEncoding,
     isAllowedPath?: PathCheck
-): Promise<{ stream: Readable; destroy: () => void }> {
-    const { handle } = await openLogFile(filePath, isAllowedPath);
+): Promise<{ stream: Readable; destroy: () => void; ino: number }> {
+    const { handle, stats: { ino } } = await openLogFile(filePath, isAllowedPath);
     if (!gzip) {
         const stream = handle.createReadStream({ encoding });
-        return { stream, destroy: () => stream.destroy() };
+        return { stream, destroy: () => stream.destroy(), ino };
     }
     const source = handle.createReadStream();
     const gunzip = zlib.createGunzip();
     // pipe() does not forward errors: unhandled, one on the source would end the process
     source.on('error', (error) => gunzip.destroy(error));
     source.pipe(gunzip);
-    return { stream: gunzip, destroy: () => { source.destroy(); gunzip.destroy(); } };
+    return { stream: gunzip, destroy: () => { source.destroy(); gunzip.destroy(); }, ino };
 }
 
 /**
@@ -387,7 +387,7 @@ export class LogReaderService {
 
             // Compressed files: no random access, must stream from start (keep original behavior)
             if (fileInfo.compressed) {
-                return await this.readLastLinesStreaming(filePath, maxLines, options);
+                return (await this.readLastLinesStreaming(filePath, maxLines, options)).lines;
             }
 
             // Uncompressed: read from end efficiently (O(chunk size) memory, not O(file size))
@@ -417,9 +417,7 @@ export class LogReaderService {
         const fileInfo = await this.getFileInfo(filePath);
         if (fileInfo.compressed) {
             // No random access in gzip: the cursor is a line number, the archive is read from its start
-            const { ino } = await fs.stat(filePath);
-            if (cursor && cursor.ino !== ino) throw new LogCursorExpiredError();
-            const kept = await this.readLastLinesStreaming(filePath, maxLines, options, cursor?.position);
+            const { lines: kept, ino } = await this.readLastLinesStreaming(filePath, maxLines, options, cursor);
             const first = kept[0]?.lineNumber ?? 1;
             return { lines: kept.map(({ line }) => line), olderCursor: first > 1 ? `${ino}:${first}` : null };
         }
@@ -429,24 +427,28 @@ export class LogReaderService {
 
     /**
      * Read last N lines by streaming from start (used for compressed files, no random access).
-     * With `beforeLine`, the last N lines before that one.
+     * With `before`, the last N lines before that one.
      */
-    private async readLastLinesStreaming(filePath: string, maxLines: number, options: ReadLogOptions, beforeLine = Infinity): Promise<LogLine[]> {
+    private async readLastLinesStreaming(filePath: string, maxLines: number, options: ReadLogOptions, before?: LogCursor): Promise<{ lines: LogLine[]; ino: number }> {
         const { encoding = this.DEFAULT_ENCODING, readCompressed = false, isAllowedPath } = options;
         const sliding: LogLine[] = [];
         let lineNumber = 0;
 
         const fileInfo = await this.getFileInfo(filePath);
-        if (!fileInfo.exists || !fileInfo.readable) return [];
+        if (!fileInfo.exists || !fileInfo.readable) return { lines: [], ino: 0 };
 
-        if (fileInfo.compressed && (!readCompressed || !filePath.toLowerCase().endsWith('.gz'))) return [];
-        const { stream, destroy } = await openLogStream(filePath, fileInfo.compressed === true, encoding, isAllowedPath);
+        if (fileInfo.compressed && (!readCompressed || !filePath.toLowerCase().endsWith('.gz'))) return { lines: [], ino: 0 };
+        const { stream, destroy, ino } = await openLogStream(filePath, fileInfo.compressed === true, encoding, isAllowedPath);
+        if (before && before.ino !== ino) {
+            destroy();
+            throw new LogCursorExpiredError();
+        }
 
         const rl = createInterface({ input: stream, crlfDelay: Infinity });
         try {
             for await (const line of rl) {
                 lineNumber++;
-                if (lineNumber >= beforeLine) break;
+                if (before && lineNumber >= before.position) break;
                 sliding.push({ line, lineNumber, filePath });
                 // Trim in batches: shift() per line is O(n) on large arrays
                 if (sliding.length >= maxLines * 2) sliding.splice(0, sliding.length - maxLines);
@@ -455,7 +457,7 @@ export class LogReaderService {
             rl.close();
             destroy();
         }
-        return sliding.length > maxLines ? sliding.slice(-maxLines) : sliding;
+        return { lines: sliding.slice(-maxLines), ino };
     }
 
     /**

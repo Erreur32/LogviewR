@@ -70,6 +70,17 @@ describe('logReaderService.readLogPage', () => {
         }
     });
 
+    it('refuses an older page of an archive replaced by the next rotation', async () => {
+        const file = path.join(dir, 'next.log.1.gz');
+        const options = { maxLines: 10, readCompressed: true };
+        fs.writeFileSync(file, zlib.gzipSync(numbered(1, 25).join('\n') + '\n'));
+        const { olderCursor } = await logReaderService.readLogPage(file, options);
+        assert.ok(olderCursor);
+        fs.renameSync(file, path.join(dir, 'next.log.2.gz'));
+        fs.writeFileSync(file, zlib.gzipSync(numbered(26, 90).join('\n') + '\n'));
+        await assert.rejects(logReaderService.readLogPage(file, { ...options, before: olderCursor }), LogCursorExpiredError);
+    });
+
     it('returns an empty page for a missing, empty or damaged log', async () => {
         const empty = path.join(dir, 'empty.log');
         const damaged = path.join(dir, 'damaged.log.gz');
