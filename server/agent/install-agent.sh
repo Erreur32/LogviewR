@@ -8,7 +8,9 @@
 #   install-agent.sh --version X.Y.Z --upgrade      new binary, settings and secret kept
 #   install-agent.sh --uninstall                    service and binary removed, settings set aside
 #   --log plugin:type:/path   a log to send (repeat it); plugin: host-system, nginx, apache or npm.
-#                      Without any, the usual logs found here are sent
+#   --folder plugin:/path     every log of a folder, those created later too (repeat it). In a web
+#                      folder: access and error logs only
+#                      Without --log nor --folder, the usual logs found here are sent
 #   --from <folder>    takes the files of the release from this folder instead of downloading them
 #
 # The binary is checked against SHA256SUMS, itself signed with the key below. The private key never
@@ -27,7 +29,7 @@ CONFIG="$ETC/agent.json"
 STATE="/var/lib/$NAME"
 UNIT="/etc/systemd/system/$NAME.service"
 
-VERSION="" SERVER="" CERTIFICATE="" FROM="" LOGS="" ACTION="install"
+VERSION="" SERVER="" CERTIFICATE="" FROM="" LOGS="" FOLDERS="" ACTION="install"
 
 fail() {
   echo "Error: $*" >&2
@@ -36,7 +38,7 @@ fail() {
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --version | --server | --certificate | --from | --log)
+    --version | --server | --certificate | --from | --log | --folder)
       [ $# -ge 2 ] || fail "$1 needs a value"
       # grep reads line by line: a value with a line break would pass on its first line only
       [ "$(printf '%s' "$2" | wc -l)" -eq 0 ] || fail "$1 holds a line break"
@@ -46,6 +48,7 @@ while [ $# -gt 0 ]; do
         --certificate) CERTIFICATE=$2 ;;
         --from) FROM=$2 ;;
         --log) LOGS="$LOGS $2" ;;
+        --folder) FOLDERS="$FOLDERS $2" ;;
       esac
       shift 2 ;;
     --upgrade) ACTION="upgrade"; shift ;;
@@ -83,6 +86,9 @@ else
 fi
 for log in $LOGS; do
   matches "$log" '^(host-system|nginx|apache|npm):[a-z0-9_-]{1,32}:(/[A-Za-z0-9_.@+-]+)+$' || fail "--log $log: plugin:type:/path expected"
+done
+for folder in $FOLDERS; do
+  matches "$folder" '^(host-system|nginx|apache|npm):(/[A-Za-z0-9_.@+-]+)+$' || fail "--folder $folder: plugin:/path expected"
 done
 
 case "$(uname -m)" in
@@ -134,14 +140,23 @@ as_agent() { setpriv --reuid="$NAME" --regid="$NAME" --init-groups --no-new-priv
 # Prints the logs to send, plugin:type:path
 usual_logs() {
   for log in host-system:syslog:/var/log/syslog host-system:auth:/var/log/auth.log \
-    host-system:kern:/var/log/kern.log nginx:access:/var/log/nginx/access.log nginx:error:/var/log/nginx/error.log \
-    apache:access:/var/log/apache2/access.log apache:error:/var/log/apache2/error.log; do
+    host-system:kern:/var/log/kern.log; do
     if [ -f "${log##*:}" ]; then echo "$log"; fi
   done
 }
 
+# Prints the folders to send, plugin:path
+usual_folders() {
+  for folder in nginx:/var/log/nginx apache:/var/log/apache2 apache:/var/log/httpd; do
+    if [ -d "${folder##*:}" ] && [ ! -L "${folder##*:}" ]; then echo "$folder"; fi
+  done
+}
+
 write_config() {
-  [ -n "$LOGS" ] || LOGS=$(usual_logs)
+  if [ -z "$LOGS$FOLDERS" ]; then
+    LOGS=$(usual_logs)
+    FOLDERS=$(usual_folders)
+  fi
   journald=false
   if [ -x /usr/bin/journalctl ]; then journald=true; fi
   {
@@ -150,6 +165,12 @@ write_config() {
     for log in $LOGS; do
       rest=${log#*:}
       printf '%s\n    { "plugin": "%s", "type": "%s", "path": "%s" }' "$separator" "${log%%:*}" "${rest%%:*}" "${rest#*:}"
+      separator=","
+    done
+    printf '\n  ],\n  "folders": ['
+    separator=""
+    for folder in $FOLDERS; do
+      printf '%s\n    { "plugin": "%s", "path": "%s" }' "$separator" "${folder%%:*}" "${folder#*:}"
       separator=","
     done
     printf '\n  ]\n}\n'

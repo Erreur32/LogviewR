@@ -217,6 +217,38 @@ describe('logs of other machines', () => {
         assert.equal((await analyze(refs.proxmox.replace('access.log', 'other.log'))).status, 403);
     });
 
+    it('counts the errors of each machine in the error summary, on its newest day', async () => {
+        const { setErrorAnalysisConfig } = await import('../../config/errorAnalysisConfig.js');
+        const { invalidateErrorSummaryCache } = await import('../../services/errorSummaryService.js');
+        setErrorAnalysisConfig({ errorSummaryEnabled: true, enabledPlugins: ['nginx', 'host-system'] });
+        for (const id of ['nginx', 'host-system']) PluginConfigRepository.upsert({ pluginId: id, enabled: true, settings: { basePath: path.join(dir, 'absent') } });
+        const machine = remoteLogStore.createMachine('web');
+        const add = (pluginId: string, logType: string, originPath: string, days: Record<string, string>): void => {
+            const { id } = remoteLogStore.createStream({ machineId: machine.id, pluginId, logType, originPath });
+            for (const [day, text] of Object.entries(days)) remoteLogStore.append(id, day, Buffer.from(text));
+        };
+        const failed = line('/gone').replace('" 200 ', '" 500 ');
+        add('nginx', 'access', '/var/log/nginx/site_access.log', { '2026-12-18': failed.repeat(9), [DAY]: failed.repeat(2) + line('/ok') });
+        const entry = (PRIORITY: string, MESSAGE: string): string => `${JSON.stringify({ PRIORITY, MESSAGE })}\n`;
+        add('host-system', 'journald', '/journald/system', { [DAY]: entry('3', 'disk is full') + entry('4', 'slow') + entry('6', 'no error found') });
+        invalidateErrorSummaryCache();
+        try {
+            const res = await fetch(base.replace('/plugins', '/error-summary'), { headers: { Authorization: `Bearer ${token}` } });
+            const { result } = await res.json() as { result: { files: { machine?: string; fileName: string; filePath: string; errorCount: number; count5xx?: number; countErrorTag?: number; countWarnTag?: number }[]; analysisErrors: unknown[] } };
+            assert.deepEqual(result.analysisErrors, []);
+            const ofWeb = result.files.filter((file) => file.filePath.includes(machine.id))
+                .map(({ machine: name, fileName, errorCount, count5xx, countErrorTag, countWarnTag }) => [name, fileName, errorCount, count5xx, countErrorTag, countWarnTag])
+                .sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+            assert.deepEqual(ofWeb, [
+                ['web', 'site_access.log.20261219', 2, 2, undefined, undefined],
+                ['web', 'system.20261219', 2, undefined, 1, 1]
+            ]);
+        } finally {
+            remoteLogStore.deleteMachine(machine.id);
+            invalidateErrorSummaryCache();
+        }
+    });
+
     it('lists the logs of the machines for MCP', async () => {
         const listed = await listLogFiles({ pluginId: 'nginx', limit: 100 });
         assert.ok(listed.ok);

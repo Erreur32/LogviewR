@@ -11,6 +11,9 @@ import { z } from 'zod';
 /** Binary or compressed: not logs one can read line by line */
 const REFUSED_NAME_RE = /^(?:wtmp|btmp|lastlog|faillog)\b|\.(?:gz|xz|bz2|zst|zip|journal)$/i;
 
+const pluginSchema = z.enum(['host-system', 'apache', 'npm', 'nginx']);
+const pathSchema = z.string().regex(/^(?:\/[\w.@+-]+)+$/).refine((file) => path.normalize(file) === file, 'not a plain path');
+
 const configSchema = z.strictObject({
     server: z.url({ protocol: /^https$/ }).transform((text) => new URL(text)),
     /** Of the receiver, base64: the only one trusted */
@@ -24,12 +27,12 @@ const configSchema = z.strictObject({
     }),
     journald: z.boolean().default(false),
     logs: z.array(z.strictObject({
-        plugin: z.enum(['host-system', 'apache', 'npm', 'nginx']),
+        plugin: pluginSchema,
         type: z.string().regex(/^[a-z0-9_-]{1,32}$/),
-        path: z.string().regex(/^(?:\/[\w.@+-]+)+$/)
-            .refine((file) => path.normalize(file) === file, 'not a plain path')
-            .refine((file) => !REFUSED_NAME_RE.test(path.basename(file)), 'not a text log')
-    })).max(199).default([])
+        path: pathSchema.refine((file) => !REFUSED_NAME_RE.test(path.basename(file)), 'not a text log')
+    })).max(199).default([]),
+    /** Every log directly inside is sent, see folders.ts */
+    folders: z.array(z.strictObject({ plugin: pluginSchema, path: pathSchema })).max(20).default([])
 });
 
 export type AgentConfig = z.infer<typeof configSchema>;

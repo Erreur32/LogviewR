@@ -24,7 +24,7 @@ import { AppConfigRepository } from '../database/models/AppConfig.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { sanitizeClientPatterns } from '../utils/globToRegex.js';
 import { allowedLogRoots, isPathUnderRoots, locateLog, LogPathDeniedError, openedPathCheck } from '../services/logPathGuard.js';
-import { LOCAL_MACHINE_ID, remoteLogStore, type Machine } from '../services/remoteLogStore.js';
+import { isRemoteRef, LOCAL_MACHINE_ID, remoteLogStore, type Machine } from '../services/remoteLogStore.js';
 import { searchDomains } from '../services/domainSearchService.js';
 import { resolveClientIp } from '../utils/clientIp.js';
 import { generateRegexFromLogLine } from '../services/regexGeneratorService.js';
@@ -821,12 +821,14 @@ router.get('/plugins/:pluginId/files-direct', async (req, res) => {
 /**
  * Adds domain / aliases (web logs) or machine (system logs) to error-summary files,
  * for the Analysis page rows. Works on copies: the cached summary is left untouched.
+ * A log of another machine has its name already, and the sites set up here say nothing about it.
  */
-async function withFileDomains<T extends { pluginId: string; filePath: string }>(files: T[]) {
-    const rows = files.map(f => ({ ...f, path: f.filePath, domain: undefined as string | undefined, aliases: undefined as string[] | undefined, machine: undefined as string | undefined }));
-    await enrichFileDomains(rows);
-    await enrichDomainsFromContent(rows);
-    await enrichMachineName(rows);
+async function withFileDomains<T extends { pluginId: string; filePath: string; machine?: string }>(files: T[]) {
+    const rows = files.map(f => ({ ...f, path: f.filePath, domain: undefined as string | undefined, aliases: undefined as string[] | undefined, machine: f.machine }));
+    const local = rows.filter((row) => !isRemoteRef(row.path));
+    await enrichFileDomains(local);
+    await enrichDomainsFromContent(local);
+    await enrichMachineName(local);
     return rows.map(({ path: _path, ...rest }) => rest);
 }
 

@@ -15,7 +15,8 @@
 import type { LogSourcePlugin } from '../plugins/base/LogSourcePluginInterface.js';
 import { pluginManager } from './pluginManager.js';
 import { logReaderService } from './logReaderService.js';
-import { locateListedLog, LogPathDeniedError, openedPathCheck } from './logPathGuard.js';
+import { remoteLogStore } from './remoteLogStore.js';
+import { locateListedLog, LogPathDeniedError } from './logPathGuard.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { logger } from '../utils/logger.js';
 import { getErrorAnalysisConfig, DEPTH_TO_LINES, type ErrorAnalysisConfig } from '../config/errorAnalysisConfig.js';
@@ -68,6 +69,12 @@ function countLevelFromRawLineBreakdown(
 ): { level: 'error' | 'warn'; source: LineLevelSource } | null {
     const lower = line.trim();
     if (!lower) return null;
+    // journald JSON: the priority tells the level, a word of the message does not
+    const priority = lower.startsWith('{') ? /"PRIORITY":"?([0-7])"?[,}]/.exec(lower) : null;
+    if (priority) {
+        if (Number(priority[1]) <= 3) return { level: 'error', source: 'tag' };
+        return priority[1] === '4' ? { level: 'warn', source: 'tag' } : null;
+    }
     // Apache/Nginx/NPM style: [error], [warn]
     if (/\s\[(?:error|err|crit|critical|alert|emerg|emergency)\]\s/i.test(lower)) return { level: 'error', source: 'tag' };
     if (/\s\[(?:warn|warning)\]\s/i.test(lower)) return { level: 'warn', source: 'tag' };
@@ -113,6 +120,8 @@ export interface UniqueErrorSample {
 }
 
 export interface ErrorFileSummary {
+    /** Sent by another machine: its name. `filePath` is then a reference (see remoteLogStore.ts) */
+    machine?: string;
     pluginId: string;
     filePath: string;
     fileName: string;
@@ -254,6 +263,7 @@ export interface AnalysisErrorEntry {
 
 /** File skipped because it exceeds maxFileSizeBytes (too large for batch analysis). */
 export interface SkippedLargeFile {
+    machine?: string;
     pluginId: string;
     filePath: string;
     fileName: string;
@@ -403,8 +413,34 @@ export async function getErrorSummary(onProgress?: ErrorSummaryProgressCallback)
 
 const PARALLEL_FILE_LIMIT = 6;
 
+interface ScannedFile {
+    path: string;
+    type: string;
+    size: number;
+    /** Where it is on its machine: its name tells what the log is */
+    originPath: string;
+    machine?: string;
+}
+
+async function listLocalFiles(pluginId: string, plugin: LogSourcePlugin): Promise<ScannedFile[]> {
+    try {
+        const files = await plugin.scanLogFiles(getEffectiveBasePath(pluginId, plugin), plugin.getDefaultFilePatterns());
+        return files.map(({ path, type, size }) => ({ path, type, size, originPath: path }));
+    } catch (e) {
+        logger.warn('ErrorSummaryService', `Plugin ${pluginId} scan failed: ${e}`);
+        return [];
+    }
+}
+
+/** The logs of this machine, then those of each other one: the limit of files applies to each. */
+async function listFilesByMachine(pluginId: string, plugin: LogSourcePlugin): Promise<ScannedFile[][]> {
+    const remote = remoteLogStore.listMachines().map((machine) => remoteLogStore.listCurrentFiles(machine.id, pluginId)
+        .map(({ path, type, size, originPath }) => ({ path, type, size, originPath, machine: machine.name })));
+    return [await listLocalFiles(pluginId, plugin), ...remote];
+}
+
 async function processOneFile(
-    file: { path: string; type: string; size: number },
+    file: ScannedFile,
     pluginId: string,
     plugin: LogSourcePlugin,
     linesPerFile: number,
@@ -415,10 +451,12 @@ async function processOneFile(
     const fileName = file.path.split('/').pop() ?? file.path;
     onProgress?.(file.size > 0 ? `Lecture: ${fileName} (${formatFileSize(file.size)})` : `Lecture: ${fileName}`, { pluginId, filePath: file.path });
     try {
-        const logLines = await logReaderService.readLastLines(file.path, linesPerFile, {
+        const located = locateListedLog(pluginId, file.path);
+        if (!located) throw new LogPathDeniedError();
+        const logLines = await logReaderService.readLastLines(located.path, linesPerFile, {
             encoding: 'utf8',
             readCompressed,
-            isAllowedPath: openedPathCheck(pluginId)
+            isAllowedPath: located.isAllowedPath
         });
 
         if (logLines.length === 0) {
@@ -455,6 +493,7 @@ async function processOneFile(
         );
 
         const summary: ErrorFileSummary = {
+            machine: file.machine,
             pluginId,
             filePath: file.path,
             fileName,
@@ -488,6 +527,16 @@ async function processOneFile(
     }
 }
 
+function errorCandidates(pluginId: string, files: ScannedFile[]): ScannedFile[] {
+    return files
+        .filter((f) =>
+            isErrorLogFile(f) ||
+            (PLUGINS_WITH_ACCESS_LOGS.includes(pluginId) && isAccessLogFile(f)) ||
+            (pluginId === 'host-system') // Include all system logs for error/warn tag search (see AUDIT_ERROR_SUMMARY_HOST_SYSTEM.md)
+        )
+        .filter((f) => !isCompressedOrArchivePath(f.originPath)); // Skip .gz, .tar.gz, .tgz (slow, not analyzed)
+}
+
 async function computeErrorSummary(onProgress?: ErrorSummaryProgressCallback): Promise<ErrorSummaryResult> {
     const config = getErrorAnalysisConfig();
     const linesPerFile = DEPTH_TO_LINES[config.securityCheckDepth];
@@ -504,39 +553,16 @@ async function computeErrorSummary(onProgress?: ErrorSummaryProgressCallback): P
 
         onProgress?.(`Plugin: ${pluginId}`, { pluginId });
 
-        let basePath: string;
-        let patterns: string[];
-        try {
-            basePath = getEffectiveBasePath(pluginId, plugin);
-            patterns = plugin.getDefaultFilePatterns();
-        } catch (e) {
-            logger.warn('ErrorSummaryService', `Plugin ${pluginId} base path/patterns: ${e}`);
-            continue;
-        }
-
-        let allFiles: { path: string; type: string; size: number; modified: Date }[];
-        try {
-            allFiles = await plugin.scanLogFiles(basePath, patterns);
-        } catch (e) {
-            logger.warn('ErrorSummaryService', `Plugin ${pluginId} scan failed: ${e}`);
-            continue;
-        }
-
-        const errorLogCandidates = allFiles
-            .filter((f) =>
-                isErrorLogFile(f) ||
-                (PLUGINS_WITH_ACCESS_LOGS.includes(pluginId) && isAccessLogFile(f)) ||
-                (pluginId === 'host-system') // Include all system logs for error/warn tag search (see AUDIT_ERROR_SUMMARY_HOST_SYSTEM.md)
-            )
-            .filter((f) => !isCompressedOrArchivePath(f.path)); // Skip .gz, .tar.gz, .tgz (slow, not analyzed)
-        const skippedLarge = errorLogCandidates.filter((f) => f.size > config.maxFileSizeBytes);
-        const errorFiles = errorLogCandidates
+        const candidates = (await listFilesByMachine(pluginId, plugin)).map((ofMachine) => errorCandidates(pluginId, ofMachine));
+        const skippedLarge = candidates.flat().filter((f) => f.size > config.maxFileSizeBytes);
+        const errorFiles = candidates.flatMap((ofMachine) => ofMachine
             .filter((f) => f.size <= config.maxFileSizeBytes)
             .sort((a, b) => (isErrorLogFile(a) ? 0 : 1) - (isErrorLogFile(b) ? 0 : 1)) // Prefer error logs over access when trimming
-            .slice(0, config.maxFilesPerPlugin);
+            .slice(0, config.maxFilesPerPlugin));
 
         for (const f of skippedLarge) {
             skippedLargeFiles.push({
+                machine: f.machine,
                 pluginId,
                 filePath: f.path,
                 fileName: f.path.split('/').pop() ?? f.path,

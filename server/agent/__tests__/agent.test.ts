@@ -26,6 +26,7 @@ const { createReceiver, RECEIVER_LIMITS } = await import('../../receiver/receive
 const { loadReceiverTls, makeCertificate } = await import('../../receiver/tls.js');
 const { ReceiverClient, ReceiverUnavailableError } = await import('../client.js');
 const { FileSource } = await import('../fileSource.js');
+const { FolderWatcher, typeOfLog } = await import('../folders.js');
 const { JournalSource } = await import('../journalSource.js');
 const { Sender } = await import('../sender.js');
 const { parseConfig } = await import('../config.js');
@@ -129,6 +130,89 @@ describe('following a log file', () => {
         fs.writeFileSync(path.join(dir, 'error.log'), 'x\n');
         await assert.rejects(new FileSource('nginx', 'error', path.join(`${dir}-link`, 'error.log')).read(null), /link/);
         await assert.rejects(new FileSource('nginx', 'error', dir).read(null), /regular/);
+    });
+});
+
+describe('following a folder', () => {
+    const MINUTE = 60_000;
+    const create = (...names: string[]): void => { for (const name of names) fs.writeFileSync(path.join(dir, name), `from ${name}\n`); };
+    const watch = (over: { fixed?: string; warnings?: string[]; plugin?: 'apache' | 'host-system' } = {}): InstanceType<typeof FolderWatcher> => new FolderWatcher(
+        [{ plugin: over.plugin ?? 'apache', path: dir }],
+        over.fixed ? [{ plugin: 'apache', type: 'access', path: path.join(dir, over.fixed) }] : [],
+        (message) => over.warnings?.push(message)
+    );
+    const names = (watcher: InstanceType<typeof FolderWatcher>, now?: number): string[] => watcher.refresh(now).map((source) => `${source.logType} ${path.basename(source.originPath)}`);
+
+    it('sends the access and error logs of a web folder, nothing else', () => {
+        create('access.log', 'error.site.example.log', 'nextcloud_access.log', 'modsec_audit.log', 'access.log.1', 'access.log.2.gz', 'access-20261218.log', 'error.2026-12-18.log', 'access.1.log', 'notes.txt', 'access with space.log');
+        fs.mkdirSync(path.join(dir, 'old_access.log'));
+        fs.symlinkSync('/etc/passwd', path.join(dir, 'link_access.log'));
+        assert.deepEqual(names(watch()), ['access access.log', 'error error.site.example.log', 'access nextcloud_access.log']);
+        assert.deepEqual(names(watch({ fixed: 'access.log' })), ['error error.site.example.log', 'access nextcloud_access.log']);
+    });
+
+    it('leaves out a log nobody writes to any more', () => {
+        create('access.log', 'old_access.log');
+        fs.utimesSync(path.join(dir, 'old_access.log'), 0, 0);
+        assert.deepEqual(names(watch()), ['access access.log']);
+    });
+
+    it('takes a log created later, and keeps following the same one', () => {
+        create('access.log');
+        const watcher = watch();
+        const [first] = watcher.refresh();
+        create('new_access.log');
+        const after = watcher.refresh();
+        assert.equal(after.length, 2);
+        assert.equal(after[0], first);
+    });
+
+    it('waits for the end of a rotation before it drops a log, then frees the file', async () => {
+        create('access.log');
+        const watcher = watch();
+        const [source] = watcher.refresh();
+        await source.read(null);
+        const isOpen = (): boolean => fs.readdirSync('/proc/self/fd').some((fd) => {
+            try { return fs.readlinkSync(`/proc/self/fd/${fd}`).startsWith(log); } catch { return false; }
+        });
+        fs.rmSync(log);
+        const now = Date.now();
+        assert.equal(watcher.refresh(now).length, 1);
+        assert.equal(watcher.refresh(now + MINUTE).length, 1);
+        assert.equal(isOpen(), true);
+        assert.equal(watcher.refresh(now + 3 * MINUTE).length, 0);
+        assert.equal(isOpen(), false);
+        create('access.log');
+        assert.equal(watcher.refresh(now + 4 * MINUTE).length, 1);
+    });
+
+    it('says once that a folder is missing, and takes it when it comes', () => {
+        const warnings: string[] = [];
+        const watcher = watch({ warnings });
+        fs.rmdirSync(dir);
+        assert.deepEqual([names(watcher), names(watcher)], [[], []]);
+        assert.equal(warnings.length, 1);
+        fs.mkdirSync(dir);
+        create('access.log');
+        assert.equal(names(watcher).length, 1);
+    });
+
+    it('stops at the number of logs the receiver takes', () => {
+        const warnings: string[] = [];
+        create(...Array.from({ length: 205 }, (_, i) => `site${i}_access.log`));
+        const watcher = watch({ warnings });
+        assert.equal(watcher.refresh().length, 199);
+        assert.equal(watcher.refresh().length, 199);
+        assert.equal(warnings.length, 1);
+    });
+
+    it('tells the line format by the name', () => {
+        assert.deepEqual([
+            typeOfLog('npm', 'proxy-host-12_error.log'), typeOfLog('npm', 'proxy-host-12_access.log'), typeOfLog('npm', 'letsencrypt.log'),
+            typeOfLog('nginx', 'debug.log'), typeOfLog('host-system', 'auth.log'), typeOfLog('host-system', 'syslog'), typeOfLog('host-system', 'backup.log')
+        ], ['error', 'access', 'error', null, 'auth', 'syslog', 'custom']);
+        create('syslog', 'backup.log', 'wtmp');
+        assert.deepEqual(names(watch({ plugin: 'host-system' })), ['custom backup.log', 'syslog syslog']);
     });
 });
 
@@ -278,7 +362,8 @@ describe('settings of the agent', () => {
         const log = (file: string): object => ({ logs: [{ plugin: 'nginx', type: 'access', path: file }] });
         for (const over of [
             { server: 'http://192.0.2.1:7501' }, { certificate: 'YWJj' }, { certificate: '' }, { insecure: true },
-            log('/var/log/../../etc/shadow'), log('relative.log'), log('/var/log/wtmp'), log('/var/log/syslog.2.gz')
+            log('/var/log/../../etc/shadow'), log('relative.log'), log('/var/log/wtmp'), log('/var/log/syslog.2.gz'),
+            { folders: [{ plugin: 'apache', path: '/var/log/../../etc' }] }, { folders: [{ plugin: 'other', path: '/var/log' }] }
         ]) assert.throws(() => parseConfig(settings(over)), undefined, JSON.stringify(over));
     });
 });

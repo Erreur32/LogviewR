@@ -5,6 +5,20 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-19
+
+### For users
+
+- **Agent: whole folders.** `--folder apache:/var/log/apache2` sends every access and error log of a folder, those created later too. By default the agent now takes the whole Nginx and Apache folders, not only `access.log` and `error.log`. In a web folder, other logs such as `modsec_audit.log` are never sent: they may hold passwords. An agent already installed keeps its settings.
+- **Analysis:** the logs of other machines are now part of the error summary, with the name of the machine.
+- **Analysis:** errors of the systemd journal are told by their priority, no longer by a word of the message.
+- **Administration > Machines:** clearer message when the receiver is off, which is normal without other machines.
+
+### Technical
+
+- `server/agent/folders.ts`: folders read again every 30 s, 199 logs at most, unreadable files named once. A deleted log is closed after 2 minutes, so it no longer holds disk space.
+- Error summary: limit of files per plugin applied to each machine; a local scan that fails no longer hides the other machines.
+
 ## [0.20.1] - 2026-12-19
 
 ### For users
