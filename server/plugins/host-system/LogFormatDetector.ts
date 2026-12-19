@@ -7,7 +7,7 @@
 
 import { LogPatternLibrary, type LogPattern } from './LogPatternLibrary.js';
 import { parseGrokPattern } from './GrokPatterns.js';
-import { logReaderService } from '../../services/logReaderService.js';
+import { logReaderService, type PathCheck } from '../../services/logReaderService.js';
 
 export interface DetectedFormat {
     format: 'syslog' | 'auth' | 'kern' | 'daemon' | 'mail' | 'custom';
@@ -27,7 +27,8 @@ export interface DetectedFormat {
  */
 export async function detectLogFormat(
     filePath: string,
-    sampleSize: number = 50
+    sampleSize: number = 50,
+    isAllowedPath?: PathCheck
 ): Promise<DetectedFormat | null> {
     try {
         // Lire un échantillon de lignes
@@ -35,7 +36,8 @@ export async function detectLogFormat(
             maxLines: sampleSize,
             fromLine: 0,
             encoding: 'utf8',
-            readCompressed: false
+            readCompressed: false,
+            isAllowedPath
         });
 
         if (logLines.length === 0) {
@@ -153,14 +155,16 @@ export function detectLogFormatFromLines(sampleLines: string[]): DetectedFormat 
 export async function validateDetectedFormat(
     filePath: string,
     detectedFormat: DetectedFormat,
-    validationSampleSize: number = 100
+    validationSampleSize: number = 100,
+    isAllowedPath?: PathCheck
 ): Promise<boolean> {
     try {
         const logLines = await logReaderService.readLogFile(filePath, {
             maxLines: validationSampleSize,
             fromLine: 0,
             encoding: 'utf8',
-            readCompressed: false
+            readCompressed: false,
+            isAllowedPath
         });
 
         const sampleLines = logLines.map(l => l.line).filter(line => line.trim().length > 0);

@@ -5,8 +5,7 @@
  */
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { createReadStream } from 'node:fs';
-import { createGunzip } from 'node:zlib';
+import { openLogFile, openLogStream, type PathCheck } from './logReaderService.js';
 
 const DOMAIN = '[a-zA-Z0-9][a-zA-Z0-9.\\-]*\\.[a-zA-Z]{2,}';
 /** example.com-access.log, sub.example.com_error.log, example.com.access.log */
@@ -44,11 +43,12 @@ export function hostFromLogLine(line: string): string | undefined {
 const TAIL_BYTES = 16 * 1024;
 
 /** Last bytes of a plain file (empty string when unreadable). */
-async function readTail(file: string): Promise<string> {
+async function readTail(file: string, isAllowedPath?: PathCheck): Promise<string> {
     let handle: fs.FileHandle | undefined;
     try {
-        handle = await fs.open(file, 'r');
-        const { size } = await handle.stat();
+        const opened = await openLogFile(file, isAllowedPath);
+        handle = opened.handle;
+        const { size } = opened.stats;
         const length = Math.min(size, TAIL_BYTES);
         const buf = Buffer.alloc(length);
         await handle.read(buf, 0, length, size - length);
@@ -61,19 +61,22 @@ async function readTail(file: string): Promise<string> {
 }
 
 /** First decompressed bytes of a .gz file (empty string when unreadable). */
-async function readGzipHead(file: string): Promise<string> {
-    return new Promise(resolve => {
-        const chunks: Buffer[] = [];
-        let total = 0;
-        const input = createReadStream(file);
-        const gunzip = createGunzip();
-        const done = () => { input.destroy(); gunzip.destroy(); resolve(Buffer.concat(chunks).toString('utf8')); };
-        gunzip.on('data', (c: Buffer) => { chunks.push(c); total += c.length; if (total >= TAIL_BYTES) done(); });
-        gunzip.on('end', done);
-        gunzip.on('error', done);
-        input.on('error', done);
-        input.pipe(gunzip);
-    });
+async function readGzipHead(file: string, isAllowedPath?: PathCheck): Promise<string> {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let destroy: (() => void) | undefined;
+    try {
+        const opened = await openLogStream(file, true, 'utf8', isAllowedPath);
+        destroy = opened.destroy;
+        for await (const chunk of opened.stream) {
+            chunks.push(chunk as Buffer);
+            total += (chunk as Buffer).length;
+            if (total >= TAIL_BYTES) break;
+        }
+    } catch { /* refused, unreadable or damaged: keep what was read */ } finally {
+        destroy?.();
+    }
+    return Buffer.concat(chunks).toString('utf8');
 }
 
 function mostFrequentHost(text: string): string | undefined {
@@ -90,10 +93,10 @@ function mostFrequentHost(text: string): string | undefined {
  * (rotated .1/.gz files share it), then the file itself (a .gz is decompressed on the fly)
  * when the current one is empty or missing. Undefined when none is found.
  */
-export async function domainFromLogContent(filePath: string): Promise<string | undefined> {
+export async function domainFromLogContent(filePath: string, isAllowedPath?: PathCheck): Promise<string | undefined> {
     const current = path.join(path.dirname(filePath), baseLogName(filePath));
-    const fromCurrent = mostFrequentHost(await readTail(current));
+    const fromCurrent = mostFrequentHost(await readTail(current, isAllowedPath));
     if (fromCurrent || current === filePath) return fromCurrent;
-    const own = /\.gz$/i.test(filePath) ? await readGzipHead(filePath) : await readTail(filePath);
+    const own = /\.gz$/i.test(filePath) ? await readGzipHead(filePath, isAllowedPath) : await readTail(filePath, isAllowedPath);
     return mostFrequentHost(own);
 }

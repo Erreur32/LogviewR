@@ -15,6 +15,7 @@
 import * as fs from 'node:fs/promises';
 import { logger } from '../utils/logger.js';
 import { readCompleteLines } from './logReaderService.js';
+import { openedPathCheck } from './logPathGuard.js';
 import {
     accessEntriesFromLines,
     fileHostFor,
@@ -141,7 +142,7 @@ export class IncrementalDayReader {
             if (st.size > cached.offset) {
                 // A burst larger than a first read keeps only its newest bytes, like a first read
                 const from = Math.max(cached.offset, st.size - FIRST_READ_MAX_BYTES);
-                const { lines, end: offset } = await readCompleteLines(filePath, from, st.size, from > cached.offset);
+                const { lines, end: offset } = await readCompleteLines(filePath, from, st.size, from > cached.offset, openedPathCheck(pluginId));
                 for (const e of await parseLines(pluginId, filePath, lines, start, end)) cached.entries.push(e);
                 cached.entries = capEntries(cached.entries);
                 cached.offset = offset;
@@ -152,7 +153,7 @@ export class IncrementalDayReader {
         }
         // New, rotated (other inode) or truncated: read from the start, or its last FIRST_READ_MAX_BYTES
         const from = Math.max(0, st.size - FIRST_READ_MAX_BYTES);
-        const { lines, end: offset } = await readCompleteLines(filePath, from, st.size, from > 0);
+        const { lines, end: offset } = await readCompleteLines(filePath, from, st.size, from > 0, openedPathCheck(pluginId));
         const fresh: CachedFile = {
             ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, offset,
             entries: capEntries(await parseLines(pluginId, filePath, lines, start, end))

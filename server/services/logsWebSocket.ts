@@ -9,6 +9,7 @@ import type { WebSocket as WsType } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { handleUpgradeWith, WS_MAX_PAYLOAD_BYTES } from '../utils/wsUpgrade.js';
+import { sendBounded } from '../utils/wsBackpressure.js';
 import { logger } from '../utils/logger.js';
 import { logBuffer } from '../utils/logBuffer.js';
 import { authService } from './authService.js';
@@ -185,8 +186,7 @@ class LogsWebSocketService {
         this.wss.clients.forEach((client) => {
           if (client.readyState === WebSocket.OPEN) {
             try {
-              client.send(message);
-              sentCount++;
+              if (sendBounded(client, message)) sentCount++;
             } catch (error) {
               logger.error('LogsWS', 'Error sending log to client:', error);
             }

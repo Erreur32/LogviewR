@@ -5,6 +5,26 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.21] - 2026-12-19
+
+Closes the two points left open by the last security review.
+
+### For users
+
+- **Live tail on a slow connection:** the server now waits for the browser instead of disconnecting it when many lines arrive at once (for example after a log rotation).
+
+### Security
+
+- **Log reads:** the log viewer, raw view, search, file analysis, log analytics, statistics, domain and format detection checked the path of a log, then opened it by name. A log replaced by a symbolic link in between could be read outside the log directories. The file really opened is now checked, as the live tail does since v0.18.20.
+- **WebSocket, outgoing data:** a signed-in client that stopped reading could make the server queue answers without limit, as only log lines were counted. Every message now counts on `/ws/log-viewer` and `/ws/logs`: at most about 4 MB waits per connection (16 MB before, for log lines only), and a client that reads nothing for 60 seconds while lines wait is disconnected.
+- **Log source statistics:** stored files outside the log directories are no longer opened.
+
+### Technical
+
+- `openedPathCheck(pluginId)` (`logPathGuard.ts`) builds the check passed as `isAllowedPath` to every log reader; `LogFileRefusedError` is answered with 403.
+- New `server/utils/wsBackpressure.ts` (`sendBounded`, `clientReady`), shared by both WebSocket services. The follow reader waits for its callback.
+- Tests: `logReadOpenedFile`, `wsBackpressure`.
+
 ## [0.18.20] - 2026-12-19
 
 Update recommended: this version closes a way to stop LogviewR from the network without an account.

@@ -5,7 +5,7 @@
 
 import { api } from '../api/client';
 
-export const APP_VERSION = '0.18.20';
+export const APP_VERSION = '0.18.21';
 export const APP_NAME = 'LogviewR';
 
 /**

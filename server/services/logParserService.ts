@@ -8,7 +8,7 @@
 
 import type { LogSourcePlugin, ParsedLogEntry } from '../plugins/base/LogSourcePluginInterface.js';
 import { pluginManager } from './pluginManager.js';
-import { logReaderService, type LogLine } from './logReaderService.js';
+import { logReaderService, type LogLine, type PathCheck } from './logReaderService.js';
 import { logger } from '../utils/logger.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { CustomLogParser, type CustomParserConfig } from '../plugins/host-system/CustomLogParser.js';
@@ -31,7 +31,7 @@ export interface ParseLogFileOptions {
     /** Aborting it stops the read early (the lines read so far are returned) */
     signal?: AbortSignal;
     /** See ReadLogOptions.isAllowedPath */
-    isAllowedPath?: (realPath: string) => boolean;
+    isAllowedPath?: PathCheck;
 }
 
 /**
@@ -274,7 +274,7 @@ export class LogParserService {
      */
     async streamAndParseLogFile(
         options: ParseLogFileOptions & { follow?: boolean; signal?: AbortSignal },
-        callback: (result: ParsedLogResult) => void
+        callback: (result: ParsedLogResult) => unknown
     ): Promise<void> {
         const { pluginId, filePath, logType, follow = false, fromLine = 0, readCompressed = false, signal, isAllowedPath } = options;
 
@@ -314,7 +314,7 @@ export class LogParserService {
                 filePath,
                 (logLine: LogLine) => {
                     const parsed = parseOne(logLine.line, logLine.lineNumber);
-                    callback({
+                    return callback({
                         parsed: parsed
                             ? { ...parsed, isParsed: true }
                             : { message: logLine.line, level: 'info', isParsed: false },

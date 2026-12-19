@@ -5,7 +5,7 @@
  */
 
 import { checkLogFileAccess } from '../services/logFileAccess.js';
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import expressRateLimit from 'express-rate-limit';
 import * as fs from 'node:fs/promises';
 import * as fsSync from 'node:fs';
@@ -13,7 +13,7 @@ import { getCachedPluginStats, setCachedPluginStats } from '../services/pluginSt
 import * as path from 'node:path';
 import { pluginManager } from '../services/pluginManager.js';
 import { logParserService } from '../services/logParserService.js';
-import { logReaderService } from '../services/logReaderService.js';
+import { logReaderService, LogFileRefusedError } from '../services/logReaderService.js';
 import { LogSourceRepository } from '../database/models/LogSource.js';
 import { LogFileRepository } from '../database/models/LogFile.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
@@ -23,7 +23,7 @@ import { compileSafeRegex } from '../utils/safeRegex.js';
 import { AppConfigRepository } from '../database/models/AppConfig.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { sanitizeClientPatterns } from '../utils/globToRegex.js';
-import { allowedLogRoots, isPathUnderRoots, LogPathDeniedError } from '../services/logPathGuard.js';
+import { allowedLogRoots, isPathUnderRoots, LogPathDeniedError, openedPathCheck } from '../services/logPathGuard.js';
 import { searchDomains } from '../services/domainSearchService.js';
 import { resolveClientIp } from '../utils/clientIp.js';
 import { generateRegexFromLogLine } from '../services/regexGeneratorService.js';
@@ -41,6 +41,14 @@ import { enrichFileDomains, enrichDomainsFromContent, enrichMachineName } from '
 import { detectSampleSize } from '../utils/queryParams.js';
 
 const router = Router();
+
+/** Answers 403 when the file opened was not the one checked (replaced by a link); true when answered */
+function refusedFile(res: Response, error: unknown): boolean {
+    if (!(error instanceof LogFileRefusedError)) return false;
+    res.status(403).json({ error: error.message });
+    return true;
+}
+
 /**
  * Get the configured maximum number of log lines the Log Viewer is allowed to read per request.
  * This is used for both parsed and raw views to avoid loading millions of lines at once.
@@ -310,7 +318,8 @@ router.get('/files/:fileId/logs', async (req, res) => {
             logType: logFile.logType,
             maxLines: effectiveMaxLines,
             fromLine: Number.parseInt(fromLine as string, 10),
-            readCompressed
+            readCompressed,
+            isAllowedPath: openedPathCheck(source.pluginId)
         });
 
         // Get columns for this log type
@@ -328,6 +337,7 @@ router.get('/files/:fileId/logs', async (req, res) => {
             totalLines: results.length
         });
     } catch (error) {
+        if (refusedFile(res, error)) return;
         logger.error('LogViewer', 'Error reading logs:', error);
         res.status(500).json({ 
             error: 'Failed to read logs',
@@ -572,7 +582,8 @@ router.post('/plugins/:pluginId/read-direct', async (req, res) => {
             logType,
             maxLines: effectiveMaxLines,
             fromLine: Number.parseInt(fromLine as string, 10),
-            readCompressed
+            readCompressed,
+            isAllowedPath: openedPathCheck(pluginId)
         });
 
         logger.info('LogViewer', `[read-direct] Parsed ${results.length} log entries from ${filePath}`);
@@ -614,6 +625,7 @@ router.post('/plugins/:pluginId/read-direct', async (req, res) => {
 
         res.json(response);
     } catch (error) {
+        if (refusedFile(res, error)) return;
         logger.error('LogViewer', `[read-direct] Error reading logs directly:`, error);
         logger.error('LogViewer', `[read-direct] Error stack:`, error instanceof Error ? error.stack : 'No stack trace');
         res.status(500).json({ 
@@ -674,7 +686,8 @@ router.post('/plugins/:pluginId/read-raw', async (req, res) => {
             maxLines: effectiveMaxLines,
             fromLine: Number.parseInt(fromLine as string, 10),
             encoding: 'utf8',
-            readCompressed
+            readCompressed,
+            isAllowedPath: openedPathCheck(pluginId)
         });
 
         logger.info('LogViewer', `[read-raw] Read ${logLines.length} raw log lines from ${filePath}`);
@@ -691,6 +704,7 @@ router.post('/plugins/:pluginId/read-raw', async (req, res) => {
 
         res.json(response);
     } catch (error) {
+        if (refusedFile(res, error)) return;
         logger.error('LogViewer', `[read-raw] Error reading raw logs:`, error);
         res.status(500).json({ 
             error: 'Failed to read raw logs',
@@ -980,6 +994,9 @@ router.get('/sources/:id/stats', async (req, res) => {
             lastUpdated: source.updatedAt
         };
 
+        const roots = allowedLogRoots(source.pluginId, plugin);
+        const isAllowedPath = openedPathCheck(source.pluginId);
+
         // Process each file
         for (const file of files) {
             const logType = file.logType || 'unknown';
@@ -1000,6 +1017,8 @@ router.get('/sources/:id/stats', async (req, res) => {
             }
 
             try {
+                // Same rule as /files/:id/stats (stored rows can be stale or tampered)
+                if (!isPathUnderRoots(file.filePath, roots)) throw new LogPathDeniedError();
                 // Get file info (size, etc.)
                 const fileInfo = await logReaderService.getFileInfo(file.filePath);
                 stats.totalSize += fileInfo.size;
@@ -1009,7 +1028,8 @@ router.get('/sources/:id/stats', async (req, res) => {
                     try {
                         const lines = await logReaderService.readLogFile(file.filePath, { 
                             maxLines: 1,
-                            readCompressed: readCompressed && isCompressedFile(file.filePath)
+                            readCompressed: readCompressed && isCompressedFile(file.filePath),
+                            isAllowedPath
                         });
                         
                         if (lines.length > 0 || fileInfo.size === 0) {
@@ -1142,7 +1162,8 @@ router.get('/files/:id/stats', async (req, res) => {
             try {
                 const lines = await logReaderService.readLogFile(logFile.filePath, { 
                     maxLines: 10, // Get last 10 lines
-                    readCompressed: readCompressed && isCompressedFile(logFile.filePath)
+                    readCompressed: readCompressed && isCompressedFile(logFile.filePath),
+                    isAllowedPath: openedPathCheck(source.pluginId)
                 });
                 
                 if (lines.length > 0 || fileInfo.size === 0) {
@@ -2337,14 +2358,15 @@ router.post('/plugins/:pluginId/detect-format', async (req, res) => {
         if (pluginId === 'host-system') {
             const { detectLogFormat, validateDetectedFormat } = await import('../plugins/host-system/LogFormatDetector.js');
             
-            const detectedFormat = await detectLogFormat(filePath, detectSampleSize(sampleSize));
+            const isAllowedPath = openedPathCheck(pluginId);
+            const detectedFormat = await detectLogFormat(filePath, detectSampleSize(sampleSize), isAllowedPath);
             
             if (!detectedFormat) {
                 return res.status(404).json({ error: 'Could not detect format' });
             }
 
             // Validate the detected format
-            const isValidated = await validateDetectedFormat(filePath, detectedFormat, 100);
+            const isValidated = await validateDetectedFormat(filePath, detectedFormat, 100, isAllowedPath);
 
             res.json({
                 success: true,
