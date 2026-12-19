@@ -22,7 +22,22 @@ import { logger } from '../utils/logger.js';
 
 const router = Router();
 
+/** Messages accepted in one POST: the rate limit counts requests, the SDK alone allows 100 calls in each */
+export const MAX_MCP_BATCH = 10;
+
+export function isBatchAllowed(body: unknown): boolean {
+    return !Array.isArray(body) || body.length <= MAX_MCP_BATCH;
+}
+
 router.post('/', mcpHttpRateLimit, requireMcpToken, async (req, res) => {
+    if (!isBatchAllowed(req.body)) {
+        res.status(400).json({
+            jsonrpc: '2.0',
+            error: { code: -32600, message: `Batch too large (${MAX_MCP_BATCH} messages at most)` },
+            id: null,
+        });
+        return;
+    }
     const server = buildLogviewrMcpServer();
     try {
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });

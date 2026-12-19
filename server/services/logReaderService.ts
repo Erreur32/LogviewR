@@ -7,7 +7,6 @@
 
 import * as fs from 'node:fs/promises';
 import * as fsSync from 'node:fs';
-import { createReadStream } from 'node:fs';
 import { createInterface } from 'readline';
 import * as zlib from 'node:zlib';
 import * as path from 'node:path';
@@ -32,6 +31,8 @@ export interface ReadLogOptions {
     readCompressed?: boolean; // Enable reading compressed files (.gz)
     /** Aborting it stops a read early; in follow mode it closes the watcher/poller and resolves the stream. */
     signal?: AbortSignal;
+    /** Tested on the real path of each file opened; when false, the read fails with LogFileRefusedError */
+    isAllowedPath?: (realPath: string) => boolean;
 }
 
 /** Lines sent at most when a stream starts (backlog), whatever the request asks. */
@@ -94,6 +95,65 @@ export async function readCompleteLines(
     return { lines, end };
 }
 
+/** The file behind the path is not one the caller may read (the path became a link, or a special file) */
+export class LogFileRefusedError extends Error {
+    constructor() {
+        super('This file is outside the log directories configured for this plugin');
+        this.name = 'LogFileRefusedError';
+    }
+}
+
+/** Real path of an open file. Without /proc (not Linux), the path is resolved again. */
+async function realPathOf(handle: fs.FileHandle, filePath: string): Promise<string> {
+    try {
+        return await fs.readlink(`/proc/self/fd/${handle.fd}`);
+    } catch {
+        return fs.realpath(filePath);
+    }
+}
+
+/**
+ * Opens a log file, then checks the file really opened: a check on the path alone can be
+ * bypassed by replacing the file with a link between the check and the opening.
+ */
+async function openLogFile(filePath: string, isAllowedPath?: (realPath: string) => boolean): Promise<{ handle: fs.FileHandle; stats: fsSync.Stats }> {
+    // O_NONBLOCK: opening a named pipe would otherwise wait for a writer
+    const handle = await fs.open(filePath, fsSync.constants.O_RDONLY | fsSync.constants.O_NONBLOCK);
+    try {
+        const stats = await handle.stat();
+        if (!stats.isFile() || (isAllowedPath && !isAllowedPath(await realPathOf(handle, filePath)))) {
+            throw new LogFileRefusedError();
+        }
+        return { handle, stats };
+    } catch (error) {
+        await handle.close();
+        throw error;
+    }
+}
+
+/**
+ * Opens a log file for reading, decompressed when it is a .gz. The caller must always call
+ * `destroy`: leaving a read early, or a gunzip error, would otherwise keep the file open.
+ */
+async function openLogStream(
+    filePath: string,
+    gzip: boolean,
+    encoding: BufferEncoding,
+    isAllowedPath?: (realPath: string) => boolean
+): Promise<{ stream: Readable; destroy: () => void }> {
+    const { handle } = await openLogFile(filePath, isAllowedPath);
+    if (!gzip) {
+        const stream = handle.createReadStream({ encoding });
+        return { stream, destroy: () => stream.destroy() };
+    }
+    const source = handle.createReadStream();
+    const gunzip = zlib.createGunzip();
+    // pipe() does not forward errors: unhandled, one on the source would end the process
+    source.on('error', (error) => gunzip.destroy(error));
+    source.pipe(gunzip);
+    return { stream: gunzip, destroy: () => { source.destroy(); gunzip.destroy(); } };
+}
+
 /**
  * Service for reading log files efficiently
  */
@@ -109,8 +169,8 @@ export class LogReaderService {
             const stats = await fs.stat(filePath);
             const compressed = this.isCompressed(filePath);
             
-            // Check if file is readable (permissions)
-            let readable = true;
+            // Readable: a regular file (not a directory, a pipe...) with the right permissions
+            let readable = stats.isFile();
             try {
                 await fs.access(filePath, fs.constants.R_OK);
             } catch (accessError: any) {
@@ -175,7 +235,8 @@ export class LogReaderService {
             fromLine = 0,
             encoding = this.DEFAULT_ENCODING,
             readCompressed = false,
-            signal
+            signal,
+            isAllowedPath
         } = options;
 
         const lines: LogLine[] = [];
@@ -188,33 +249,11 @@ export class LogReaderService {
                 return lines;
             }
 
-            // Handle compressed files. Every stream opened here is destroyed in the finally below:
-            // leaving the loop early (maxLines) would otherwise keep a paused stream and its fd open.
-            let stream: NodeJS.ReadableStream;
-            const opened: Array<{ destroy(): void }> = [];
-            if (fileInfo.compressed) {
-                if (!readCompressed) {
-                    // Compressed files are not supported when readCompressed is false
-                    return lines;
-                }
-                
-                // Check if it's a .gz file (only .gz is supported for now)
-                const ext = path.extname(filePath).toLowerCase();
-                if (ext === '.gz') {
-                    // Use zlib to decompress .gz files
-                    const fileStream = createReadStream(filePath);
-                    const gunzip = zlib.createGunzip();
-                    opened.push(fileStream, gunzip);
-                    stream = fileStream.pipe(gunzip);
-                } else {
-                    // Other compression formats (.bz2, .xz) are not supported yet
-                    return lines;
-                }
-            } else {
-                // Regular uncompressed file
-                stream = createReadStream(filePath, { encoding });
-                opened.push(stream as Readable);
+            // Only .gz can be read among compressed files, and only when readCompressed is on
+            if (fileInfo.compressed && (!readCompressed || path.extname(filePath).toLowerCase() !== '.gz')) {
+                return lines;
             }
+            const { stream, destroy } = await openLogStream(filePath, fileInfo.compressed === true, encoding, isAllowedPath);
 
             // Create readline interface
             const rl = createInterface({
@@ -266,7 +305,7 @@ export class LogReaderService {
                 throw readError;
             } finally {
                 rl.close();
-                for (const s of opened) s.destroy();
+                destroy();
             }
 
             // If we had a decompression error, handle it
@@ -314,11 +353,11 @@ export class LogReaderService {
 
             // Compressed files: no random access, must stream from start (keep original behavior)
             if (fileInfo.compressed) {
-                return this.readLastLinesStreaming(filePath, maxLines, options);
+                return await this.readLastLinesStreaming(filePath, maxLines, options);
             }
 
             // Uncompressed: read from end efficiently (O(chunk size) memory, not O(file size))
-            return this.readLastLinesFromEnd(filePath, fileInfo.size, maxLines, encoding);
+            return await this.readLastLinesFromEnd(filePath, fileInfo.size, maxLines, encoding);
         } catch (error: any) {
             if (error?.code === 'EACCES' || error?.code === 'EPERM' || error?.code === 'ENOENT' || error?.code === 'Z_DATA_ERROR') {
                 return [];
@@ -338,20 +377,20 @@ export class LogReaderService {
         const fileInfo = await this.getFileInfo(filePath);
         if (!fileInfo.exists || !fileInfo.readable) return [];
 
-        let stream: NodeJS.ReadableStream;
-        if (fileInfo.compressed) {
-            if (!readCompressed || !filePath.toLowerCase().endsWith('.gz')) return [];
-            stream = createReadStream(filePath).pipe(zlib.createGunzip());
-        } else {
-            stream = createReadStream(filePath, { encoding });
-        }
+        if (fileInfo.compressed && (!readCompressed || !filePath.toLowerCase().endsWith('.gz'))) return [];
+        const { stream, destroy } = await openLogStream(filePath, fileInfo.compressed === true, encoding);
 
         const rl = createInterface({ input: stream, crlfDelay: Infinity });
-        for await (const line of rl) {
-            lineNumber++;
-            sliding.push({ line, lineNumber, filePath });
-            // Trim in batches: shift() per line is O(n) on large arrays
-            if (sliding.length >= maxLines * 2) sliding.splice(0, sliding.length - maxLines);
+        try {
+            for await (const line of rl) {
+                lineNumber++;
+                sliding.push({ line, lineNumber, filePath });
+                // Trim in batches: shift() per line is O(n) on large arrays
+                if (sliding.length >= maxLines * 2) sliding.splice(0, sliding.length - maxLines);
+            }
+        } finally {
+            rl.close();
+            destroy();
         }
         return sliding.length > maxLines ? sliding.slice(-maxLines) : sliding;
     }
@@ -428,7 +467,8 @@ export class LogReaderService {
             encoding = this.DEFAULT_ENCODING,
             fromLine = 0,
             readCompressed = false,
-            signal
+            signal,
+            isAllowedPath
         } = options;
 
         try {
@@ -446,7 +486,8 @@ export class LogReaderService {
                     fromLine: 0,
                     encoding,
                     readCompressed,
-                    signal
+                    signal,
+                    isAllowedPath
                 });
 
                 for (const logLine of allLines) {
@@ -466,7 +507,8 @@ export class LogReaderService {
                     fromLine: 0,
                     encoding,
                     readCompressed,
-                    signal
+                    signal,
+                    isAllowedPath
                 });
 
                 for (const logLine of existingLines) {
@@ -482,14 +524,15 @@ export class LogReaderService {
             if (follow) {
                 // For follow mode, we'll use a polling approach or file watching
                 // This is a simplified version - in production, use chokidar or similar
-                await this.followFile(filePath, callback, encoding, lineNumber, signal);
+                await this.followFile(filePath, callback, encoding, lineNumber, signal, isAllowedPath);
             } else {
                 // Read remaining lines
                 const remainingLines = await this.readLogFile(filePath, {
                     maxLines: 1000,
                     fromLine: lineNumber,
                     encoding,
-                    readCompressed
+                    readCompressed,
+                    isAllowedPath
                 });
 
                 for (const logLine of remainingLines) {
@@ -513,7 +556,8 @@ export class LogReaderService {
         callback: (line: LogLine) => void,
         encoding: BufferEncoding,
         startLineNumber: number,
-        signal?: AbortSignal
+        signal?: AbortSignal,
+        isAllowedPath?: (realPath: string) => boolean
     ): Promise<void> {
         if (signal?.aborted) return;
         let lastSize = 0;
@@ -528,7 +572,7 @@ export class LogReaderService {
         let stopped = false;
         let retry: NodeJS.Timeout | undefined;
         let inode = 0;
-        let restart = false; // the path now holds another file: read it from its first byte
+        let refuse: (error: LogFileRefusedError) => void = () => { /* set once the follow runs */ };
 
         const startPolling = (): void => {
             watcher?.close();
@@ -538,28 +582,32 @@ export class LogReaderService {
 
         /** Read and deliver what was appended since lastSize (restart from the top after a truncation) */
         const readPass = async (): Promise<void> => {
-            const stats = await fs.stat(filePath);
-            if (restart) {
-                restart = false;
-                lastSize = 0;
-                currentLineNumber = 0;
+            const { handle, stats } = await openLogFile(filePath, isAllowedPath);
+            let stream: Readable | undefined;
+            try {
+                if (stats.ino !== inode) {
+                    // The path now holds another file: read it from its first byte
+                    inode = stats.ino;
+                    lastSize = 0;
+                    currentLineNumber = 0;
+                }
+                if (stats.size < lastSize) {
+                    lastSize = 0;
+                    currentLineNumber = startLineNumber;
+                }
+                if (stats.size === lastSize) return;
+                stream = handle.createReadStream({ encoding, start: lastSize, end: stats.size - 1 });
+                for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
+                    if (stopped) return;
+                    currentLineNumber++;
+                    callback({ line, lineNumber: currentLineNumber, filePath });
+                }
+                lastSize = stats.size;
+                errorCount = 0;
+            } finally {
+                if (stream) stream.destroy(); // closes the handle too
+                else await handle.close();
             }
-            if (stats.size < lastSize) {
-                lastSize = 0;
-                currentLineNumber = startLineNumber;
-                pending = true;
-                return;
-            }
-            if (stats.size === lastSize) return;
-            const stream = createReadStream(filePath, { encoding, start: lastSize, end: stats.size - 1 });
-            const rl = createInterface({ input: stream, crlfDelay: Infinity });
-            for await (const line of rl) {
-                if (stopped) { rl.close(); stream.destroy(); return; }
-                currentLineNumber++;
-                callback({ line, lineNumber: currentLineNumber, filePath });
-            }
-            lastSize = stats.size;
-            errorCount = 0;
         };
 
         const readNewLines = async (): Promise<void> => {
@@ -572,6 +620,10 @@ export class LogReaderService {
                     if (!stopped) await readPass();
                 } while (pending && !stopped);
             } catch (error) {
+                if (error instanceof LogFileRefusedError) {
+                    refuse(error);
+                    return;
+                }
                 errorCount++;
                 console.error(`[LogReaderService] Error reading file ${filePath}:`, error);
                 if (errorCount >= maxErrors && watcher) {
@@ -613,9 +665,6 @@ export class LogReaderService {
             if (stopped) return;
             try {
                 attachWatcher();
-                const current = (await fs.stat(filePath)).ino;
-                if (current !== inode) restart = true;
-                inode = current;
             } catch {
                 clearTimeout(retry);
                 if (!stopped) retry = setTimeout(() => { void reattach(); }, pollInterval);
@@ -631,16 +680,17 @@ export class LogReaderService {
             startPolling();
         }
 
-        return new Promise<void>((resolve) => {
-            const stop = (): void => {
+        return new Promise<void>((resolve, reject) => {
+            const release = (): void => {
                 stopped = true;
                 watcher?.close();
                 watcher = null;
                 if (timer) clearInterval(timer);
                 timer = null;
                 clearTimeout(retry);
-                resolve();
             };
+            const stop = (): void => { release(); resolve(); };
+            refuse = (error) => { release(); reject(error); };
             if (!signal) return; // never stops (no caller does this)
             if (signal.aborted) stop();
             else signal.addEventListener('abort', stop, { once: true });

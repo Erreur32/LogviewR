@@ -10,7 +10,7 @@ import type { WebSocket as WsType } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { handleUpgradeWith } from '../utils/wsUpgrade.js';
+import { handleUpgradeWith, WS_MAX_PAYLOAD_BYTES } from '../utils/wsUpgrade.js';
 import { logger } from '../utils/logger.js';
 import { logParserService } from './logParserService.js';
 import { logReaderService, STREAM_BACKLOG_MAX_LINES } from './logReaderService.js';
@@ -18,7 +18,7 @@ import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { authService } from './authService.js';
 import { recheckSocketSession } from '../utils/wsSession.js';
 import { pluginManager } from './pluginManager.js';
-import { allowedLogRoots, isLogSourcePlugin, isPathUnderRoots, LogPathDeniedError } from './logPathGuard.js';
+import { allowedLogRoots, isLogSourcePlugin, isPathUnderRoots, isRealPathUnderRoots, LogPathDeniedError } from './logPathGuard.js';
 import { sessionTokenFromUpgradeUrl } from './wsTicketService.js';
 
 interface Subscription {
@@ -27,6 +27,8 @@ interface Subscription {
     logType: string;
     /** Aborting it releases the file watcher of a follow stream */
     follow: AbortController;
+    /** Checks each file really opened: the path can become a link after the subscription */
+    isAllowedPath: (realPath: string) => boolean;
 }
 
 type ClientWebSocket = WsType & {
@@ -87,6 +89,13 @@ function pathRefusal(pluginId: string, filePath: unknown): string | null {
     return null;
 }
 
+/** Test applied to each file really opened for a subscription (the path may become a link later) */
+function realPathCheck(pluginId: string): (realPath: string) => boolean {
+    const plugin = pluginManager.getPlugin(pluginId);
+    const roots = isLogSourcePlugin(plugin) ? allowedLogRoots(pluginId, plugin) : [];
+    return (realPath) => isRealPathUnderRoots(realPath, roots);
+}
+
 /** True when the socket went over its message budget for the current window */
 function overRateLimit(ws: ClientWebSocket, now: number): boolean {
     if (now - (ws.msgWindowStart ?? 0) > WS_RATE_WINDOW_MS) {
@@ -139,6 +148,7 @@ class LogViewerWebSocketService {
             noServer: true,
             path: '/ws/log-viewer',
             perMessageDeflate: false,
+            maxPayload: WS_MAX_PAYLOAD_BYTES,
             clientTracking: true
         });
 
@@ -296,7 +306,8 @@ class LogViewerWebSocketService {
                 filePath,
                 pluginId,
                 logType,
-                follow: new AbortController()
+                follow: new AbortController(),
+                isAllowedPath: realPathCheck(pluginId)
             };
             ws.subscriptions?.set(fileId, subscription);
 
@@ -326,7 +337,8 @@ class LogViewerWebSocketService {
                     maxLines: STREAM_BACKLOG_MAX_LINES,
                     fromLine: 0,
                     readCompressed,
-                    signal: subscription.follow.signal
+                    signal: subscription.follow.signal,
+                    isAllowedPath: subscription.isAllowedPath
                 });
 
                 // Send existing lines, at the pace of the client
@@ -418,7 +430,8 @@ class LogViewerWebSocketService {
                     follow: true,
                     fromLine: 0,
                     readCompressed,
-                    signal: subscription.follow.signal
+                    signal: subscription.follow.signal,
+                    isAllowedPath: subscription.isAllowedPath
                 },
                 (result) => {
                     if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {

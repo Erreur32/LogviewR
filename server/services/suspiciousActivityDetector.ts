@@ -77,7 +77,7 @@ export function analyzeSuspiciousActivity(
         }
 
         if (config.suspiciousDetectInjection && url) {
-            const match = INJECTION_PATTERNS.find(({ pattern }) => pattern.test(url));
+            const match = INJECTION_PATTERNS.find(({ test }) => test(url));
             if (match) {
                 record(`injection:${match.category}`, url);
             }
