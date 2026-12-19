@@ -5,6 +5,28 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-19
+
+### For users
+
+- **Logs of other machines:** a small agent sends a copy of the logs of a machine to LogviewR, where you read, search and count them like local ones. Off until you start the receiver. Guide: `Docs/REMOTE_LOGS.md`.
+- **Administration > Machines:** add a machine with a one-time code, see when it last sent something and the room it takes, refuse it or delete it.
+- **To use it:** take the new `docker-compose.yml` (service `logviewr-receiver`), then `docker compose --profile agents up -d`. Keep port 7501 on your local network.
+
+### Security
+
+- The link goes one way: LogviewR cannot ask an agent anything. The agent trusts one certificate by its fingerprint, does not run as root, and hides the usual secrets of log lines before sending them.
+- The receiver is a separate container: it sees the received logs only, neither the host files nor the LogviewR database.
+- The agent files of a release are signed (Ed25519) with a key kept outside GitHub. The installer checks them and refuses an older version.
+
+### Technical
+
+- New `server/agent/` (one executable file, `scripts/build-agent.mjs`), `server/receiver/` (`POST /v1/enroll`, `POST /v1/append`) and `/api/machines` routes (administrators).
+- Machines and received logs have their own database, `data/remote/remote.db`. The `machines` and `remote_streams` tables that v0.19.0 made in the main database stay there, unused.
+- Live tail of a received log goes on with the next day. The statistics of the days a machine was cut off are counted again when it is back.
+- Releases are made by `scripts/release-agent.sh`, after the `Build log agent` workflow.
+- Tests: `agent`, `receiver`, `machines`, `remoteLogs`.
+
 ## [0.19.0] - 2026-12-19
 
 Prepares LogviewR to gather the logs of several machines. The agent that sends them is not available yet: until then, nothing changes on screen.

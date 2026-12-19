@@ -1,0 +1,82 @@
+# Logs of other machines
+
+[Français](REMOTE_LOGS.fr.md)
+
+A small agent on each machine sends a copy of its logs to LogviewR. You read, search and count them like local logs, even while the machine is off.
+
+- The link goes one way: the agent sends, and LogviewR cannot ask it anything. Nothing listens on the machine.
+- The agent does not run as root, and only reads the logs listed in its settings.
+- The link is encrypted. The agent accepts one server only, known by the fingerprint of its certificate.
+- Each machine has its own secret, that you can refuse at any time.
+
+## 1. Start the receiver
+
+It is a second container, off by default. Take the current `docker-compose.yml`, then on the LogviewR server:
+
+```bash
+docker compose --profile agents up -d
+```
+
+It listens on port 7501. Keep this port on your local network or a VPN, never open to the Internet. If you changed `LOGVIEWR_UID`, put the same value in `user:` of `logviewr-receiver`.
+
+## 2. Add a machine
+
+1. In LogviewR, open **Administration > Machines**, type a name, then **Make a code**.
+2. Check the address of LogviewR as the machine sees it.
+3. On the machine, as root, paste the command shown. It asks for the code, valid once for 15 minutes.
+
+The machine needs systemd, OpenSSL 3, `curl` and an Intel/AMD or ARM 64-bit processor (Debian 12, Ubuntu 22.04 or later). The agent takes about 120 MB on disk.
+
+The machine then appears in the selector of the Log Viewer and of Log Analytics.
+
+## Choosing the logs
+
+Without any choice, the agent sends the systemd journal and the usual files it finds: `syslog`, `auth.log`, `kern.log`, and the Nginx and Apache logs. To choose, add one `--log plugin:type:/path` per file to the command:
+
+```bash
+sh install-agent.sh ... --log npm:access:/opt/npm/logs/proxy-host-1_access.log
+```
+
+Or edit `/etc/logviewr-agent/agent.json` on the machine, then `systemctl restart logviewr-agent`. A log is always a precise file: a symbolic link is refused.
+
+The agent reads what the `adm` group can read. The installer names the files it cannot read and never changes their rights.
+
+## Limits
+
+| Limit | Value | Setting (`.env` of LogviewR) |
+|---|---|---|
+| Days kept | 30 | `RECEIVER_RETENTION_DAYS` |
+| Room per machine, the oldest days go first | 2 GB | `RECEIVER_MAX_GB_PER_MACHINE` |
+| Free disk under which nothing is received | 10 GB | `RECEIVER_MIN_FREE_GB` |
+| Per log and per day, the rest comes the next day | 200 MB | |
+| First copy of a file: its end | 50 MB | |
+| First copy of the journal | 10,000 entries | |
+
+Where lines are missing, a line starting with `[logviewr-agent]` says so.
+
+Days are cut at midnight UTC, when the lines are received.
+
+## Secrets in the logs
+
+Before sending, the agent hides the usual shapes: `token=`, `password=`, `api_key=` and similar, `Bearer` and `Basic` headers, JSON web tokens, passwords in addresses. A secret written in another way is sent as it is.
+
+## Update, remove
+
+- **Update:** make no new code. Take the installer of the new version and run `sh install-agent.sh --version X.Y.Z --upgrade`. Agents never update by themselves, and an older version is refused.
+- **Refuse a machine:** **Administration > Machines**, crossed circle. Its logs stay.
+- **Remove the agent:** `sh install-agent.sh --uninstall`. Its settings are set aside, not deleted.
+
+Back up `data/remote/tls/receiver.pem`: without it, every agent has to be enrolled again.
+
+The files of a release are signed. The installer checks the signature before installing, and the command shown by LogviewR checks the installer itself.
+
+## When it does not work
+
+`journalctl -u logviewr-agent -n 20` on the machine:
+
+| Message | Meaning |
+|---|---|
+| `This is not the expected server` | Wrong address, or the receiver has a new certificate |
+| `HTTP 401` | Machine refused, or a new code was made: install again with a code |
+| `HTTP 507 DISK_FULL` | Not enough free disk on the LogviewR server |
+| `EACCES` | The agent may not read this file |

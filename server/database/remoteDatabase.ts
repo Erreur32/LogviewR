@@ -39,6 +39,8 @@ export function getRemoteDatabase(): Database.Database {
             enroll_hash TEXT UNIQUE,
             enroll_expires_at INTEGER,
             last_seen_at INTEGER,
+            gap_from INTEGER,
+            gap_to INTEGER,
             created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
         );
         CREATE TABLE IF NOT EXISTS remote_streams (

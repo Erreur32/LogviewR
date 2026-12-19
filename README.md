@@ -4,7 +4,7 @@
 
 **Real-time log viewer and log analytics for Apache, Nginx, Nginx Proxy Manager and system logs,<br>with a read-only fail2ban view through BanviewR.**
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.19.0-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.20.0-111827?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-111827?style=for-the-badge&logo=typescript&logoColor=60a5fa)
@@ -27,6 +27,7 @@
 |---|---|
 | **Live logs** | Real-time tail over WebSocket, one table layout for every source (sticky headers, column picker, empty columns hidden), filters by level, date, HTTP code, method, Apache module, dpkg action |
 | **Log Analytics** | HTTP codes per domain, top URLs with the vhost and file that served them, 404s, referrers, virtual hosts, source machine |
+| **Logs of other machines** | An agent sends them over an encrypted one-way link, signed releases, one secret per machine ([guide](Docs/REMOTE_LOGS.md)) |
 | **Domains** | Domain of each log file read from the Apache / NPM config or the file name, favicons fetched by the server (LAN sites included) |
 | **Dashboard** | Statistics per plugin, largest log files, favorites opened in one click, search across all logs |
 | **fail2ban** | Read-only view through [BanviewR](Docs/BANVIEWR.md): bans, history, threats, IP panel with whois and web log hits |
@@ -277,6 +278,7 @@ Since v0.18.3 the app runs as uid / gid **65532**, a uid no host account normall
 | [REST API](Docs/API.md) | Route groups, auth, rate limits, envelope, WebSocket paths |
 | [Log viewer](Docs/LOG_VIEWER.md) | Sources, filters, live tail, global search, regex generator, error summary |
 | [Log Analytics](Docs/LOG_ANALYTICS.md) | Architecture and data flow of the analytics dashboard |
+| [Logs of other machines](Docs/REMOTE_LOGS.md) | Logs of other machines: receiver, agent, limits |
 | [Security](Docs/SECURITY.md) | Login lockout, audit log, trusted IPs, reverse proxy, hardening |
 | [Exporters](Docs/EXPORTERS.md) | Prometheus, InfluxDB, MQTT / Home Assistant |
 | [Database](Docs/DATABASE.md) | Where data lives, vacuum, health, backups |

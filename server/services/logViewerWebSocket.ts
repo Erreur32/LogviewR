@@ -18,9 +18,15 @@ import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { authService } from './authService.js';
 import { recheckSocketSession } from '../utils/wsSession.js';
 import { locateLog, LogPathDeniedError } from './logPathGuard.js';
+import { isRemoteRef, remoteLogStore } from './remoteLogStore.js';
 import { sessionTokenFromUpgradeUrl } from './wsTicketService.js';
 
+/** Time between two looks for the log of the next day, received from another machine */
+const NEXT_DAY_CHECK_MS = 1000;
+
 interface Subscription {
+    /** Path or reference asked by the client */
+    asked: string;
     filePath: string;
     originPath: string;
     pluginId: string;
@@ -279,6 +285,7 @@ class LogViewerWebSocketService {
 
             // Store subscription
             const subscription: Subscription = {
+                asked: filePath,
                 filePath: located.path,
                 originPath: located.originPath,
                 pluginId,
@@ -305,7 +312,8 @@ class LogViewerWebSocketService {
 
             // Start streaming if follow mode
             if (follow && !subscription.follow.signal.aborted) {
-                await this.startStreaming(ws, fileId, subscription);
+                if (isRemoteRef(filePath)) await this.followDays(ws, fileId, subscription);
+                else await this.startStreaming(ws, fileId, subscription, subscription.follow.signal);
             }
         } catch (error) {
             logger.error('LogViewerWS', `Error subscribing to ${filePath}:`, error);
@@ -376,12 +384,42 @@ class LogViewerWebSocketService {
     }
 
     /**
-     * Start streaming log file
+     * Follows a log received from another machine: it has one file per day, so the follow goes on
+     * with the next one. A log of the past, already followed by another day, stays on its day.
+     */
+    private async followDays(ws: ClientWebSocket, fileId: string, subscription: Subscription): Promise<void> {
+        const { follow, pluginId } = subscription;
+        const isPast = remoteLogStore.nextDayOf(subscription.asked) !== null;
+        while (!follow.signal.aborted) {
+            const dayEnded = new AbortController();
+            let seen = false;
+            const timer = isPast ? undefined : setInterval(() => {
+                const hasNext = remoteLogStore.nextDayOf(subscription.asked) !== null;
+                // One more turn once it is there: the last lines of the day are sent first
+                if (hasNext && seen) dayEnded.abort();
+                seen = hasNext;
+            }, NEXT_DAY_CHECK_MS);
+            try {
+                await this.startStreaming(ws, fileId, subscription, AbortSignal.any([follow.signal, dayEnded.signal]));
+            } finally {
+                clearInterval(timer);
+            }
+            const next = dayEnded.signal.aborted ? remoteLogStore.nextDayOf(subscription.asked) : null;
+            const located = next && locateLog(pluginId, next);
+            if (!located || follow.signal.aborted) return;
+            Object.assign(subscription, { asked: next, filePath: located.path, isAllowedPath: located.isAllowedPath });
+            await this.sendBacklog(ws, fileId, subscription, 0);
+        }
+    }
+
+    /**
+     * Start streaming log file, until `signal` is aborted
      */
     private async startStreaming(
         ws: ClientWebSocket,
         fileId: string,
-        subscription: Subscription
+        subscription: Subscription,
+        signal: AbortSignal
     ): Promise<void> {
         const { filePath, pluginId, logType } = subscription;
 
@@ -395,12 +433,12 @@ class LogViewerWebSocketService {
                     follow: true,
                     fromLine: 0,
                     readCompressed: readsCompressed(pluginId),
-                    signal: subscription.follow.signal,
+                    signal,
                     isAllowedPath: subscription.isAllowedPath
                 },
                 // Reading waits for a slow client instead of queueing the file in memory
                 async (result) => {
-                    if (!await clientReady(ws, subscription.follow.signal)) return;
+                    if (!await clientReady(ws, signal)) return;
                     this.sendMessage(ws, {
                         type: 'log-line',
                         fileId,

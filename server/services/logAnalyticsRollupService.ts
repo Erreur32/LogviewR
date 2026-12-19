@@ -13,7 +13,7 @@
  * Runs every ROLLUP_INTERVAL_MS. Each cycle recomputes "today" and "yesterday" only —
  * today because it's still accumulating, yesterday to absorb log lines written right around
  * midnight that a run a few minutes earlier could have missed. Older days are left untouched
- * once written.
+ * once written, except those another machine spent cut off: its lines come when it is back.
  *
  * Files are read incrementally between cycles (see incrementalDayReader.ts): only the bytes
  * appended since the previous cycle are parsed.
@@ -35,6 +35,9 @@ import {
 const ROLLUP_INTERVAL_MS = 15 * 60_000;
 /** A past day is final once rolled up this long after it ended (lines written around midnight). */
 const FINAL_AFTER_MS = 30 * 60_000;
+/** Oldest day counted again when a machine is back */
+const MAX_LATE_DAYS = 7;
+const DAY_MS = 24 * 60 * 60_000;
 const TOP_N = 20;
 
 export interface DailyStatsAggregate {
@@ -146,9 +149,7 @@ export class LogAnalyticsRollupService {
             for (const machineId of [LOCAL_MACHINE_ID, ...remoteLogStore.listMachines().map((machine) => machine.id)]) {
                 for (const pluginId of LOG_SOURCE_PLUGINS) {
                     await this.rollupDay(pluginId, 0, machineId); // today
-                    // Yesterday absorbs lines written around midnight; once a pass has run well after
-                    // its end it is final, and rereading it every 15 min all day only cost CPU.
-                    if (!this.isFinal(pluginId, dayBounds(1), machineId)) await this.rollupDay(pluginId, 1, machineId);
+                    await this.rollupPastDays(pluginId, machineId);
                 }
             }
         } catch (e) {
@@ -160,12 +161,27 @@ export class LogAnalyticsRollupService {
         }
     }
 
-    /** True when the stored row of that day was written at least FINAL_AFTER_MS after the day ended. */
-    private isFinal(pluginId: string, day: { end: Date; label: string }, machineId: string): boolean {
-        const row = getDatabase()
-            .prepare('SELECT updated_at FROM log_daily_stats WHERE date = ? AND plugin_id = ? AND machine_id = ?')
-            .get(day.label, pluginId, machineId) as { updated_at: number } | undefined;
-        return !!row && row.updated_at * 1000 >= day.end.getTime() + FINAL_AFTER_MS;
+    /**
+     * Yesterday absorbs lines written around midnight, and a machine that was cut off sends the
+     * lines of the days it missed. Once a pass has run well after the last lines came, a day is
+     * final: rereading it every 15 min all day only cost CPU.
+     */
+    private async rollupPastDays(pluginId: string, machineId: string): Promise<void> {
+        const gap = machineId === LOCAL_MACHINE_ID ? null : remoteLogStore.lastGapOf(machineId);
+        const missedDays = gap ? Math.ceil((dayBounds(0).start.getTime() - gap.from) / DAY_MS) : 1;
+        for (let daysAgo = 1; daysAgo <= Math.min(Math.max(missedDays, 1), MAX_LATE_DAYS); daysAgo++) {
+            const { end, label } = dayBounds(daysAgo);
+            const isLate = gap !== null && gap.from < end.getTime() + FINAL_AFTER_MS && gap.to > end.getTime();
+            const lastLines = isLate ? gap.to : end.getTime();
+            const row = this.storedDay(label, pluginId, machineId);
+            if (!row || row.updated_at * 1000 < lastLines + FINAL_AFTER_MS) await this.rollupDay(pluginId, daysAgo, machineId);
+        }
+    }
+
+    private storedDay(date: string, pluginId: string, machineId: string): { updated_at: number; count: number } | undefined {
+        return getDatabase()
+            .prepare('SELECT updated_at, count FROM log_daily_stats WHERE date = ? AND plugin_id = ? AND machine_id = ?')
+            .get(date, pluginId, machineId) as { updated_at: number; count: number } | undefined;
     }
 
     private async rollupDay(pluginId: string, daysAgo: number, machineId: string): Promise<void> {
@@ -173,6 +189,8 @@ export class LogAnalyticsRollupService {
         try {
             const entries = await this.reader.collect(pluginId, start, end, label, machineId);
             const agg = aggregateEntries(entries);
+            // Part of an older day may have been removed since it was counted
+            if (daysAgo > 1 && (this.storedDay(label, pluginId, machineId)?.count ?? 0) > agg.count) return;
             this.upsert(label, pluginId, agg, machineId);
         } catch (e) {
             logger.warn('LogAnalyticsRollup', `Rollup failed for ${pluginId} on ${label}: ${e instanceof Error ? e.message : String(e)}`);

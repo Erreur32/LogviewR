@@ -27,6 +27,7 @@
 |---|---|
 | **Logs en direct** | Suivi en temps réel par WebSocket, une même mise en page pour toutes les sources (en-têtes fixes, choix des colonnes, colonnes vides masquées), filtres par niveau, date, code HTTP, méthode, module Apache, action dpkg |
 | **Log Analytics** | Codes HTTP par domaine, top des URL avec le vhost et le fichier qui les a servies, 404, referers, hôtes virtuels, machine d'origine |
+| **Logs d'autres machines** | Un agent les envoie par une liaison chiffrée à sens unique, versions signées, un secret par machine ([guide](Docs/REMOTE_LOGS.fr.md)) |
 | **Domaines** | Domaine de chaque fichier lu dans la config Apache / NPM ou le nom du fichier, favicons récupérés par le serveur (sites du LAN compris) |
 | **Tableau de bord** | Statistiques par plugin, plus gros fichiers de logs, favoris ouverts en un clic, recherche dans tous les logs |
 | **fail2ban** | Vue en lecture seule via [BanviewR](Docs/BANVIEWR.fr.md) : bans, historique, menaces, panneau IP avec whois et passages dans les logs web |
@@ -277,6 +278,7 @@ Depuis v0.18.3, l'application tourne en uid / gid **65532**, un uid qu'aucun com
 | [API REST](Docs/API.fr.md) | Groupes de routes, authentification, limites de débit, enveloppe, WebSocket |
 | [Visualiseur de logs](Docs/LOG_VIEWER.fr.md) | Sources, filtres, suivi en direct, recherche globale, générateur de regex, résumé des erreurs |
 | [Log Analytics](Docs/LOG_ANALYTICS.fr.md) | Architecture et flux de données du tableau d'analyse |
+| [Logs d'autres machines](Docs/REMOTE_LOGS.fr.md) | Logs d'autres machines : réception, agent, limites |
 | [Sécurité](Docs/SECURITY.fr.md) | Blocage des connexions, journal d'audit, IP de confiance, reverse proxy, durcissement |
 | [Exporteurs](Docs/EXPORTERS.fr.md) | Prometheus, InfluxDB, MQTT / Home Assistant |
 | [Base de données](Docs/DATABASE.fr.md) | Emplacement des données, vacuum, santé, sauvegardes |

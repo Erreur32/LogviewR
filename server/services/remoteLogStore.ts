@@ -50,6 +50,8 @@ const ORIGIN_PATH_MAX_CHARS = 512;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const MAX_STREAMS_PER_MACHINE = 200;
+/** A machine silent for longer may send lines of days already counted when it is back */
+const GAP_SECONDS = 20 * 60;
 
 /** What a machine declared about a log is refused */
 export class InvalidRemoteLogError extends Error {}
@@ -88,18 +90,20 @@ class RemoteLogStore {
      * Adds a block of lines sent by a machine, when it starts where the log received so far ends:
      * a block sent twice or after a gap changes nothing. No wait inside: blocks cannot interleave.
      */
-    receive(log: RemoteStreamInput, position: number, lines: Buffer, dayLimit: number): { position: number; refused?: 'POSITION' | 'DAY_LIMIT' } {
+    receive(log: RemoteStreamInput, position: number, lines: Buffer, dayLimit: number, now = new Date()): { position: number; refused?: 'POSITION' | 'DAY_LIMIT' } {
         const db = getRemoteDatabase();
         return db.transaction(() => {
             const state = this.streamState(log);
             if (position !== state.position) return { position: state.position, refused: 'POSITION' as const };
-            const day = new Date().toISOString().slice(0, 10);
+            const day = now.toISOString().slice(0, 10);
             const written = state.day === day ? state.dayBytes : 0;
             if (written + lines.length > dayLimit) return { position: state.position, refused: 'DAY_LIMIT' as const };
             this.append(state.id, day, lines, written);
             const next = position + lines.length;
             db.prepare('UPDATE remote_streams SET position = ?, day = ?, day_bytes = ? WHERE id = ?').run(next, day, written + lines.length, state.id);
-            db.prepare("UPDATE machines SET last_seen_at = strftime('%s','now') WHERE id = ?").run(log.machineId);
+            const seconds = Math.floor(now.getTime() / 1000);
+            db.prepare('UPDATE machines SET gap_from = last_seen_at, gap_to = ? WHERE id = ? AND last_seen_at < ?').run(seconds, log.machineId, seconds - GAP_SECONDS);
+            db.prepare('UPDATE machines SET last_seen_at = ? WHERE id = ?').run(seconds, log.machineId);
             return { position: next };
         }).immediate();
     }
@@ -117,6 +121,22 @@ class RemoteLogStore {
 
     findMachine(id: string): Machine | undefined {
         return getRemoteDatabase().prepare('SELECT id, name FROM machines WHERE id = ?').get(id) as Machine | undefined;
+    }
+
+    /** Last time a machine stopped sending for a while, and when it was back (ms). */
+    lastGapOf(id: string): { from: number; to: number } | null {
+        const row = getRemoteDatabase().prepare('SELECT gap_from AS start, gap_to AS back FROM machines WHERE id = ?').get(id) as { start: number | null; back: number | null } | undefined;
+        return row?.start && row.back ? { from: row.start * 1000, to: row.back * 1000 } : null;
+    }
+
+    /** Reference of the same log on the first day received after this one, or null. */
+    nextDayOf(ref: string): string | null {
+        const match = REF_RE.exec(ref);
+        const stream = match && this.findStream(match[2]);
+        if (!stream) return null;
+        const day = `${match[4]}-${match[5]}-${match[6]}`;
+        const next = this.daysOf(stream.machineId, stream.id).filter((stored) => stored > day).at(-1);
+        return next ? buildRef(stream.machineId, stream.id, stream.originPath, next) : null;
     }
 
     /** Machine that sent the log of a reference; undefined for a log of this machine. */

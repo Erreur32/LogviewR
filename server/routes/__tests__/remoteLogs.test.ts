@@ -21,7 +21,7 @@ process.env.NODE_ENV = 'test';
 process.env.REMOTE_LOGS_DIR = dir;
 
 // Dynamic imports: connection.ts reads DATABASE_PATH at load time.
-const { initializeDatabase, closeDatabase } = await import('../../database/connection.js');
+const { initializeDatabase, closeDatabase, getDatabase } = await import('../../database/connection.js');
 const { authService } = await import('../../services/authService.js');
 const { remoteLogStore } = await import('../../services/remoteLogStore.js');
 const { default: logViewerRoutes } = await import('../log-viewer.js');
@@ -168,6 +168,41 @@ describe('logs of other machines', () => {
         }
     });
 
+    it('goes on with the log of the next day when it comes', async () => {
+        const machineId = remoteLogStore.createMachine('midnight').id;
+        const stream = remoteLogStore.createStream({ machineId, pluginId: 'nginx', logType: 'access', originPath: '/var/log/nginx/midnight.log' });
+        remoteLogStore.append(stream.id, '2026-12-18', Buffer.from(line('/old')));
+        const ws = new WebSocket(`${base.replace('http', 'ws').replace('/api/log-viewer/plugins', '')}/ws/log-viewer?ticket=${issueWsTicket(token)}`);
+        const urls: (string | undefined)[] = [];
+        try {
+            await new Promise<void>((resolve, reject) => {
+                ws.once('error', reject);
+                ws.on('message', (raw) => {
+                    const message = JSON.parse(String(raw)) as { type: string; message?: string; log?: { url?: string } };
+                    if (message.type === 'connected') {
+                        ws.send(JSON.stringify({ type: 'subscribe', fileId: 'a', pluginId: 'nginx', filePath: remoteLogStore.refOf(stream.id, '2026-12-18'), logType: 'access' }));
+                    } else if (message.type === 'subscribed') {
+                        setTimeout(() => {
+                            remoteLogStore.append(stream.id, '2026-12-18', Buffer.from(line('/before')));
+                            remoteLogStore.append(stream.id, '2026-12-19', Buffer.from(line('/after')));
+                        }, 200);
+                    } else if (message.type === 'log-line') {
+                        urls.push(message.log?.url);
+                        if (message.log?.url === '/after') setTimeout(() => remoteLogStore.append(stream.id, '2026-12-19', Buffer.from(line('/live'))), 200);
+                        if (message.log?.url === '/live') resolve();
+                    } else if (message.type === 'error') {
+                        reject(new Error(message.message));
+                    }
+                });
+                setTimeout(() => reject(new Error(`only ${urls.join(' ')}`)), 15_000).unref();
+            });
+            assert.deepEqual(urls, ['/before', '/after', '/live']);
+        } finally {
+            ws.terminate();
+            remoteLogStore.deleteMachine(machineId);
+        }
+    });
+
     it('analyzes the log of a machine, and says which one', async () => {
         const analyze = async (filePath: string): Promise<{ status: number; result?: { fileName: string; machine?: string; errorCount: number } }> => {
             const res = await fetch(base.replace('/plugins', '/error-summary/analyze-file'), {
@@ -234,6 +269,31 @@ describe('logs of other machines', () => {
         for (const url of [`${analytics}?${query('unknown')}`, `${analytics}/rollup?${query('unknown')}`, `${analytics}/calendar?windowDays=7&machine=unknown`]) {
             assert.deepEqual(await get(url), { ok: false, error: 'UNKNOWN_MACHINE' });
         }
+    });
+
+    it('counts again the days whose lines came late, and never lowers a day', async () => {
+        const machineId = remoteLogStore.createMachine('late').id;
+        const log = { machineId, pluginId: 'apache', logType: 'access', originPath: '/var/log/apache2/access.log' };
+        const day = new Date(Date.now() - 2 * 86_400_000);
+        day.setUTCHours(10, 0, 0, 0);
+        const label = day.toISOString().slice(0, 10);
+        const request = (page: string): Buffer => Buffer.from(line(page).replace(/\[.*\]/, `[${label.slice(8)}/${day.toUTCString().slice(8, 11)}/${label.slice(0, 4)}:12:00:00 +0000]`));
+        const count = (): number | undefined => (getDatabase().prepare('SELECT count FROM log_daily_stats WHERE machine_id = ? AND date = ?').get(machineId, label) as { count: number } | undefined)?.count;
+        const store = (value: number): void => {
+            getDatabase().prepare("INSERT OR REPLACE INTO log_daily_stats (date, plugin_id, machine_id, count, updated_at) VALUES (?, 'apache', ?, ?, ?)")
+                .run(label, machineId, value, Math.floor(day.getTime() / 1000) + 86_400);
+        };
+
+        const { position } = remoteLogStore.receive(log, 0, request('/in-time'), 10_000, day);
+        store(1);
+        await logAnalyticsRollupService.sync();
+        assert.equal(count(), 1);
+        remoteLogStore.receive(log, position, request('/late'), 10_000); // the machine is back, two days later
+        await logAnalyticsRollupService.sync();
+        assert.equal(count(), 2);
+        store(5); // part of its logs have been removed since
+        await logAnalyticsRollupService.sync();
+        assert.equal(count(), 5);
     });
 
     it('refuses a stored log replaced by a link', async () => {
