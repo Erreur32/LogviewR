@@ -9,16 +9,16 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { WebSocket as WsType } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { handleUpgradeWith, WS_MAX_PAYLOAD_BYTES } from '../utils/wsUpgrade.js';
+import { clientReady, sendBounded } from '../utils/wsBackpressure.js';
 import { logger } from '../utils/logger.js';
 import { logParserService } from './logParserService.js';
-import { logReaderService, STREAM_BACKLOG_MAX_LINES } from './logReaderService.js';
+import { logReaderService, STREAM_BACKLOG_MAX_LINES, type PathCheck } from './logReaderService.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { authService } from './authService.js';
 import { recheckSocketSession } from '../utils/wsSession.js';
 import { pluginManager } from './pluginManager.js';
-import { allowedLogRoots, isLogSourcePlugin, isPathUnderRoots, isRealPathUnderRoots, LogPathDeniedError } from './logPathGuard.js';
+import { allowedLogRoots, isLogSourcePlugin, isPathUnderRoots, LogPathDeniedError, openedPathCheck } from './logPathGuard.js';
 import { sessionTokenFromUpgradeUrl } from './wsTicketService.js';
 
 interface Subscription {
@@ -28,7 +28,7 @@ interface Subscription {
     /** Aborting it releases the file watcher of a follow stream */
     follow: AbortController;
     /** Checks each file really opened: the path can become a link after the subscription */
-    isAllowedPath: (realPath: string) => boolean;
+    isAllowedPath: PathCheck;
 }
 
 type ClientWebSocket = WsType & {
@@ -47,10 +47,6 @@ const WS_RATE_LIMIT = 60;
 const WS_RATE_WINDOW_MS = 10_000;
 /** Open sockets one user may hold (the SPA opens one per tab) */
 export const MAX_SOCKETS_PER_USER = 20;
-/** Unsent bytes above which the initial lines wait for the client to catch up */
-const BACKLOG_PAUSE_BYTES = 1024 * 1024;
-/** Unsent bytes above which a live tail client is considered too slow and disconnected */
-const MAX_BUFFERED_BYTES = 16 * 1024 * 1024;
 
 function stopSubscriptions(ws: ClientWebSocket): void {
     ws.subscriptions?.forEach((subscription) => subscription.follow.abort());
@@ -61,14 +57,6 @@ function stopSubscriptions(ws: ClientWebSocket): void {
 function closeSocket(ws: ClientWebSocket, code: number, reason: string): void {
     stopSubscriptions(ws);
     ws.close(code, reason);
-}
-
-/** Waits while the client has too much unsent data; returns false once the subscription is over */
-async function clientReady(ws: ClientWebSocket, signal: AbortSignal): Promise<boolean> {
-    while (ws.bufferedAmount > BACKLOG_PAUSE_BYTES && ws.readyState === WebSocket.OPEN && !signal.aborted) {
-        await sleep(50);
-    }
-    return ws.readyState === WebSocket.OPEN && !signal.aborted;
 }
 
 /** Why this socket cannot take one more subscription for `fileId`, or null */
@@ -87,13 +75,6 @@ function pathRefusal(pluginId: string, filePath: unknown): string | null {
         return new LogPathDeniedError().message;
     }
     return null;
-}
-
-/** Test applied to each file really opened for a subscription (the path may become a link later) */
-function realPathCheck(pluginId: string): (realPath: string) => boolean {
-    const plugin = pluginManager.getPlugin(pluginId);
-    const roots = isLogSourcePlugin(plugin) ? allowedLogRoots(pluginId, plugin) : [];
-    return (realPath) => isRealPathUnderRoots(realPath, roots);
 }
 
 /** Plugin setting: .gz files may be read */
@@ -312,7 +293,7 @@ class LogViewerWebSocketService {
                 pluginId,
                 logType,
                 follow: new AbortController(),
-                isAllowedPath: realPathCheck(pluginId)
+                isAllowedPath: openedPathCheck(pluginId)
             };
             ws.subscriptions?.set(fileId, subscription);
 
@@ -426,20 +407,15 @@ class LogViewerWebSocketService {
                     signal: subscription.follow.signal,
                     isAllowedPath: subscription.isAllowedPath
                 },
-                (result) => {
-                    if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
-                        closeSocket(ws, 4429, 'Client too slow');
-                        return;
-                    }
-                    // Send parsed log line to client
-                    if (ws.readyState === WebSocket.OPEN) {
-                        this.sendMessage(ws, {
-                            type: 'log-line',
-                            fileId,
-                            log: result.parsed,
-                            lineNumber: result.raw.lineNumber
-                        });
-                    }
+                // Reading waits for a slow client instead of queueing the file in memory
+                async (result) => {
+                    if (!await clientReady(ws, subscription.follow.signal)) return;
+                    this.sendMessage(ws, {
+                        type: 'log-line',
+                        fileId,
+                        log: result.parsed,
+                        lineNumber: result.raw.lineNumber
+                    });
                 }
             );
         } catch (error) {
@@ -458,8 +434,7 @@ class LogViewerWebSocketService {
     private sendMessage(ws: ClientWebSocket, message: Record<string, unknown>): void {
         if (ws.readyState === WebSocket.OPEN) {
             try {
-                const jsonMessage = JSON.stringify(message);
-                ws.send(jsonMessage);
+                sendBounded(ws, JSON.stringify(message));
             } catch (error) {
                 logger.error('LogViewerWS', 'Error sending message:', error);
             }

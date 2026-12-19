@@ -6,7 +6,8 @@
  */
 
 import { pluginManager } from './pluginManager.js';
-import { logReaderService } from './logReaderService.js';
+import { logReaderService, type PathCheck } from './logReaderService.js';
+import { openedPathCheck } from './logPathGuard.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { logger } from '../utils/logger.js';
 import { compileSafeRegex } from '../utils/safeRegex.js';
@@ -251,12 +252,13 @@ async function searchOneFile(
     plugin: LogSourcePlugin,
     file: { path: string; type: string },
     readCompressed: boolean,
-    ctx: SearchContext,
+    ctx: SearchContext & { isAllowedPath: PathCheck },
     acc: FileSearchAccumulator
 ): Promise<boolean> {
     try {
         const lines = await logReaderService.readLastLines(file.path, ctx.maxLinesPerFile, {
-            readCompressed: readCompressed && isCompressedFile(file.path)
+            readCompressed: readCompressed && isCompressedFile(file.path),
+            isAllowedPath: ctx.isAllowedPath
         });
         const hits = await ctx.matchLines(lines.map((l) => l.line));
         for (let i = 0; i < lines.length; i++) {
@@ -294,6 +296,7 @@ async function searchLogSourcePlugin(
 
     const pluginReadCompressed = (config?.settings?.readCompressed as boolean) ?? false;
     const readCompressed = ctx.includeCompressed && pluginReadCompressed;
+    const fileCtx = { ...ctx, isAllowedPath: openedPathCheck(pluginId) };
 
     const allFiles = await resolveFilesForPlugin(pluginId, plugin, config);
     const files = allFiles
@@ -304,7 +307,7 @@ async function searchLogSourcePlugin(
     let filesSearched = 0;
     for (const file of files) {
         if (acc.matches.length >= ctx.maxResults) break;
-        const searched = await searchOneFile(pluginId, plugin, file, readCompressed, ctx, acc);
+        const searched = await searchOneFile(pluginId, plugin, file, readCompressed, fileCtx, acc);
         if (searched) filesSearched++;
     }
     return { matches: acc.matches, filesSearched, matchCountByFile: acc.matchCountByFile };

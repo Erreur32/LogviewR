@@ -15,6 +15,7 @@
 import type { LogSourcePlugin } from '../plugins/base/LogSourcePluginInterface.js';
 import { pluginManager } from './pluginManager.js';
 import { logReaderService } from './logReaderService.js';
+import { openedPathCheck } from './logPathGuard.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { logger } from '../utils/logger.js';
 import { getErrorAnalysisConfig, DEPTH_TO_LINES, type ErrorAnalysisConfig } from '../config/errorAnalysisConfig.js';
@@ -416,7 +417,8 @@ async function processOneFile(
     try {
         const logLines = await logReaderService.readLastLines(file.path, linesPerFile, {
             encoding: 'utf8',
-            readCompressed
+            readCompressed,
+            isAllowedPath: openedPathCheck(pluginId)
         });
 
         if (logLines.length === 0) {
@@ -614,7 +616,8 @@ async function analyzeSingleFileNow(
 
         const lines = await logReaderService.readLastLines(filePath, ANALYZE_FILE_MAX_LINES, {
             encoding: 'utf8',
-            readCompressed
+            readCompressed,
+            isAllowedPath: openedPathCheck(pluginId)
         });
 
         const allowStatusCodes = pluginHasHttpStatusCodes(pluginId);

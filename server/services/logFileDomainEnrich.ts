@@ -15,6 +15,7 @@ import * as path from 'node:path';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { readNpmProxyHosts } from '../routes/plugins.js';
 import { extractVhostFromLogPath, domainFromLogContent, baseLogName } from './logFileDomain.js';
+import { openedPathCheck } from './logPathGuard.js';
 import { apacheVhostsByLogFile } from './apacheVhosts.js';
 import { readHostHostname, runningInDocker } from '../utils/hostHostname.js';
 
@@ -109,7 +110,7 @@ export async function enrichDomainsFromContent<T extends DomainEnrichable>(files
         .filter(f => !f.domain && (f.pluginId === 'npm' || f.pluginId === 'nginx'))
         .map(async f => {
             const key = path.join(path.dirname(f.path), baseLogName(f.path));
-            if (!contentDomains.has(key)) contentDomains.set(key, domainFromLogContent(f.path));
+            if (!contentDomains.has(key)) contentDomains.set(key, domainFromLogContent(f.path, openedPathCheck(f.pluginId)));
             f.domain = await contentDomains.get(key);
         }));
 }

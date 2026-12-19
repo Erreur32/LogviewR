@@ -23,6 +23,9 @@ export interface FileInfo {
     rotated?: boolean;
 }
 
+/** Tells whether the real path of an opened file may be read (see openedPathCheck in logPathGuard.ts) */
+export type PathCheck = (realPath: string) => boolean;
+
 export interface ReadLogOptions {
     maxLines?: number;
     fromLine?: number;
@@ -32,7 +35,7 @@ export interface ReadLogOptions {
     /** Aborting it stops a read early; in follow mode it closes the watcher/poller and resolves the stream. */
     signal?: AbortSignal;
     /** Tested on the real path of each file opened; when false, the read fails with LogFileRefusedError */
-    isAllowedPath?: (realPath: string) => boolean;
+    isAllowedPath?: PathCheck;
 }
 
 /** Lines sent at most when a stream starts (backlog), whatever the request asks. */
@@ -58,12 +61,13 @@ export async function readCompleteLines(
     filePath: string,
     from: number,
     to: number,
-    skipFirst = false
+    skipFirst = false,
+    isAllowedPath?: PathCheck
 ): Promise<{ lines: string[]; end: number }> {
     const lines: string[] = [];
     let end = from;
     let skip = skipFirst;
-    const handle = await fs.open(filePath, 'r');
+    const { handle } = await openLogFile(filePath, isAllowedPath);
     try {
         let pos = from;
         let carry: Buffer = Buffer.alloc(0);
@@ -107,7 +111,7 @@ export class LogFileRefusedError extends Error {
  * Opens a log file, then checks the file really opened: a check on the path alone can be
  * bypassed by replacing the file with a link between the check and the opening.
  */
-async function openLogFile(filePath: string, isAllowedPath?: (realPath: string) => boolean): Promise<{ handle: fs.FileHandle; stats: fsSync.Stats }> {
+export async function openLogFile(filePath: string, isAllowedPath?: PathCheck): Promise<{ handle: fs.FileHandle; stats: fsSync.Stats }> {
     // O_NONBLOCK: opening a named pipe would otherwise wait for a writer
     const handle = await fs.open(filePath, fsSync.constants.O_RDONLY | fsSync.constants.O_NONBLOCK);
     try {
@@ -126,11 +130,11 @@ async function openLogFile(filePath: string, isAllowedPath?: (realPath: string) 
  * Opens a log file for reading, decompressed when it is a .gz. The caller must always call
  * `destroy`: leaving a read early, or a gunzip error, would otherwise keep the file open.
  */
-async function openLogStream(
+export async function openLogStream(
     filePath: string,
     gzip: boolean,
     encoding: BufferEncoding,
-    isAllowedPath?: (realPath: string) => boolean
+    isAllowedPath?: PathCheck
 ): Promise<{ stream: Readable; destroy: () => void }> {
     const { handle } = await openLogFile(filePath, isAllowedPath);
     if (!gzip) {
@@ -334,7 +338,8 @@ export class LogReaderService {
      * @returns Array of log lines (last maxLines)
      */
     async readLastLines(filePath: string, maxLines: number, options: ReadLogOptions = {}): Promise<LogLine[]> {
-        const { encoding = this.DEFAULT_ENCODING, readCompressed = false } = options;
+        const { encoding = this.DEFAULT_ENCODING, isAllowedPath } = options;
+        if (maxLines <= 0) return [];
 
         try {
             const fileInfo = await this.getFileInfo(filePath);
@@ -348,7 +353,7 @@ export class LogReaderService {
             }
 
             // Uncompressed: read from end efficiently (O(chunk size) memory, not O(file size))
-            return await this.readLastLinesFromEnd(filePath, fileInfo.size, maxLines, encoding);
+            return await this.readLastLinesFromEnd(filePath, maxLines, encoding, isAllowedPath);
         } catch (error: any) {
             if (error?.code === 'EACCES' || error?.code === 'EPERM' || error?.code === 'ENOENT' || error?.code === 'Z_DATA_ERROR') {
                 return [];
@@ -361,7 +366,7 @@ export class LogReaderService {
      * Read last N lines by streaming from start (used for compressed files, no random access).
      */
     private async readLastLinesStreaming(filePath: string, maxLines: number, options: ReadLogOptions): Promise<LogLine[]> {
-        const { encoding = this.DEFAULT_ENCODING, readCompressed = false } = options;
+        const { encoding = this.DEFAULT_ENCODING, readCompressed = false, isAllowedPath } = options;
         const sliding: LogLine[] = [];
         let lineNumber = 0;
 
@@ -369,7 +374,7 @@ export class LogReaderService {
         if (!fileInfo.exists || !fileInfo.readable) return [];
 
         if (fileInfo.compressed && (!readCompressed || !filePath.toLowerCase().endsWith('.gz'))) return [];
-        const { stream, destroy } = await openLogStream(filePath, fileInfo.compressed === true, encoding);
+        const { stream, destroy } = await openLogStream(filePath, fileInfo.compressed === true, encoding, isAllowedPath);
 
         const rl = createInterface({ input: stream, crlfDelay: Infinity });
         try {
@@ -391,11 +396,9 @@ export class LogReaderService {
      * so memory stays O(chunk) whatever the file size. Works on bytes: a line (or a multi-byte
      * character) cut by a chunk boundary is joined before decoding, and each byte is read once.
      */
-    private async readLastLinesFromEnd(filePath: string, fileSize: number, maxLines: number, encoding: BufferEncoding): Promise<LogLine[]> {
-        if (fileSize === 0 || maxLines <= 0) return [];
-
+    private async readLastLinesFromEnd(filePath: string, maxLines: number, encoding: BufferEncoding, isAllowedPath?: PathCheck): Promise<LogLine[]> {
         const CHUNK_SIZE = 65536; // 64 KB
-        const fd = await fs.open(filePath, 'r');
+        const { handle: fd, stats: { size: fileSize } } = await openLogFile(filePath, isAllowedPath);
         const reversed: string[] = [];
         // Pieces, in file order, of the line whose start is not read yet
         let pieces: Buffer[] = [];
@@ -445,12 +448,12 @@ export class LogReaderService {
     /**
      * Stream log file lines (for real-time following)
      * @param filePath Path to log file
-     * @param callback Callback for each line
+     * @param callback Callback for each line; when it returns a promise, reading waits for it
      * @param options Stream options
      */
     async streamLogFile(
         filePath: string,
-        callback: (line: LogLine) => void,
+        callback: (line: LogLine) => unknown,
         options: ReadLogOptions = {}
     ): Promise<void> {
         const {
@@ -483,7 +486,7 @@ export class LogReaderService {
 
                 for (const logLine of allLines) {
                     if (logLine.lineNumber > fromLine) {
-                        callback(logLine);
+                        await callback(logLine);
                     }
                 }
                 return;
@@ -504,7 +507,7 @@ export class LogReaderService {
 
                 for (const logLine of existingLines) {
                     if (logLine.lineNumber > fromLine) {
-                        callback(logLine);
+                        await callback(logLine);
                     }
                 }
 
@@ -527,7 +530,7 @@ export class LogReaderService {
                 });
 
                 for (const logLine of remainingLines) {
-                    callback(logLine);
+                    await callback(logLine);
                 }
             }
         } catch (error) {
@@ -544,11 +547,11 @@ export class LogReaderService {
      */
     private async followFile(
         filePath: string,
-        callback: (line: LogLine) => void,
+        callback: (line: LogLine) => unknown,
         encoding: BufferEncoding,
         startLineNumber: number,
         signal?: AbortSignal,
-        isAllowedPath?: (realPath: string) => boolean
+        isAllowedPath?: PathCheck
     ): Promise<void> {
         if (signal?.aborted) return;
         let lastSize = 0;
@@ -591,7 +594,7 @@ export class LogReaderService {
                 for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
                     if (stopped) return;
                     currentLineNumber++;
-                    callback({ line, lineNumber: currentLineNumber, filePath });
+                    await callback({ line, lineNumber: currentLineNumber, filePath });
                 }
                 lastSize = stats.size;
                 errorCount = 0;

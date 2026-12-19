@@ -8,6 +8,7 @@
 import { pluginManager } from './pluginManager.js';
 import { logParserService } from './logParserService.js';
 import { logReaderService } from './logReaderService.js';
+import { openedPathCheck } from './logPathGuard.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import type { LogSourcePlugin, LogFileInfo } from '../plugins/base/LogSourcePluginInterface.js';
 import { logger } from '../utils/logger.js';
@@ -342,7 +343,8 @@ export async function parsePlannedFile(
 ): Promise<ParsedAccessEntry[]> {
     const fileHost = await fileHostFor(pluginId, file.path);
     const lines = await logReaderService.readLastLines(file.path, tailCap, {
-        readCompressed: readCompressed && isCompressedFile(file.path)
+        readCompressed: readCompressed && isCompressedFile(file.path),
+        isAllowedPath: openedPathCheck(pluginId)
     });
     return accessEntriesFromLines(pluginId, file.path, lines.map((l) => l.line), fileHost, dateFrom, dateTo);
 }

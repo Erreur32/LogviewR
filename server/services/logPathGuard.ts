@@ -15,6 +15,8 @@ import type { LogSourcePlugin } from '../plugins/base/LogSourcePluginInterface.j
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { LogSourceRepository } from '../database/models/LogSource.js';
 import { getConfiguredBasePath } from './logFileListService.js';
+import type { PathCheck } from './logReaderService.js';
+import { pluginManager } from './pluginManager.js';
 
 const STANDARD_LOG_DIR = '/var/log';
 
@@ -83,6 +85,17 @@ export function isPathUnderRoots(filePath: string, roots: string[]): boolean {
 /** Same test for the real path of a file already open: links are not resolved again. */
 export function isRealPathUnderRoots(realPath: string, roots: string[]): boolean {
     return isUnderRoots(toHostPath(realPath), roots);
+}
+
+/**
+ * Test for the `isAllowedPath` option of the log readers, applied to each file really opened:
+ * the path checked by the route can become a link before it is opened. Refuses everything for an
+ * unknown plugin.
+ */
+export function openedPathCheck(pluginId: string): PathCheck {
+    const plugin = pluginManager.getPlugin(pluginId);
+    const roots = isLogSourcePlugin(plugin) ? allowedLogRoots(pluginId, plugin) : [];
+    return (realPath) => isRealPathUnderRoots(realPath, roots);
 }
 
 function isUnderRoots(target: string, roots: string[]): boolean {
