@@ -28,6 +28,8 @@ export interface ParseLogFileOptions {
     maxLines?: number;
     fromLine?: number;
     readCompressed?: boolean;
+    /** Aborting it stops the read early (the lines read so far are returned) */
+    signal?: AbortSignal;
 }
 
 /**
@@ -174,7 +176,7 @@ export class LogParserService {
      * Parse log file using the appropriate plugin parser
      */
     async parseLogFile(options: ParseLogFileOptions): Promise<ParsedLogResult[]> {
-        const { pluginId, filePath, logType, maxLines = 0, fromLine = 0, readCompressed = false } = options; // 0 = no limit (was 1000)
+        const { pluginId, filePath, logType, maxLines = 0, fromLine = 0, readCompressed = false, signal } = options; // 0 = no limit (was 1000)
 
         try {
             // Get plugin
@@ -193,7 +195,8 @@ export class LogParserService {
                 maxLines,
                 fromLine,
                 encoding: 'utf8',
-                readCompressed
+                readCompressed,
+                signal
             });
 
             // Check if custom regex exists for this file

@@ -54,3 +54,22 @@ describe('canonicalizeIp', () => {
         }
     });
 });
+
+describe('ipMatchesEntry keeps the two address families apart', () => {
+    it('does not let an IPv6 range admit IPv4 clients', () => {
+        assert.equal(ipMatchesEntry('203.0.113.7', '::/0'), false);
+        assert.equal(ipMatchesEntry('203.0.113.7', '::/96'), false);
+        assert.equal(ipMatchesEntry('0.0.0.1', '::1'), false);
+        assert.equal(ipMatchesEntry('2001:db8::1', '::/0'), true);
+    });
+    it('reads an IPv4-mapped entry as the IPv4 range it wraps', () => {
+        assert.equal(ipMatchesEntry('192.0.2.9', '::ffff:192.0.2.0/120'), true);
+        assert.equal(ipMatchesEntry('192.0.3.9', '::ffff:192.0.2.0/120'), false);
+        assert.equal(ipMatchesEntry('192.0.2.9', '::ffff:192.0.2.9'), true);
+    });
+    it('refuses a malformed prefix', () => {
+        for (const entry of ['192.0.2.0/24x', '192.0.2.0/', '192.0.2.0/33', '2001:db8::/129', '192.0.2.0/24/8']) {
+            assert.equal(ipMatchesEntry('192.0.2.9', entry), false, entry);
+        }
+    });
+});

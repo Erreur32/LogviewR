@@ -30,7 +30,7 @@ export interface ReadLogOptions {
     follow?: boolean;
     encoding?: BufferEncoding;
     readCompressed?: boolean; // Enable reading compressed files (.gz)
-    /** Follow mode: aborting it closes the watcher/poller and resolves the stream. */
+    /** Aborting it stops a read early; in follow mode it closes the watcher/poller and resolves the stream. */
     signal?: AbortSignal;
 }
 
@@ -44,6 +44,9 @@ export interface LogLine {
 }
 
 const CHUNK_BYTES = 1024 * 1024;
+
+/** Longest line kept by the backward reader; the rest of a longer one is dropped */
+const MAX_LINE_BYTES = 1024 * 1024;
 
 /**
  * Reads the complete lines between `from` and `to` (bytes). Returns them with the offset right
@@ -171,7 +174,8 @@ export class LogReaderService {
             maxLines = 0, // 0 = no limit (was 1000)
             fromLine = 0,
             encoding = this.DEFAULT_ENCODING,
-            readCompressed = false
+            readCompressed = false,
+            signal
         } = options;
 
         const lines: LogLine[] = [];
@@ -230,7 +234,7 @@ export class LogReaderService {
             try {
                 for await (const line of rl) {
                     // If we had a decompression error, stop reading
-                    if (decompressionError) {
+                    if (decompressionError || signal?.aborted) {
                         break;
                     }
                     
@@ -363,38 +367,43 @@ export class LogReaderService {
         const CHUNK_SIZE = 65536; // 64 KB
         const fd = await fs.open(filePath, 'r');
         const reversed: string[] = [];
-        const decode = (buf: Buffer, start: number, end: number): string => {
-            const line = buf.toString(encoding, start, end);
+        // Pieces, in file order, of the line whose start is not read yet
+        let pieces: Buffer[] = [];
+        let pieceBytes = 0;
+        const addPiece = (piece: Buffer): void => {
+            pieces.unshift(piece);
+            pieceBytes += piece.length;
+            // Over the limit: drop the end of the line, its start (date, level) is what matters
+            while (pieceBytes > MAX_LINE_BYTES && pieces.length > 1) pieceBytes -= pieces.pop()!.length;
+        };
+        const takeLine = (): string => {
+            const line = Buffer.concat(pieces).toString(encoding);
+            pieces = [];
+            pieceBytes = 0;
             return line.endsWith('\r') ? line.slice(0, -1) : line;
         };
 
         try {
             let pos = fileSize;
-            // Bytes from the start of a chunk already read: the end of a line that begins earlier
-            let head: Buffer = Buffer.alloc(0);
-            let first = true;
             while (pos > 0 && reversed.length < maxLines) {
                 const start = Math.max(0, pos - CHUNK_SIZE);
                 const chunk = Buffer.alloc(pos - start);
                 const { bytesRead } = await fd.read(chunk, 0, chunk.length, start);
-                const data = Buffer.concat([chunk.subarray(0, bytesRead), head]);
-                let end = data.length;
+                let end = bytesRead;
                 // The newline ending the file terminates the last line, it does not start an empty one
-                if (first && end > 0 && data[end - 1] === 0x0a) end--;
-                first = false;
-                let nl = end > 0 ? data.lastIndexOf(0x0a, end - 1) : -1;
+                if (pos === fileSize && end > 0 && chunk[end - 1] === 0x0a) end--;
+                let nl = end > 0 ? chunk.lastIndexOf(0x0a, end - 1) : -1;
                 while (nl !== -1 && reversed.length < maxLines) {
-                    reversed.push(decode(data, nl + 1, end));
+                    addPiece(chunk.subarray(nl + 1, end));
+                    reversed.push(takeLine());
                     end = nl;
-                    nl = end > 0 ? data.lastIndexOf(0x0a, end - 1) : -1;
+                    nl = end > 0 ? chunk.lastIndexOf(0x0a, end - 1) : -1;
                 }
-                head = Buffer.from(data.subarray(0, end));
+                addPiece(chunk.subarray(0, end));
                 pos = start;
             }
             // Start of the file reached: what is left is the first line
-            if (pos === 0 && reversed.length < maxLines && head.length > 0) {
-                reversed.push(decode(head, 0, head.length));
-            }
+            if (pos === 0 && reversed.length < maxLines && pieceBytes > 0) reversed.push(takeLine());
 
             reversed.reverse();
             return reversed.map((line, i) => ({ line, lineNumber: i + 1, filePath }));
@@ -436,7 +445,8 @@ export class LogReaderService {
                     maxLines: STREAM_BACKLOG_MAX_LINES,
                     fromLine: 0,
                     encoding,
-                    readCompressed
+                    readCompressed,
+                    signal
                 });
 
                 for (const logLine of allLines) {
@@ -455,7 +465,8 @@ export class LogReaderService {
                     maxLines: STREAM_BACKLOG_MAX_LINES,
                     fromLine: 0,
                     encoding,
-                    readCompressed
+                    readCompressed,
+                    signal
                 });
 
                 for (const logLine of existingLines) {

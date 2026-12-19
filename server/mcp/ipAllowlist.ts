@@ -108,33 +108,47 @@ function compressIpv6(groups: string[]): string {
     return `${head}::${tail}`;
 }
 
-/** Returns true if `ip` matches `entry`, where entry is a bare IP or a CIDR range (IPv4 or IPv6). */
+/** True when the first `prefix` bits of two addresses of `bits` bits are equal. */
+function sameNetwork(a: bigint, b: bigint, prefix: number, bits: number): boolean {
+    const shift = BigInt(bits - prefix);
+    return a >> shift === b >> shift;
+}
+
+/** Prefix length of a CIDR entry (`max` when there is none), or null when malformed. */
+function parsePrefix(prefix: string | undefined, max: number): number | null {
+    if (prefix === undefined) return max;
+    if (!/^\d{1,3}$/.test(prefix) || Number(prefix) > max) return null;
+    return Number(prefix);
+}
+
+/**
+ * Returns true if `ip` matches `entry`, where entry is a bare IP or a CIDR range (IPv4 or IPv6).
+ * The two families never match each other: `::/0` admits IPv6 clients only. An IPv4-mapped
+ * address or range (::ffff:192.0.2.0/120) counts as the IPv4 it wraps.
+ */
 export function ipMatchesEntry(ip: string, entry: string): boolean {
     const cleanIp = normalize(ip);
-    const cleanEntry = entry.trim();
-    const [entryAddr, prefixStr] = cleanEntry.split('/');
+    const [entryAddr, prefixStr, extra] = entry.trim().split('/');
+    if (extra !== undefined) return false;
 
-    if (cleanIp.includes(':') || entryAddr.includes(':')) {
-        const ipBig = ipv6ToBigInt(cleanIp) ?? (ipv4ToInt(cleanIp) !== null ? BigInt(ipv4ToInt(cleanIp)!) : null);
-        const entryBig = ipv6ToBigInt(entryAddr);
-        if (ipBig === null || entryBig === null) return false;
-        if (prefixStr === undefined) return ipBig === entryBig;
-        const prefix = Number.parseInt(prefixStr, 10);
-        if (Number.isNaN(prefix) || prefix < 0 || prefix > 128) return false;
-        if (prefix === 0) return true;
-        const mask = prefix === 128 ? (1n << 128n) - 1n : ((1n << BigInt(prefix)) - 1n) << BigInt(128 - prefix);
-        return (ipBig & mask) === (entryBig & mask);
+    if (!entryAddr.includes(':')) {
+        const prefix = parsePrefix(prefixStr, 32);
+        const ipInt = ipv4ToInt(cleanIp);
+        const entryInt = ipv4ToInt(entryAddr);
+        if (prefix === null || ipInt === null || entryInt === null) return false;
+        return sameNetwork(BigInt(ipInt), BigInt(entryInt), prefix, 32);
     }
 
+    const prefix = parsePrefix(prefixStr, 128);
+    const entryBig = ipv6ToBigInt(entryAddr);
+    if (prefix === null || entryBig === null) return false;
+    if (cleanIp.includes(':')) {
+        const ipBig = ipv6ToBigInt(cleanIp);
+        return ipBig !== null && sameNetwork(ipBig, entryBig, prefix, 128);
+    }
     const ipInt = ipv4ToInt(cleanIp);
-    const entryInt = ipv4ToInt(entryAddr);
-    if (ipInt === null || entryInt === null) return false;
-    if (prefixStr === undefined) return ipInt === entryInt;
-    const prefix = Number.parseInt(prefixStr, 10);
-    if (Number.isNaN(prefix) || prefix < 0 || prefix > 32) return false;
-    if (prefix === 0) return true;
-    const mask = prefix === 32 ? 0xffffffff : (0xffffffff << (32 - prefix)) >>> 0;
-    return (ipInt & mask) === (entryInt & mask);
+    const mappedEntry = prefix >= 96 && (entryBig >> 32n) << 32n === V4_MAPPED_PREFIX;
+    return ipInt !== null && mappedEntry && sameNetwork(V4_MAPPED_PREFIX | BigInt(ipInt), entryBig, prefix, 128);
 }
 
 export function isIpAllowed(ip: string, allowlist: string[]): boolean {

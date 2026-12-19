@@ -9,6 +9,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { WebSocket as WsType } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { handleUpgradeWith } from '../utils/wsUpgrade.js';
 import { logger } from '../utils/logger.js';
 import { logParserService } from './logParserService.js';
@@ -31,6 +32,7 @@ interface Subscription {
 type ClientWebSocket = WsType & {
     isAlive?: boolean;
     sessionToken?: string;
+    userId?: number;
     subscriptions?: Map<string, Subscription>;
     msgCount?: number;
     msgWindowStart?: number;
@@ -41,10 +43,30 @@ const MAX_SUBSCRIPTIONS_PER_SOCKET = 4;
 /** Message budget per socket, same as /ws/logs */
 const WS_RATE_LIMIT = 60;
 const WS_RATE_WINDOW_MS = 10_000;
+/** Open sockets one user may hold (the SPA opens one per tab) */
+export const MAX_SOCKETS_PER_USER = 20;
+/** Unsent bytes above which the initial lines wait for the client to catch up */
+const BACKLOG_PAUSE_BYTES = 1024 * 1024;
+/** Unsent bytes above which a live tail client is considered too slow and disconnected */
+const MAX_BUFFERED_BYTES = 16 * 1024 * 1024;
 
 function stopSubscriptions(ws: ClientWebSocket): void {
     ws.subscriptions?.forEach((subscription) => subscription.follow.abort());
     ws.subscriptions?.clear();
+}
+
+/** Close from the server side: release the follows now, not when the closing handshake ends */
+function closeSocket(ws: ClientWebSocket, code: number, reason: string): void {
+    stopSubscriptions(ws);
+    ws.close(code, reason);
+}
+
+/** Waits while the client has too much unsent data; returns false once the subscription is over */
+async function clientReady(ws: ClientWebSocket, signal: AbortSignal): Promise<boolean> {
+    while (ws.bufferedAmount > BACKLOG_PAUSE_BYTES && ws.readyState === WebSocket.OPEN && !signal.aborted) {
+        await sleep(50);
+    }
+    return ws.readyState === WebSocket.OPEN && !signal.aborted;
 }
 
 /** Why this socket cannot take one more subscription for `fileId`, or null */
@@ -134,10 +156,14 @@ class LogViewerWebSocketService {
                 return;
             }
             try {
-                await authService.authenticateSession(token);
+                ws.userId = (await authService.authenticateSession(token)).userId;
                 ws.sessionToken = token;
             } catch {
                 ws.close(4401, 'Invalid or expired token');
+                return;
+            }
+            if (this.openSockets(ws.userId) > MAX_SOCKETS_PER_USER) {
+                ws.close(4429, 'Too many open connections');
                 return;
             }
 
@@ -154,7 +180,7 @@ class LogViewerWebSocketService {
             ws.on('message', async (data: Buffer) => {
                 if (overRateLimit(ws, Date.now())) {
                     logger.warn('LogViewerWS', `Rate limit exceeded for ${req.socket.remoteAddress}`);
-                    ws.close(4429, 'Too many messages');
+                    closeSocket(ws, 4429, 'Too many messages');
                     return;
                 }
                 try {
@@ -191,15 +217,25 @@ class LogViewerWebSocketService {
             this.wss?.clients.forEach((ws) => {
                 const client = ws as ClientWebSocket;
                 if (client.isAlive === false) {
+                    stopSubscriptions(client);
                     return client.terminate();
                 }
                 client.isAlive = false;
                 client.ping();
-                recheckSocketSession(client, false);
+                recheckSocketSession(client, false, (code, reason) => closeSocket(client, code, reason));
             });
         }, 30000);
 
         logger.debug('LogViewerWS', 'Log Viewer WebSocket server initialized');
+    }
+
+    /** Open sockets of a user, the one being accepted included */
+    private openSockets(userId: number): number {
+        let count = 0;
+        this.wss?.clients.forEach((ws) => {
+            if (ws.readyState === WebSocket.OPEN && (ws as ClientWebSocket).userId === userId) count++;
+        });
+        return count;
     }
 
     /**
@@ -289,11 +325,13 @@ class LogViewerWebSocketService {
                     logType,
                     maxLines: STREAM_BACKLOG_MAX_LINES,
                     fromLine: 0,
-                    readCompressed
+                    readCompressed,
+                    signal: subscription.follow.signal
                 });
 
-                // Send existing lines
+                // Send existing lines, at the pace of the client
                 for (const result of existingResults) {
+                    if (!await clientReady(ws, subscription.follow.signal)) return;
                     if (result.raw.lineNumber > fromLine) {
                         this.sendMessage(ws, {
                             type: 'log-line',
@@ -383,6 +421,10 @@ class LogViewerWebSocketService {
                     signal: subscription.follow.signal
                 },
                 (result) => {
+                    if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
+                        closeSocket(ws, 4429, 'Client too slow');
+                        return;
+                    }
                     // Send parsed log line to client
                     if (ws.readyState === WebSocket.OPEN) {
                         this.sendMessage(ws, {

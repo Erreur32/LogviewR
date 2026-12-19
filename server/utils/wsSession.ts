@@ -12,12 +12,17 @@ import { authService } from '../services/authService.js';
 
 export type SessionSocket = WebSocket & { sessionToken?: string };
 
-export function recheckSocketSession(ws: SessionSocket, adminOnly: boolean): void {
+/** `close` lets the caller release what the socket holds before it is closed. */
+export function recheckSocketSession(
+    ws: SessionSocket,
+    adminOnly: boolean,
+    close: (code: number, reason: string) => void = (code, reason) => ws.close(code, reason)
+): void {
     const token = ws.sessionToken;
     if (!token) return;
     authService.authenticateSession(token)
         .then((user) => {
-            if (adminOnly && user.role !== 'admin') ws.close(4403, 'Admin access required');
+            if (adminOnly && user.role !== 'admin') close(4403, 'Admin access required');
         })
-        .catch(() => ws.close(4401, 'Session no longer valid'));
+        .catch(() => close(4401, 'Session no longer valid'));
 }
