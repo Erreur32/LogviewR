@@ -719,10 +719,11 @@ router.post('/plugins/:pluginId/read-raw', async (req, res) => {
 
 /**
  * GET /api/log-viewer/machines
- * Machines that send their logs (the one LogviewR runs on is not listed)
+ * Machines that send their logs, and the name of the one LogviewR runs on
  */
-router.get('/machines', (_req, res) => {
-    res.json({ success: true, result: { machines: remoteLogStore.listMachines() } });
+router.get('/machines', async (_req, res) => {
+    const localName = await readHostHostname(runningInDocker());
+    res.json({ success: true, result: { machines: remoteLogStore.listMachines(), localName } });
 });
 
 /**

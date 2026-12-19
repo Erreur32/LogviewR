@@ -18,8 +18,27 @@ export function machineIdOf(filePath: string | undefined): string {
     return /^\/@remote\/([^/]+)\//.exec(filePath ?? '')?.[1] ?? LOCAL_MACHINE_ID;
 }
 
+const CHOICE_KEY = 'logviewr_machine';
+
+/** Last machine chosen in a selector, kept by the browser: the pages open on it */
+export function chosenMachineId(): string {
+    try {
+        return localStorage.getItem(CHOICE_KEY) ?? LOCAL_MACHINE_ID;
+    } catch {
+        return LOCAL_MACHINE_ID;
+    }
+}
+
+export function keepMachineChoice(id: string): void {
+    try {
+        localStorage.setItem(CHOICE_KEY, id);
+    } catch { /* private browsing: not kept */ }
+}
+
 interface MachinesState {
     machines: Machine[];
+    /** Name of the machine LogviewR runs on, empty until the list is read */
+    localName: string;
     load: () => Promise<void>;
 }
 
@@ -28,10 +47,11 @@ let inFlight: Promise<void> | null = null;
 
 export const useMachinesStore = create<MachinesState>((set) => ({
     machines: [],
+    localName: '',
     load: () => {
-        inFlight ??= api.get<{ machines: Machine[] }>('/api/log-viewer/machines')
+        inFlight ??= api.get<{ machines: Machine[]; localName: string }>('/api/log-viewer/machines')
             .then((res) => {
-                if (res.success && res.result?.machines) set({ machines: res.result.machines });
+                if (res.success && res.result?.machines) set({ machines: res.result.machines, localName: res.result.localName });
             })
             .finally(() => { inFlight = null; });
         return inFlight;

@@ -5,6 +5,17 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.1] - 2026-12-19
+
+### For users
+
+- **Log Viewer and Log Analytics** open on the last machine chosen, kept by the browser. Before, they always came back to the machine LogviewR runs on.
+- **Machine selector:** the machine LogviewR runs on is shown by its name instead of "This machine".
+
+### Technical
+
+- `GET /api/log-viewer/machines` also returns `localName`.
+
 ## [0.22.0] - 2026-12-19
 
 ### For users
