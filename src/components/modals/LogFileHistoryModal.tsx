@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { X, FileText, History, Trash2 } from 'lucide-react';
 import { getPluginIcon } from '../../utils/pluginIcons';
 import { MachineBadge } from '../ui/MachineBadge';
+import { displayPath, logFileName } from '../../utils/logPath';
 
 export interface LogFileHistoryEntry {
     filePath: string;
@@ -56,7 +57,6 @@ export const LogFileHistoryModal: React.FC<LogFileHistoryModalProps> = ({
         });
     };
 
-    const displayName = (path: string) => path.split('/').pop() || path;
 
     return (
         <div
@@ -118,8 +118,8 @@ export const LogFileHistoryModal: React.FC<LogFileHistoryModalProps> = ({
                                         className="w-5 h-5 flex-shrink-0 opacity-80"
                                     />
                                     <div className="flex-1 min-w-0">
-                                        <p className="text-sm font-medium text-gray-200 truncate flex items-center gap-2" title={entry.filePath}>
-                                            <span className="truncate">{displayName(entry.filePath)}</span>
+                                        <p className="text-sm font-medium text-gray-200 truncate flex items-center gap-2" title={displayPath(entry.filePath)}>
+                                            <span className="truncate">{logFileName(entry.filePath)}</span>
                                             <MachineBadge filePath={entry.filePath} />
                                             <span className="flex-shrink-0 text-xs font-normal text-amber-400/90 bg-amber-500/10 px-1.5 py-0.5 rounded" title="Nombre de fois affiché">
                                                 ×{entry.viewCount ?? 1}

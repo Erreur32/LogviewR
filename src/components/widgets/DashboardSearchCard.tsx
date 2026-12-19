@@ -15,6 +15,7 @@ import { SettingsCard, Switch } from '../settings/SettingsUi';
 import { fetchOsType } from '../../utils/osType';
 import { ALL_MACHINES } from '../../stores/machinesStore';
 import { MachineBadge } from '../ui/MachineBadge';
+import { displayPath, logFileName } from '../../utils/logPath';
 
 // KEEP IN SYNC with server/services/logSearchService.ts (LOG_SOURCE_PLUGINS)
 const LOG_SOURCE_PLUGIN_IDS = ['host-system', 'apache', 'npm', 'nginx'] as const;
@@ -332,7 +333,7 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                                                     key={f.path}
                                                     type="button"
                                                     onClick={() => onOpenFile(f.pluginId, f.path, f.logType)}
-                                                    title={f.path}
+                                                    title={displayPath(f.path)}
                                                     className="flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border border-gray-700 text-gray-300 hover:border-cyan-500/50 hover:text-cyan-300"
                                                 >
                                                     <img src={getPluginIcon(f.pluginId)} alt="" className="w-3 h-3 opacity-80" />
@@ -364,9 +365,9 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                                         <span
                                             key={`${fc.pluginId}-${fc.filePath}`}
                                             className="text-xs px-2 py-0.5 rounded-full lv-inset border lv-border text-gray-400"
-                                            title={fc.filePath}
+                                            title={displayPath(fc.filePath)}
                                         >
-                                            {pluginLabel(fc.pluginId)} · {fc.fileName}: <span className={`font-semibold ${getCountColor(fc.count)}`}>{fc.count}</span>
+                                            {pluginLabel(fc.pluginId)} · {logFileName(fc.filePath)}: <span className={`font-semibold ${getCountColor(fc.count)}`}>{fc.count}</span>
                                         </span>
                                     ))}
                                     {result.matchCountPerFile.length > 8 && (
@@ -413,8 +414,8 @@ export const DashboardSearchCard: React.FC<DashboardSearchCardProps> = ({ onOpen
                                                                             alt=""
                                                                             className="w-3.5 h-3.5 opacity-80 shrink-0"
                                                                         />
-                                                                        <span className="text-xs text-gray-400 truncate" title={m.filePath}>
-                                                                            {m.fileName}
+                                                                        <span className="text-xs text-gray-400 truncate" title={displayPath(m.filePath)}>
+                                                                            {logFileName(m.filePath)}
                                                                         </span>
                                                                         <MachineBadge filePath={m.filePath} />
                                                                         {m.domain && (

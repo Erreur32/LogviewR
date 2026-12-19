@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { X, Settings, CheckCircle, XCircle, RefreshCw, AlertCircle, Save, Eye, EyeOff, Plus, Trash2, FileText, Code } from 'lucide-react';
 import { usePluginStore, type Plugin } from '../../stores/pluginStore';
 import { Button } from '../ui/Button';
-import { displayPath } from '../../utils/constants';
+import { displayPath } from '../../utils/logPath';
 import { api } from '../../api/client';
 import { HostSystemFilesManager } from './HostSystemFilesManager';
 

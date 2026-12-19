@@ -16,6 +16,7 @@ import { DomainInitial } from '../ui/DomainInitial';
 import { api } from '../../api/client';
 import { machineIdOf } from '../../stores/machinesStore';
 import { fetchNpmDomainMap } from '../../utils/npmDomainMap';
+import { logFileName } from '../../utils/logPath';
 
 interface GroupedFile {
     baseName: string;
@@ -822,7 +823,7 @@ export function LogFileSelector({
                                                                                     <Archive size={12} className="text-orange-500 cursor-help" />
                                                                                 </Tooltip>
                                                                             )}
-                                                                            {file.path.split('/').pop() || file.path}
+                                                                            {logFileName(file.path)}
                                                                             {isCompressedFile(file.path) && (
                                                                                 <span className="text-xs px-1 py-0.5 bg-orange-500/20 text-orange-400 rounded border border-orange-500/30 ml-1">
                                                                                     .gz
@@ -1008,7 +1009,7 @@ export function LogFileSelector({
                                                                                 <Archive size={12} className="text-orange-500 cursor-help" />
                                                                             </Tooltip>
                                                                         )}
-                                                                        {file.path.split('/').pop() || file.path}
+                                                                        {logFileName(file.path)}
                                                                         {isCompressedFile(file.path) && (
                                                                             <span className="text-xs px-1 py-0.5 bg-orange-500/20 text-orange-400 rounded border border-orange-500/30 ml-1">
                                                                                 .gz

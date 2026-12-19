@@ -24,6 +24,7 @@ import { ColumnsMenu } from './ColumnsMenu.js';
 import { findEmptyColumns, getColumnAlign, getColumnLabelKey, resolveVisibleColumns, useColumnOverrides } from './logColumns.js';
 import { machineIdOf } from '../../stores/machinesStore';
 import { fetchNpmDomainMap } from '../../utils/npmDomainMap';
+import { displayPath, logFileName } from '../../utils/logPath';
 
 interface SortConfig {
     column: string;
@@ -1032,9 +1033,9 @@ const formatCellValue = (log: LogEntry, column: string): React.ReactNode => {
                                 <img src={getPluginIcon(pluginId, osType)} alt={pluginId} className="w-4 h-4 flex-shrink-0 cursor-help" />
                             </Tooltip>
                         )}
-                        <Tooltip content={selectedFilePath}>
+                        <Tooltip content={displayPath(selectedFilePath)}>
                             <span className="text-sm font-semibold text-gray-100 truncate max-w-[320px] cursor-help">
-                                {selectedFilePath.split('/').pop() || selectedFilePath}
+                                {logFileName(selectedFilePath)}
                             </span>
                         </Tooltip>
                         {pluginId && (

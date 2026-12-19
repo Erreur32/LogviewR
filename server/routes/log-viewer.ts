@@ -1449,6 +1449,7 @@ router.get('/largest-files', async (req, res) => {
 
         const allFiles: Array<{
             path: string;
+            originPath?: string;
             size: number;
             pluginId: string;
             pluginName: string;
@@ -1481,8 +1482,8 @@ router.get('/largest-files', async (req, res) => {
             }
 
             for (const machine of counted.machines) {
-                for (const { path: ref, size, type, modified } of remoteLogStore.listFiles(machine.id, pluginId)) {
-                    receivedFiles.push({ path: ref, size, pluginId, pluginName: plugin.getName(), type, modified, isCompressed: false, machine: machine.name });
+                for (const { path: ref, originPath, size, type, modified } of remoteLogStore.listFiles(machine.id, pluginId)) {
+                    receivedFiles.push({ path: ref, originPath, size, pluginId, pluginName: plugin.getName(), type, modified, isCompressed: false, machine: machine.name });
                 }
             }
             if (!counted.local) continue;
@@ -1544,6 +1545,7 @@ router.get('/largest-files', async (req, res) => {
             result: {
                 files: largestFiles.map(file => ({
                     path: file.path,
+                    originPath: file.originPath,
                     size: file.size,
                     pluginId: file.pluginId,
                     pluginName: file.pluginName,

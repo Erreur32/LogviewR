@@ -19,6 +19,7 @@ import type { PageType } from './Footer';
 import type { LogFileInfo } from '../../types/logViewer';
 import { fetchOsType } from '../../utils/osType';
 import { MachineSelect } from '../ui/MachineSelect';
+import { logFileName } from '../../utils/logPath';
 
 export type LiveMode = 'off' | 'live' | 'auto';
 
@@ -449,7 +450,7 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <FileText size={18} />
               <span className="hidden sm:inline">
-                {selectedFilePath ? selectedFilePath.split('/').pop() : t('header.logFiles')}
+                {selectedFilePath ? logFileName(selectedFilePath) : t('header.logFiles')}
               </span>
               <span className="sm:hidden">{t('header.filesShort')}</span>
             </button>
