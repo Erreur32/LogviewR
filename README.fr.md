@@ -50,6 +50,8 @@ Ouvrir `http://votre-ip:7500`. Le conteneur utilise `network_mode: host` et éco
 Rien d'autre à faire pour les logs Apache, Nginx, NPM et système. fail2ban est optionnel : connectez une instance [BanviewR](Docs/BANVIEWR.fr.md), rien à installer sur l'hôte.
 
 > **Mise à jour depuis v0.18.16 ou avant :** `docker-compose.fail2ban.yml` n'existe plus. Les anciennes lignes (`cap_add: NET_ADMIN`, montage du socket fail2ban, montages rw de `/etc/fail2ban`) démarrent encore mais ne servent plus : vous pouvez les retirer.
+>
+> **Votre fichier compose date d'avant la v0.20.0 ?** `docker compose pull` ne le change pas. Pour recevoir les logs d'autres machines, copiez dans le vôtre le service `logviewr-receiver` du [`docker-compose.yml`](docker-compose.yml) actuel.
 
 ---
 
@@ -118,6 +120,9 @@ LogviewR lit fail2ban depuis une instance [BanviewR](https://github.com/Erreur32
 | `CONFIG_FILE_PATH` | Fichier de configuration externe | `/app/config/logviewr.conf` |
 | `ADM_GID` | GID du groupe `adm` de l'hôte (logs système) | `4` |
 | `LOGVIEWR_UID` / `LOGVIEWR_GID` | uid / gid de LogviewR (voir [Utilisateur du conteneur](#accès-aux-logs-de-lhôte)) | `65532` |
+| `RECEIVER_RETENTION_DAYS` | [Logs d'autres machines](Docs/REMOTE_LOGS.fr.md) : jours gardés | `30` |
+| `RECEIVER_MAX_GB_PER_MACHINE` | Idem : place par machine, les jours les plus anciens partent d'abord | `2` |
+| `RECEIVER_MIN_FREE_GB` | Idem : disque libre (Go) sous lequel rien n'est reçu | `10` |
 | `BANVIEWR_URL` / `BANVIEWR_TOKEN` | Adresse BanviewR et jeton `read` (prioritaires sur l'interface) | aucun |
 | `TZ` | Doit correspondre au fuseau de l'hôte pour lire correctement l'horodatage des logs | `Europe/Paris` |
 
@@ -130,7 +135,7 @@ Référence complète : [Docs/VARIABLES_ENVIRONNEMENT.fr.md](Docs/VARIABLES_ENVI
 
 | Fichier | Usage |
 |---------|-------|
-| [`docker-compose.yml`](docker-compose.yml) | **Recommandé.** `network_mode: host`, port `7500`, `no-new-privileges`, exemples commentés pour BanviewR et MCP |
+| [`docker-compose.yml`](docker-compose.yml) | **Recommandé.** `network_mode: host`, port `7500`, `no-new-privileges`, exemples commentés pour BanviewR et MCP. Contient la réception des [logs d'autres machines](Docs/REMOTE_LOGS.fr.md), éteinte par défaut (port `7501`) |
 | [`docker-compose.local.yml`](docker-compose.local.yml) | Développement : construit l'image en local, port `5175`, mode bridge décrit en commentaire |
 
 Pour changer de port : `PORT=8080` dans `.env`, puis pointer le reverse proxy dessus.

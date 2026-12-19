@@ -11,11 +11,13 @@ Un petit agent sur chaque machine envoie une copie de ses logs à LogviewR. Vous
 
 ## 1. Démarrer la réception
 
-C'est un deuxième conteneur, éteint par défaut. Prenez le `docker-compose.yml` actuel, puis sur le serveur LogviewR :
+C'est un deuxième conteneur, éteint par défaut. Votre fichier compose doit contenir le service `logviewr-receiver` : s'il date d'avant la v0.20.0, copiez ce service depuis le [`docker-compose.yml`](../docker-compose.yml) actuel. Ensuite, sur le serveur LogviewR :
 
 ```bash
 docker compose --profile agents up -d
 ```
+
+Une fois la réception utilisée, gardez `--profile agents` aussi pour les mises à jour : `docker compose --profile agents pull`, puis la commande ci-dessus. Sinon, la réception reste sur l'ancienne version.
 
 Il écoute sur le port 7501. Gardez ce port sur le réseau local ou un VPN, jamais ouvert à Internet. Si vous avez changé `LOGVIEWR_UID`, mettez la même valeur dans `user:` de `logviewr-receiver`.
 
