@@ -5,6 +5,22 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.7] - 2026-12-19
+
+Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.
+
+### For users
+
+- **Machine tag:** the logs of the machine LogviewR runs on have one too (favorites, recent logs, search, largest files), as soon as another machine sends its logs.
+- **Recent logs:** every log displayed counts, however it was opened, and the first time counts for one. With a machine chosen on the dashboard, its 10 latest logs are listed, instead of its share of the 10 latest of all the machines.
+- **Largest files:** with all the machines, each one has its share of the list, so a busy machine no longer hides the others. The machine tag is in front of the path.
+- **English:** about 200 texts that stayed in French are translated (log viewer, date filter, charts, account creation, profile, plugin options, animation settings, error messages), and the dates follow the language chosen.
+
+### Technical
+
+- `src/utils/dateLocale.ts`: locale of the dates shown. `src/utils/__tests__/locales.test.ts`: French and English must have the same keys and the same values to fill in.
+- `GET /api/log-viewer/largest-files`: `limit` applies to each machine.
+
 ## [0.23.6] - 2026-12-19
 
 Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.

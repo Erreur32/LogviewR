@@ -243,7 +243,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                                 { label: t('logAnalytics.uniqueVisitors'), value: timeseriesStats.totalVisitors.toLocaleString(), color: '#60a5fa' },
                                 { label: t('logAnalytics.avgPerDay'), value: Math.round(timeseriesStats.avgPerDay).toLocaleString(), color: '#34d399' },
                                 { label: t('logAnalytics.avgPerHour'), value: Math.round(timeseriesStats.avgPerHour).toLocaleString(), color: '#22d3ee' },
-                                { label: t('logAnalytics.peakDayShort'), value: dayLabels[timeseriesStats.peakDayIdx] ?? '—', sub: timeseriesStats.peakDayCount.toLocaleString() + ` ${t('logAnalytics.requestsShort')}`, color: '#f59e0b' },
+                                { label: t('logAnalytics.peakDayShort'), value: dayLabels[timeseriesStats.peakDayIdx] ?? '-', sub: timeseriesStats.peakDayCount.toLocaleString() + ` ${t('logAnalytics.requestsShort')}`, color: '#f59e0b' },
                                 { label: t('logAnalytics.peakHourShort'), value: `${timeseriesStats.peakHourIdx}h`, sub: timeseriesStats.peakHourCount.toLocaleString() + ` ${t('logAnalytics.requestsShort')}`, color: '#a78bfa' },
                             ].map((stat) => (
                                 <div key={stat.label} style={{ background: '#0a0a0a', border: '1px solid #1f2937', borderRadius: 8, padding: '.5rem .6rem', textAlign: 'center' }}>
