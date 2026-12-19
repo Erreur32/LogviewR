@@ -53,7 +53,7 @@ import { TopsTab } from './log-analytics/TopsTab';
 import { HttpSecurityTab } from './log-analytics/HttpSecurityTab';
 import { formatBytes } from './log-analytics/utils';
 import { MachineSelect } from '../components/ui/MachineSelect';
-import { LOCAL_MACHINE_ID } from '../stores/machinesStore';
+import { chosenMachineId, LOCAL_MACHINE_ID } from '../stores/machinesStore';
 
 interface LogAnalyticsPageProps {
     onBack: () => void;
@@ -136,7 +136,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
     const { token } = useUserAuthStore();
 
     const [pluginId, setPluginId] = useState<string>(DEFAULT_PLUGIN);
-    const [machineId, setMachineId] = useState<string>(LOCAL_MACHINE_ID);
+    const [machineId, setMachineId] = useState<string>(chosenMachineId);
     const machineParam = machineId === LOCAL_MACHINE_ID ? '' : `&machine=${encodeURIComponent(machineId)}`;
     const [timeRange, setTimeRange] = useState<'1h' | '24h' | '7d' | '30d' | 'custom'>('24h');
     const [customFrom, setCustomFrom] = useState<string>(() => {

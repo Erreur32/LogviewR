@@ -114,8 +114,9 @@ describe('logs of other machines', () => {
     }
 
     it('lists the machines, and the logs of one machine for a plugin', async () => {
-        const { machines } = await get<{ machines: { id: string; name: string }[] }>(base.replace('/plugins', '/machines'));
+        const { machines, localName } = await get<{ machines: { id: string; name: string }[]; localName: string }>(base.replace('/plugins', '/machines'));
         assert.deepEqual(machines.map((m) => m.name), ['proxmox', 'tower']);
+        assert.ok(localName);
         const tower = machines[1].id;
         type Listing = { files: { path: string; originPath: string; type: string; size: number; readable: boolean }[] };
         const { files } = await get<Listing>(`${base}/nginx/files-direct?machine=${tower}`);

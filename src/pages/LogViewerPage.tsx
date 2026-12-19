@@ -24,7 +24,7 @@ import { AUTO_REFRESH_DEFAULT_MS, AUTO_REFRESH_STORAGE_KEY } from '../utils/cons
 import type { LogFileInfo, LogViewerResponse, LogEntry, LogFilters as LogFiltersType } from '../types/logViewer.js';
 import { IpPanel } from './banviewr/IpPanel.js';
 import { useBanviewrStore } from '../stores/banviewrStore.js';
-import { LOCAL_MACHINE_ID, machineIdOf } from '../stores/machinesStore';
+import { chosenMachineId, LOCAL_MACHINE_ID, machineIdOf } from '../stores/machinesStore';
 import { fetchOsType } from '../utils/osType';
 
 export type LiveMode = 'off' | 'live' | 'auto';
@@ -138,8 +138,8 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
     const { subscribe, unsubscribe } = useLogViewerWebSocket();
 
     const [availableFiles, setAvailableFiles] = useState<LogFileInfo[]>([]);
-    // Machine whose logs are listed; a link to a log opens the one it belongs to
-    const [machineId, setMachineId] = useState(() => machineIdOf(initialDefaultLogFile));
+    // Machine whose logs are listed: the last one chosen; a link to a log opens the one it belongs to
+    const [machineId, setMachineId] = useState(() => initialDefaultLogFile ? machineIdOf(initialDefaultLogFile) : chosenMachineId());
     const [osType, setOsType] = useState<string | undefined>(undefined);
     const [rememberLastFile, setRememberLastFile] = useState(true);
 
