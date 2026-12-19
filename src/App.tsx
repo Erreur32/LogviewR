@@ -633,10 +633,7 @@ const App: React.FC = () => {
           onToggleLive={pluginHeaderData?.onToggleLive}
           onToggleAutoRefresh={pluginHeaderData?.onToggleAutoRefresh}
           autoRefreshIntervalMs={pluginHeaderData?.autoRefreshIntervalMs}
-          onPluginClick={(pluginId) => {
-            setPluginHeaderData(null);
-            navigate(`/log/${pluginId}`);
-          }}
+          onPluginClick={openPluginPage}
           updateBanner={{ show: showUpdateBanner, currentVersion: updateInfo?.currentVersion, latestVersion: updateInfo?.latestVersion, releaseSummary: updateInfo?.releaseSummary, onDismiss: dismissBanner }}
         />
         <main className="flex-1 overflow-auto">
@@ -644,6 +641,10 @@ const App: React.FC = () => {
             <LogViewerPage 
               pluginId={selectedPluginId || undefined}
               defaultLogFile={defaultLogFile || undefined}
+              onPluginChange={(pluginId) => {
+                sessionStorage.removeItem('selectedPluginId');
+                navigate(`/log/${pluginId}`, { replace: true });
+              }}
               onBack={() => {
                 setPluginHeaderData(null);
                 navigate('/');
@@ -658,6 +659,7 @@ const App: React.FC = () => {
           onLogout={handleLogout}
           userRole={user?.role}
           selectedPluginId={selectedPluginId}
+          machineId={pluginHeaderData?.machineId}
         />
       </div>
     );

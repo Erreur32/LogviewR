@@ -25,7 +25,7 @@ import type { LogFileInfo, LogViewerResponse, LogEntry, LogFilters as LogFilters
 import { IpPanel } from './banviewr/IpPanel.js';
 import { useBanviewrStore } from '../stores/banviewrStore.js';
 import { findLog, logKey } from '../utils/logPath';
-import { chosenMachineId, LOCAL_MACHINE_ID, machineIdOf } from '../stores/machinesStore';
+import { chosenMachineId, LOCAL_MACHINE_ID, machineIdOf, useMachinesStore, viewToOpen } from '../stores/machinesStore';
 import { fetchOsType } from '../utils/osType';
 
 export type LiveMode = 'off' | 'live' | 'auto';
@@ -34,6 +34,8 @@ interface LogViewerPageProps {
     pluginId?: string;
     defaultLogFile?: string;
     onBack?: () => void;
+    /** Opens another service: the machine chosen does not have the current one */
+    onPluginChange?: (pluginId: string) => void;
     // Callbacks to expose data to parent (for Header)
     onPluginDataChange?: (data: {
         pluginId: string;
@@ -78,7 +80,7 @@ const RAW_VIEW_MAX_LINES = 10_000;
 
 const LOG_PLUGINS_WITH_IP_FILTER = ['apache', 'npm', 'nginx'];
 
-export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initialDefaultLogFile, onBack, onPluginDataChange }: LogViewerPageProps) {
+export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initialDefaultLogFile, onBack, onPluginChange, onPluginDataChange }: LogViewerPageProps) {
     const { t } = useTranslation();
     const { plugins, updatePluginConfig, fetchPlugins } = usePluginStore();
     const {
@@ -141,6 +143,10 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
     const [availableFiles, setAvailableFiles] = useState<LogFileInfo[]>([]);
     // Machine whose logs are listed: the last one chosen; a link to a log opens the one it belongs to
     const [machineId, setMachineId] = useState(() => initialDefaultLogFile ? machineIdOf(initialDefaultLogFile) : chosenMachineId());
+    // True when the machine was just chosen: it stays, even if it does not have the service
+    const keepMachineRef = useRef(false);
+    const onPluginChangeRef = useRef(onPluginChange);
+    useEffect(() => { onPluginChangeRef.current = onPluginChange; }, [onPluginChange]);
     const [osType, setOsType] = useState<string | undefined>(undefined);
     const [rememberLastFile, setRememberLastFile] = useState(true);
 
@@ -306,6 +312,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
         setOlderCursor(null);
         setSelectedFile(null, null, null);
         setPage(1);
+        keepMachineRef.current = true;
         setMachineId(id);
     }, [isFollowing, selectedFilePath, selectedPluginId, unsubscribe, setFollowing, clearLogs, setSelectedFile, setPage]);
 
@@ -346,6 +353,9 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
             setMachineId(pendingMachine); // runs this effect again
             return;
         }
+        // A log asked by name opens even if its service is stopped since
+        const isLogAsked = pendingMachine !== null
+            || (!keepMachineRef.current && !!initialDefaultLogFile && machineIdOf(initialDefaultLogFile) === machineId);
 
         const loadFiles = async () => {
             try {
@@ -354,11 +364,25 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                 // Clear files immediately to show loading state
                 setAvailableFiles([]);
 
-                const response = await api.get<{ files: Array<{ path: string; type: string; size: number; modified: string }> }>(
-                    `/api/log-viewer/plugins/${selectedPluginId}/files-direct${machineId === LOCAL_MACHINE_ID ? '' : `?machine=${encodeURIComponent(machineId)}`}`
-                );
+                const [response, services] = await Promise.all([
+                    api.get<{ files: Array<{ path: string; type: string; size: number; modified: string }> }>(
+                        `/api/log-viewer/plugins/${selectedPluginId}/files-direct${machineId === LOCAL_MACHINE_ID ? '' : `?machine=${encodeURIComponent(machineId)}`}`
+                    ),
+                    useMachinesStore.getState().loadServices()
+                ]);
 
                 if (isCancelled) return;
+
+                const view = isLogAsked ? { machineId, pluginId: selectedPluginId } : viewToOpen(services, machineId, selectedPluginId, keepMachineRef.current);
+                keepMachineRef.current = false;
+                if (view.machineId !== machineId) {
+                    setMachineId(view.machineId); // runs this effect again
+                    return;
+                }
+                if (view.pluginId !== selectedPluginId) {
+                    onPluginChangeRef.current?.(view.pluginId);
+                    return;
+                }
 
                 if (response.success && response.result) {
                     const data = response.result as any;

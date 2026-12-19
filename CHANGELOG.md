@@ -5,6 +5,20 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.6] - 2026-12-19
+
+Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.
+
+### For users
+
+- **Logs:** only the services of the chosen machine are offered, at the top and at the bottom of the page. A service counts when one of its logs has lines and changed in the last 30 days: old files left by a stopped Apache no longer make it appear.
+- **Logs:** choosing a machine that does not have the current service opens one it has. Opening a service that the last machine does not have goes to a machine that has it. A favorite or a recent log still opens, even when its service is stopped.
+- **Logs, top bar:** the service and log buttons keep the same width, and the others are greyed out instead of removed: nothing moves when you go from Apache to NPM or to the system logs.
+
+### Technical
+
+- New route `GET /api/log-viewer/machines/services` (`server/services/machineServices.ts`): enabled plugins with recent logs, by machine id, kept for a minute.
+
 ## [0.23.5] - 2026-12-19
 
 Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.

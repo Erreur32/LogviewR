@@ -26,6 +26,7 @@ import { sanitizeClientPatterns } from '../utils/globToRegex.js';
 import { allowedLogRoots, isPathUnderRoots, locateLog, LogPathDeniedError, openedPathCheck } from '../services/logPathGuard.js';
 import { deleteFileRegex, fileRegexOf, localRegexes, normalizeLogFilePath, saveFileRegex } from '../services/fileRegexes.js';
 import { isRemoteRef, LOCAL_MACHINE_ID, remoteLogStore, type Machine } from '../services/remoteLogStore.js';
+import { servicesByMachine } from '../services/machineServices.js';
 import { searchDomains } from '../services/domainSearchService.js';
 import { resolveClientIp } from '../utils/clientIp.js';
 import { generateRegexFromLogLine } from '../services/regexGeneratorService.js';
@@ -713,6 +714,19 @@ router.post('/plugins/:pluginId/read-raw', async (req, res) => {
 router.get('/machines', async (_req, res) => {
     const localName = await readHostHostname(runningInDocker());
     res.json({ success: true, result: { machines: remoteLogStore.listMachines(), localName } });
+});
+
+/**
+ * GET /api/log-viewer/machines/services
+ * Log plugins each machine has recent logs for, by machine id
+ */
+router.get('/machines/services', async (_req, res) => {
+    try {
+        res.json({ success: true, result: { services: await servicesByMachine() } });
+    } catch (error) {
+        logger.error('LogViewer', 'Error listing the services of the machines:', error);
+        res.json({ success: true, result: { ok: false, error: 'SERVICES_UNAVAILABLE' } });
+    }
 });
 
 /**

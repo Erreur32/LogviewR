@@ -13,7 +13,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { usePluginStore } from '../../stores/pluginStore';
-import { ALL_MACHINES } from '../../stores/machinesStore';
+import { ALL_MACHINES, hasService, useMachinesStore } from '../../stores/machinesStore';
 import { useBanviewrStore } from '../../stores/banviewrStore';
 import { useAnalysisStore } from '../../stores/analysisStore';
 import { getPluginIcon } from '../../utils/pluginIcons';
@@ -46,6 +46,8 @@ interface FooterProps {
   onLogout?: () => void;
   userRole?: 'admin' | 'user' | 'viewer';
   selectedPluginId?: string | null;
+  /** Log viewer: only the services of this machine are offered */
+  machineId?: string;
 }
 
 // Internal pages (handled within the dashboard)
@@ -67,10 +69,12 @@ export const Footer: React.FC<FooterProps> = ({
   onPageChange,
   onLogout,
   userRole,
-  selectedPluginId
+  selectedPluginId,
+  machineId
 }) => {
   const { t } = useTranslation();
   const { plugins } = usePluginStore();
+  const services = useMachinesStore((s) => s.services);
   const banviewrReady = useBanviewrStore((s) => s.status?.configured ?? false);
   const fetchBanviewrStatus = useBanviewrStore((s) => s.fetchStatus);
   useEffect(() => { fetchBanviewrStatus(); }, [fetchBanviewrStatus]);
@@ -362,7 +366,7 @@ export const Footer: React.FC<FooterProps> = ({
         {/* Plugin buttons (droite) - affichés si plugins de logs activés ou BanviewR prêt */}
         {(enabledLogPlugins.length > 0 || banviewrReady) && (
           <div className="flex items-center gap-2 pl-2 flex-1 min-w-0 justify-end">
-            {enabledLogPlugins.map((plugin) => {
+            {enabledLogPlugins.filter(({ id }) => id === selectedPluginId || hasService(services, machineId, id)).map((plugin) => {
               const pluginName = getPluginName(plugin.id);
               const isActive = currentPage === 'log-viewer' && selectedPluginId === plugin.id;
               const pluginIconSrc = getPluginIcon(plugin.id, plugin.id === 'host-system' ? osType : undefined);
