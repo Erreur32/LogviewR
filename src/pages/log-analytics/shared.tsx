@@ -11,6 +11,7 @@ import { RankBadge } from '../../components/widgets/RankBadge';
 import { DomainInitial } from '../../components/ui/DomainInitial';
 import type { AnalyticsTopItem, AnalyticsTopUrlItem, AnalyticsDistribution, AnalyticsUrlOrigin } from '../../types/analytics';
 import { formatBytes, getMethodColor, getStatusColor } from './utils';
+import { displayPath, logFileName } from '../../utils/logPath';
 
 /** Plugin source badge (NPM/Apache/all). Module-level to avoid re-creating the component on every render. */
 export const SourceBadge: React.FC<{ label: string; colorClass: string }> = ({ label, colorClass }) => (
@@ -424,7 +425,7 @@ export const UrlOrigin: React.FC<{ origin?: AnalyticsUrlOrigin }> = ({ origin })
             <span className="text-gray-500" title={t(key, { count: count - 1 })}>+{count - 1}</span>
         ) : null;
     const host = origin.host ? hostOfKey(origin.host) : null;
-    const fileName = origin.file?.split('/').pop();
+    const fileName = origin.file ? logFileName(origin.file) : undefined;
     return (
         <div className="flex items-center gap-1.5 min-w-0 text-[11px] text-gray-500 leading-tight mt-0.5">
             {origin.host && (
@@ -436,7 +437,7 @@ export const UrlOrigin: React.FC<{ origin?: AnalyticsUrlOrigin }> = ({ origin })
             )}
             {origin.host && fileName && <span className="text-gray-700">·</span>}
             {fileName && (
-                <span className="flex items-center gap-1 min-w-0 truncate font-mono" title={origin.file}>
+                <span className="flex items-center gap-1 min-w-0 truncate font-mono" title={origin.file && displayPath(origin.file)}>
                     <span className="truncate">{fileName}</span>
                     {more(origin.fileCount, 'logAnalytics.alsoOtherFiles')}
                 </span>

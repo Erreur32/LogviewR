@@ -14,7 +14,7 @@ import { PathAccessBadge } from '../log-viewer/PathAccessBadge';
 import { RefreshCw, CheckCircle, XCircle, Code, Wand2, FileText, AlertCircle, Trash2, Plus } from 'lucide-react';
 import { api } from '../../api/client';
 import { Button } from '../ui/Button';
-import { displayPath } from '../../utils/constants';
+import { displayPath } from '../../utils/logPath';
 
 interface SystemBaseFile {
     path: string;

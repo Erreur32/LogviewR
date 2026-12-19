@@ -14,6 +14,7 @@ import { DomainInitial } from '../ui/DomainInitial';
 import { formatBytes } from '../../utils/constants';
 import { getErrorExplanation } from '../../utils/errorExplanations';
 import type { ErrorFileSummary, UniqueErrorSample } from './ErrorFilesCard';
+import { displayPath, logFileName } from '../../utils/logPath';
 
 const SEVERITY_ORDER: ('error' | 'warn' | 'info' | 'debug')[] = ['error', 'warn', 'info', 'debug'];
 const SEVERITY_LABEL: Record<(typeof SEVERITY_ORDER)[number], string> = {
@@ -108,8 +109,8 @@ export const ErrorFileDetailsModal: React.FC<ErrorFileDetailsModalProps> = ({ fi
                             <ShieldAlert size={22} className="text-red-400" />
                         </div>
                         <div className="min-w-0">
-                            <h2 className="text-lg font-semibold text-white break-all">{file.fileName}</h2>
-                            <p className="text-xs text-gray-500 font-mono break-all">{file.filePath}</p>
+                            <h2 className="text-lg font-semibold text-white break-all">{logFileName(file.filePath)}</h2>
+                            <p className="text-xs text-gray-500 font-mono break-all">{displayPath(file.filePath)}</p>
                             <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-gray-300">
                                 {file.fileSizeBytes != null && <span className="text-yellow-400">{formatBytes(file.fileSizeBytes)}</span>}
                                 {file.analyzedLastLines != null && (

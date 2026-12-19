@@ -15,7 +15,8 @@ import { getPluginIcon } from '../../utils/pluginIcons';
 import { DomainInitial } from '../ui/DomainInitial';
 import { MachineBadge } from '../ui/MachineBadge';
 import { ErrorFileDetailsModal } from './ErrorFileDetails';
-import { formatBytes, displayPath } from '../../utils/constants';
+import { formatBytes } from '../../utils/constants';
+import { displayPath, logFileName } from '../../utils/logPath';
 
 export interface UniqueErrorSample {
     message: string;
@@ -305,7 +306,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                                             {visibleSteps.map((step, i) => {
                                                 const m = step.message.match(/^(.*?)\s+(\([\d.]+\s*(?:MB|KB|B)(?:, \d+ erreurs)?\))$/);
                                                 return (
-                                                    <li key={i} className="truncate" title={step.filePath ?? step.message}>
+                                                    <li key={i} className="truncate" title={step.filePath ? displayPath(step.filePath) : step.message}>
                                                         {m ? (
                                                             <> {m[1]} <span className="text-yellow-400">{m[2]}</span></>
                                                         ) : (
@@ -430,8 +431,8 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                         <ul className="space-y-2">
                             {data.analysisErrors.map((ae, i) => (
                                 <li key={`${ae.filePath}-${i}`} className="text-sm">
-                                    <span className="font-medium text-amber-300/90">{ae.fileName}</span>
-                                    <span className="text-amber-400/80 text-xs block mt-0.5" title={ae.filePath}>{ae.errorMessage}</span>
+                                    <span className="font-medium text-amber-300/90">{logFileName(ae.filePath)}</span>
+                                    <span className="text-amber-400/80 text-xs block mt-0.5" title={displayPath(ae.filePath)}>{ae.errorMessage}</span>
                                 </li>
                             ))}
                         </ul>
@@ -535,7 +536,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                                                             <span className="w-16 shrink-0 text-right text-xs text-yellow-400 tabular-nums">
                                                                 {file.fileSizeBytes == null ? '-' : formatBytes(file.fileSizeBytes)}
                                                             </span>
-                                                            <span className="text-xs font-medium text-theme-primary truncate min-w-0 flex-1">{file.fileName}</span>
+                                                            <span className="text-xs font-medium text-theme-primary truncate min-w-0 flex-1">{logFileName(file.filePath)}</span>
                                                             {file.domain && (
                                                                 <span className="flex items-center gap-1.5 min-w-0 max-w-[45%] shrink">
                                                                     <DomainInitial domain={file.domain} size={14} />
@@ -656,7 +657,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
                                                         <li key={`${f.pluginId}:${f.filePath}`} className="flex flex-col gap-1 rounded border border-amber-500/10 bg-theme-primary/20 p-2">
                                                             <div className="flex items-center justify-between gap-2">
                                                                 <span className="text-sm font-medium text-amber-300/90 truncate" title={displayPath(f.filePath)}>
-                                                                    {f.fileName}
+                                                                    {logFileName(f.filePath)}
                                                                 </span>
                                                                 <MachineBadge filePath={f.filePath} />
                                                                 <span className="text-amber-400/80 text-xs shrink-0">{formatBytes(f.sizeBytes)}</span>

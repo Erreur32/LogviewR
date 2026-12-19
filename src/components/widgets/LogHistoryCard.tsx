@@ -16,6 +16,7 @@ import { useFavoritesStore } from '../../stores/favoritesStore';
 import { FavoriteStar } from '../log-viewer/FavoriteStar';
 import { ALL_MACHINES, machineIdOf } from '../../stores/machinesStore';
 import { MachineBadge } from '../ui/MachineBadge';
+import { displayPath, logFileName } from '../../utils/logPath';
 
 const MAX_ENTRIES = 10;
 
@@ -55,8 +56,6 @@ const formatDate = (ts: number) => new Date(ts).toLocaleString('fr-FR', {
     hour: '2-digit',
     minute: '2-digit'
 });
-
-const displayName = (path: string) => path.split('/').pop() || path;
 
 export const LogHistoryCard: React.FC<LogHistoryCardProps> = ({ onOpenLog, machineId, osType, defaultExpanded = false }) => {
     const { t } = useTranslation();
@@ -143,8 +142,8 @@ export const LogHistoryCard: React.FC<LogHistoryCardProps> = ({ onOpenLog, machi
                                         className="w-4 h-4 flex-shrink-0 opacity-80"
                                     />
                                     <div className="flex-1 min-w-0">
-                                        <p className="text-sm font-medium text-gray-100 truncate flex items-center gap-2" title={entry.filePath}>
-                                            <span className="truncate">{displayName(entry.filePath)}</span>
+                                        <p className="text-sm font-medium text-gray-100 truncate flex items-center gap-2" title={displayPath(entry.filePath)}>
+                                            <span className="truncate">{logFileName(entry.filePath)}</span>
                                             <MachineBadge filePath={entry.filePath} />
                                             {entry.viewCount !== undefined && (
                                                 <span className="flex-shrink-0 text-[10px] font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded-full" title={t('favorites.viewCount')}>

@@ -4,7 +4,8 @@ import { HardDrive, RefreshCw, Archive, AlertTriangle, Server } from 'lucide-rea
 import { api } from '../../api/client';
 import { getPluginIcon } from '../../utils/pluginIcons';
 import { Tooltip } from '../ui/Tooltip';
-import { formatBytes, displayPath } from '../../utils/constants';
+import { formatBytes } from '../../utils/constants';
+import { displayPath, isReceivedLog, logFileName } from '../../utils/logPath';
 import { InfoTooltip, TT } from '../ui/InfoTooltip';
 import { MachineBadge } from '../ui/MachineBadge';
 import { DomainInitial } from '../ui/DomainInitial';
@@ -45,7 +46,7 @@ const LOG_TYPES: Record<string, { key: string; family: keyof typeof FAMILY_STYLE
 };
 
 /** Rotated copy (.1, .20261215) or compressed archive (.gz, .bz2, .xz): usually old data */
-const isRotated = (filePath: string) => /[.-]\d+(\.(gz|bz2|xz))?$/i.test(filePath);
+const isRotated = (filePath: string) => !isReceivedLog(filePath) && /[.-]\d+(\.(gz|bz2|xz))?$/i.test(filePath);
 
 const TypeBadge: React.FC<{ type: string }> = ({ type }) => {
     const { t } = useTranslation();
@@ -84,6 +85,8 @@ const LARGE_FILE_THRESHOLD = 50 * 1024 * 1024; // 50 MB
 
 interface LargestFileEntry {
     path: string;
+    /** Received logs: path on the machine that sent it */
+    originPath?: string;
     size: number;
     pluginId: string;
     pluginName: string;
@@ -142,7 +145,7 @@ export const LargestFilesCard: React.FC<Props> = ({ machineId, limit = 20 }) => 
     const filtered = files.filter(f => {
         const lower = f.path.toLowerCase();
         if (hideGz && (lower.endsWith('.gz') || lower.endsWith('.tgz'))) return false;
-        if (hideRotated && /\.log\.\d+$/.test(lower)) return false;
+        if (hideRotated && !isReceivedLog(f.path) && /\.log\.\d+$/.test(lower)) return false;
         return true;
     });
 
@@ -229,12 +232,12 @@ export const LargestFilesCard: React.FC<Props> = ({ machineId, limit = 20 }) => 
                                                 </td>
                                                 <td className="px-4 py-2.5">
                                                     <InfoTooltip
-                                                        title={file.path.split('/').pop() || file.path}
+                                                        title={logFileName(file.path)}
                                                         color="muted"
                                                         width={360}
                                                         bodyNode={<>
                                                             {TT.section(t('analytics.tooltipFullPath'))}
-                                                            {TT.info(displayPath(file.path))}
+                                                            {TT.info(displayPath(file.originPath ?? file.path))}
                                                             {TT.sep()}
                                                             {TT.section(t('analytics.tooltipInfo'))}
                                                             {TT.info(t('analytics.tooltipPlugin', { name: file.pluginName }))}

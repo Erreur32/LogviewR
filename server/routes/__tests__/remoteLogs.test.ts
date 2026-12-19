@@ -114,10 +114,11 @@ describe('logs of other machines', () => {
         assert.deepEqual(await found('&machine=local'), []);
 
         PluginConfigRepository.upsert({ pluginId: 'npm', enabled: true, settings: { basePath: path.join(dir, 'no-npm-here') } });
-        type Largest = { files: { path: string; domain?: string; machine?: string }[] };
+        type Largest = { files: { path: string; originPath?: string; domain?: string; machine?: string }[] };
         const { files } = await get<Largest>(`${api}/log-viewer/largest-files?limit=50&machine=${id}`);
         assert.deepEqual(files.filter((f) => f.domain).map((f) => [f.domain, f.machine]), [['wiki.example.test', 'web'], ['blog.example.test', 'web']]);
         assert.equal(files.every((f) => f.machine === 'web'), true);
+        assert.equal(files.every((f) => f.originPath?.startsWith('/') && !f.originPath.startsWith('/@remote')), true);
 
         const stats = (query: string) => get<{ totalFiles: number; readableFiles: number }>(`${base}/npm/stats${query}`);
         assert.deepEqual([(await stats(`?machine=${id}`)).totalFiles, (await stats('?machine=all')).readableFiles, (await stats('')).totalFiles], [3, 3, 0]);
