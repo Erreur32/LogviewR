@@ -23,9 +23,11 @@ It listens on port 7501. Keep this port on your local network or a VPN, never op
 
 ## 2. Add a machine
 
-1. In LogviewR, open **Administration > Machines**, type a name, then **Make a code**.
-2. Check the address of LogviewR as the machine sees it.
-3. On the machine, as root, paste the command shown. It asks for the code, valid once for 15 minutes.
+1. In LogviewR, open **Administration > Machines**, then **Add a machine**. Type a name, then **Make a code**.
+2. Check the address of LogviewR as the machine sees it. Give the log folders if the usual ones are not enough.
+3. On the machine, as root, paste the command. When it asks for the code, paste the code, valid once for 15 minutes.
+
+The window says when the machine is allowed. **Change**, on the line of a machine, opens the same window: name, new code, refusal, removal.
 
 The machine needs systemd, OpenSSL 3, `curl` and an Intel/AMD or ARM 64-bit processor (Debian 12, Ubuntu 22.04 or later). The agent takes about 120 MB on disk.
 
@@ -68,7 +70,7 @@ Before sending, the agent hides the usual shapes: `token=`, `password=`, `api_ke
 ## Update, remove
 
 - **Update:** make no new code. Take the installer of the new version and run `sh install-agent.sh --version X.Y.Z --upgrade`. Agents never update by themselves, and an older version is refused.
-- **Refuse a machine:** **Administration > Machines**, crossed circle. Its logs stay.
+- **Refuse a machine:** **Administration > Machines**, **Change**, then **Refuse**. Its logs stay.
 - **Remove the agent:** `sh install-agent.sh --uninstall`. Its settings are set aside, not deleted.
 
 Back up `data/remote/tls/receiver.pem`: without it, every agent has to be enrolled again.

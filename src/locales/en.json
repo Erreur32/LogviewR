@@ -1927,7 +1927,6 @@
         "waiting": "Code to use",
         "revoked": "Refused"
       },
-      "newCode": "New code",
       "newCodeHelp": "To install the agent again: its current access stops at once.",
       "newCodeConfirm": "Make a new code for {{name}}? Its current access stops at once.",
       "revoke": "Refuse",
@@ -1941,9 +1940,20 @@
       "invalidName": "Name refused: 40 characters at most, letters, digits, space, dot, dash.",
       "address": "Address of LogviewR seen from the machine",
       "addressHelp": "IP or name on the local network, port 7501.",
-      "codeFor": "Code for {{name}}",
       "codeHelp": "Valid for 15 minutes, once. It will not be shown again.",
-      "command": "On the machine, as root; the installer will ask for the code:"
+      "edit": "Change {{name}}",
+      "editButton": "Change",
+      "close": "Close",
+      "rename": "Rename",
+      "nameTaken": "Another machine already has this name.",
+      "access": "Access: {{status}}",
+      "firstCodeHelp": "A code lets this machine send its logs. Its logs and statistics already here stay.",
+      "enrolled": "Done: this machine is allowed, its logs are coming.",
+      "folders": "Log folders (optional)",
+      "foldersHelp": "Empty: the usual folders (Nginx, Apache) and the system logs. Otherwise these only, one per line: nginx, apache, npm or host-system, then a colon and the path. The system journal is always sent.",
+      "foldersWrong": "Line not understood, the folders are left out of the command: {{line}}",
+      "code": "2. The code, to paste when the installer asks for it",
+      "command": "1. The command, to run on the machine as root"
     }
   },
   "favorites": {

@@ -1926,7 +1926,6 @@
         "waiting": "Code à utiliser",
         "revoked": "Refusée"
       },
-      "newCode": "Nouveau code",
       "newCodeHelp": "Pour réinstaller l'agent : son accès actuel s'arrête tout de suite.",
       "newCodeConfirm": "Créer un nouveau code pour {{name}} ? Son accès actuel s'arrête tout de suite.",
       "revoke": "Refuser",
@@ -1940,9 +1939,20 @@
       "invalidName": "Nom refusé : 40 caractères au plus, lettres, chiffres, espace, point, tiret.",
       "address": "Adresse de LogviewR vue depuis la machine",
       "addressHelp": "IP ou nom sur le réseau local, port 7501.",
-      "codeFor": "Code pour {{name}}",
       "codeHelp": "Valable 15 minutes, une seule fois. Il ne sera plus affiché.",
-      "command": "Sur la machine, en root ; l'installeur demandera le code :"
+      "edit": "Modifier {{name}}",
+      "editButton": "Modifier",
+      "close": "Fermer",
+      "rename": "Renommer",
+      "nameTaken": "Une autre machine porte déjà ce nom.",
+      "access": "Accès : {{status}}",
+      "firstCodeHelp": "Un code autorise cette machine à envoyer ses logs. Ses logs et statistiques déjà là restent.",
+      "enrolled": "C'est bon : cette machine est autorisée, ses logs arrivent.",
+      "folders": "Dossiers de logs (facultatif)",
+      "foldersHelp": "Vide : les dossiers habituels (Nginx, Apache) et les logs système. Sinon, ceux-ci seulement, un par ligne : nginx, apache, npm ou host-system, puis deux-points et le chemin. Le journal système est toujours envoyé.",
+      "foldersWrong": "Ligne non comprise, les dossiers sont laissés de côté dans la commande : {{line}}",
+      "code": "2. Le code, à coller quand l'installeur le demande",
+      "command": "1. La commande, à lancer sur la machine en root"
     }
   },
   "favorites": {

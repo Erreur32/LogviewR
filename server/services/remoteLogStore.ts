@@ -74,6 +74,11 @@ class RemoteLogStore {
         return { id, name };
     }
 
+    /** False when another machine has this name */
+    renameMachine(id: string, name: string): boolean {
+        return getRemoteDatabase().prepare('UPDATE OR IGNORE machines SET name = ? WHERE id = ?').run(name, id).changes === 1;
+    }
+
     createStream(input: RemoteStreamInput): RemoteStream {
         const { originPath } = input;
         if (originPath.length > ORIGIN_PATH_MAX_CHARS || !ORIGIN_PATH_RE.test(originPath) || originPath.split('/').includes('..')) {
