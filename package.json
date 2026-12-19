@@ -62,7 +62,9 @@
     "autoprefixer": "^10.4.20",
     "concurrently": "^9.2.5",
     "cross-env": "^7.0.3",
+    "esbuild": "0.28.1",
     "postcss": "^8.5.23",
+    "postject": "1.0.0-alpha.6",
     "tailwindcss": "^3.4.17",
     "typescript": "~5.8.2",
     "vite": "^6.4.6"

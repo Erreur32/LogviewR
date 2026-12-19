@@ -140,6 +140,44 @@ class RemoteLogStore {
         }));
     }
 
+    /** Number of logs of a machine, and the room they take. */
+    usageOf(machineId: string): { logs: number; bytes: number } {
+        const files = this.dayFilesOf(machineId);
+        return { logs: new Set(files.map((file) => file.streamId)).size, bytes: files.reduce((sum, file) => sum + file.size, 0) };
+    }
+
+    /** Removes a machine and all it sent. The row goes first: what is being sent is then refused. */
+    deleteMachine(id: string): void {
+        if (!this.findMachine(id)) throw new Error(`Unknown machine: ${id}`);
+        getRemoteDatabase().prepare('DELETE FROM machines WHERE id = ?').run(id);
+        fs.rmSync(path.join(remoteLogsDirectory(), id), { recursive: true, force: true });
+    }
+
+    /** Removes the days that are too old, then the oldest ones of a machine that takes too much room. Today stays. */
+    prune(limits: { days: number; bytesPerMachine: number }, now = new Date()): { files: number; bytes: number } {
+        const dayOf = (date: Date): string => date.toISOString().slice(0, 10);
+        const today = dayOf(now);
+        const oldest = dayOf(new Date(now.getTime() - limits.days * 24 * 60 * 60_000));
+        const removed = { files: 0, bytes: 0 };
+        for (const { id } of this.listMachines()) {
+            const files = this.dayFilesOf(id).sort((a, b) => a.day.localeCompare(b.day));
+            let total = files.reduce((sum, file) => sum + file.size, 0);
+            for (const { streamId, day, size } of files) {
+                if (day >= today || (day >= oldest && total <= limits.bytesPerMachine)) break;
+                fs.rmSync(this.fileOf(id, streamId, day));
+                total -= size;
+                removed.files++;
+                removed.bytes += size;
+            }
+        }
+        return removed;
+    }
+
+    private dayFilesOf(machineId: string): { streamId: string; day: string; size: number }[] {
+        const streams = getRemoteDatabase().prepare('SELECT id FROM remote_streams WHERE machine_id = ?').all(machineId) as { id: string }[];
+        return streams.flatMap(({ id }) => this.daysOf(machineId, id).map((day) => ({ streamId: id, day, size: fs.lstatSync(this.fileOf(machineId, id, day)).size })));
+    }
+
     refOf(streamId: string, day: string): string {
         const { machineId, originPath } = this.streamOrThrow(streamId);
         return buildRef(machineId, streamId, originPath, day);

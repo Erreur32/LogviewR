@@ -7,11 +7,30 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { getRemoteDatabase } from '../database/remoteDatabase.js';
 import { remoteLogStore } from './remoteLogStore.js';
 
+/** waiting: a code was made and not used yet; revoked: what it sends is refused */
+export type MachineStatus = 'active' | 'waiting' | 'revoked';
+
+export interface MachineDetails {
+    id: string;
+    name: string;
+    status: MachineStatus;
+    /** Last block received, in seconds; null: none yet */
+    lastSeenAt: number | null;
+}
+
 const CODE_LIFETIME_MS = 15 * 60_000;
 
 const hash = (value: string): string => createHash('sha256').update(value).digest('hex');
 
 export const remoteAgents = {
+    list(now = Date.now()): MachineDetails[] {
+        return getRemoteDatabase().prepare(`
+            SELECT id, name, last_seen_at AS lastSeenAt,
+                CASE WHEN secret_hash IS NOT NULL THEN 'active' WHEN enroll_expires_at > ? THEN 'waiting' ELSE 'revoked' END AS status
+            FROM machines ORDER BY name
+        `).all(now) as MachineDetails[];
+    },
+
     /** New code for a machine, known by its name or not. Its previous secret stops working at once. */
     createEnrollCode(name: string, now = Date.now()): { machineId: string; code: string } {
         const db = getRemoteDatabase();

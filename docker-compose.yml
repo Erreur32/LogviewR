@@ -86,3 +86,42 @@ services:
     # The image has no sudo any more (v0.18.17): privilege gain is blocked outright
     security_opt:
       - no-new-privileges:true
+
+  # Receives the logs of other machines (Administration > Machines). Off by default:
+  #   docker compose --profile agents up -d
+  # Apart from LogviewR on purpose: it answers the network, so it sees the received logs only,
+  # neither the host files nor the LogviewR database. Keep its port on the local network or a VPN.
+  logviewr-receiver:
+    image: ghcr.io/erreur32/logviewr:latest
+    container_name: logviewr-receiver
+    profiles: ["agents"]
+    restart: unless-stopped
+    depends_on:
+      logviewr:
+        condition: service_healthy
+    entrypoint: ["node_modules/.bin/tsx", "server/receiver/main.ts"]
+    command: []
+    # Same uid as LogviewR: if LOGVIEWR_UID is set above, put the same value here
+    user: "65532:65532"
+    environment:
+      REMOTE_LOGS_DIR: /app/data/remote
+      RECEIVER_RETENTION_DAYS: ${RECEIVER_RETENTION_DAYS:-30}
+      RECEIVER_MAX_GB_PER_MACHINE: ${RECEIVER_MAX_GB_PER_MACHINE:-2}   # the oldest days go first
+      RECEIVER_MIN_FREE_GB: ${RECEIVER_MIN_FREE_GB:-10}                # nothing is received below
+    ports:
+      - "7501:7501"
+    volumes:
+      - ./data/remote:/app/data/remote
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "7501"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

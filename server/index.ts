@@ -199,6 +199,7 @@ import infoRoutes from './routes/info.js';
 import ipLookupRoutes from './routes/ipLookup.js';
 import faviconRoutes from './routes/favicon.js';
 import banviewrRoutes from './routes/banviewr.js';
+import machinesRoutes from './routes/machines.js';
 import favoritesRoutes from './routes/favorites.js';
 // Initialize database purge service (loads configs from database)
 import { initializePurgeService } from './services/databasePurgeService.js';
@@ -253,6 +254,7 @@ app.use('/api/log-viewer', logViewerRoutes);
 app.use('/api/ip', ipLookupRoutes);
 app.use('/api/favicon', faviconRoutes);
 app.use('/api/banviewr', banviewrRoutes);
+app.use('/api/machines', machinesRoutes);
 app.use('/api/favorites', favoritesRoutes);
 
 // Health check

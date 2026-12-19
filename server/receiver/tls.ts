@@ -68,18 +68,25 @@ export interface ReceiverTls {
     fingerprint: string;
 }
 
+const pemFile = (): string => path.join(remoteLogsDirectory(), 'tls', 'receiver.pem');
+const certOf = (pem: string): string => pem.slice(pem.indexOf('-----BEGIN CERTIFICATE-----'));
+const fingerprintOf = (cert: string): string => new X509Certificate(cert).fingerprint256;
+
+/** For the pages of LogviewR: null while the receiver, the only one to make the certificate, has never started. */
+export function readReceiverFingerprint(): string | null {
+    return fs.existsSync(pemFile()) ? fingerprintOf(certOf(fs.readFileSync(pemFile(), 'utf8'))) : null;
+}
+
 /** Made on the first start, then kept with the received logs: a new one cuts every agent off. */
 export function loadReceiverTls(): ReceiverTls {
-    const dir = path.join(remoteLogsDirectory(), 'tls');
-    const file = path.join(dir, 'receiver.pem'); // key and certificate in one file: never one without the other
+    const file = pemFile(); // key and certificate in one file: never one without the other
     if (!fs.existsSync(file)) {
-        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
         const made = makeCertificate();
         fs.writeFileSync(`${file}.new`, made.key + made.cert, { mode: 0o600 });
         fs.renameSync(`${file}.new`, file);
     }
     const pem = fs.readFileSync(file, 'utf8');
-    const start = pem.indexOf('-----BEGIN CERTIFICATE-----');
-    const cert = pem.slice(start);
-    return { key: pem.slice(0, start), cert, fingerprint: new X509Certificate(cert).fingerprint256 };
+    const cert = certOf(pem);
+    return { key: pem.slice(0, -cert.length), cert, fingerprint: fingerprintOf(cert) };
 }

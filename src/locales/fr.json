@@ -8,6 +8,7 @@
     "tabs": {
       "general": "Général",
       "plugins": "Plugins",
+      "machines": "Machines",
       "regex": "Regex",
       "theme": "Thème",
       "security": "Sécurité",
@@ -1904,7 +1905,44 @@
     "selectHelp": "Machine dont les logs sont affichés",
     "local": "Cette machine",
     "unknown": "Machine inconnue",
-    "badgeHelp": "Machine qui a envoyé ce log"
+    "badgeHelp": "Machine qui a envoyé ce log",
+    "admin": {
+      "title": "Machines qui envoient leurs logs",
+      "description": "Chaque machine envoie ses logs par une liaison chiffrée, avec son propre secret. LogviewR ne peut rien lui demander.",
+      "none": "Aucune machine pour l'instant.",
+      "loadFailed": "Liste des machines indisponible.",
+      "failed": "L'action a échoué.",
+      "notStarted": "La réception n'est pas démarrée. Sur le serveur LogviewR :",
+      "name": "Machine",
+      "status": "État",
+      "lastSeen": "Dernier envoi",
+      "volume": "Volume",
+      "never": "jamais",
+      "logs_one": "{{count}} log",
+      "logs_other": "{{count}} logs",
+      "statuses": {
+        "active": "Autorisée",
+        "waiting": "Code à utiliser",
+        "revoked": "Refusée"
+      },
+      "newCode": "Nouveau code",
+      "newCodeHelp": "Pour réinstaller l'agent : son accès actuel s'arrête tout de suite.",
+      "newCodeConfirm": "Créer un nouveau code pour {{name}} ? Son accès actuel s'arrête tout de suite.",
+      "revoke": "Refuser",
+      "revokeConfirm": "Refuser les envois de {{name}} ? Ses logs déjà reçus restent.",
+      "delete": "Supprimer",
+      "deleteConfirm": "Supprimer {{name}}, tous ses logs reçus et ses statistiques ? C'est définitif.",
+      "add": "Ajouter une machine",
+      "addHelp": "Son nom, tel qu'il sera affiché dans LogviewR.",
+      "namePlaceholder": "ex. tower",
+      "create": "Créer un code",
+      "invalidName": "Nom refusé : 40 caractères au plus, lettres, chiffres, espace, point, tiret.",
+      "address": "Adresse de LogviewR vue depuis la machine",
+      "addressHelp": "IP ou nom sur le réseau local, port 7501.",
+      "codeFor": "Code pour {{name}}",
+      "codeHelp": "Valable 15 minutes, une seule fois. Il ne sera plus affiché.",
+      "command": "Sur la machine, en root ; l'installeur demandera le code :"
+    }
   },
   "favorites": {
     "add": "Ajouter aux favoris",

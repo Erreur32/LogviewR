@@ -11,7 +11,8 @@ import {
   Plug,
   Info,
   BarChart3,
-  Bot
+  Bot,
+  Server
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useUserAuthStore } from '../stores/userAuthStore';
@@ -23,6 +24,7 @@ import { RegexManagementSection } from '../components/RegexManagementSection';
 import { SecuritySection } from '../components/SecuritySection';
 import { ThemeSection } from '../components/ThemeSection';
 import { McpSection } from '../components/McpSection';
+import { MachinesSection } from '../components/MachinesSection';
 import { AnalysisSettingsSection } from '../components/AnalysisSettingsSection';
 import { DatabaseSection } from '../components/DatabaseSection';
 import { InfoSettingsSection } from '../components/InfoSettingsSection';
@@ -50,9 +52,9 @@ export interface SettingsPageProps {
   onPluginClick?: (pluginId: string) => void;
 }
 
-type AdminTab = 'general' | 'plugins' | 'security' | 'exporter' | 'theme' | 'info' | 'database' | 'analysis' | 'mcp';
+type AdminTab = 'general' | 'plugins' | 'security' | 'exporter' | 'theme' | 'info' | 'database' | 'analysis' | 'mcp' | 'machines';
 
-const ADMIN_TAB_IDS = new Set<string>(['general', 'plugins', 'analysis', 'theme', 'security', 'exporter', 'database', 'info', 'mcp']);
+const ADMIN_TAB_IDS = new Set<string>(['general', 'plugins', 'analysis', 'theme', 'security', 'exporter', 'database', 'info', 'mcp', 'machines']);
 
 function toAdminTab(value: string | null | undefined): AdminTab {
   if (!value) return 'general';
@@ -136,6 +138,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const adminTabs: { id: AdminTab; label: string; icon: React.ElementType; color: string }[] = [
     { id: 'general', label: t('admin.tabs.general'), icon: Settings, color: 'blue' },
     { id: 'plugins', label: t('admin.tabs.plugins'), icon: Plug, color: 'emerald' },
+    { id: 'machines', label: t('admin.tabs.machines'), icon: Server, color: 'cyan' },
     { id: 'analysis', label: t('admin.tabs.analysis'), icon: BarChart3, color: 'cyan' },
     { id: 'theme', label: t('admin.tabs.theme'), icon: Lightbulb, color: 'yellow' },
     { id: 'security', label: t('admin.tabs.security'), icon: Shield, color: 'red' },
@@ -345,6 +348,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             {/* Analysis Section */}
             {activeAdminTab === 'analysis' && <AnalysisSettingsSection />}
+
+            {/* Machines that send their logs */}
+            {activeAdminTab === 'machines' && <MachinesSection />}
 
             {/* MCP Section */}
             {activeAdminTab === 'mcp' && <McpSection />}
