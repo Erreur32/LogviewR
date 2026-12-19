@@ -323,6 +323,40 @@ describe('logs of other machines', () => {
         assert.equal((await read('nginx', refs.tower)).urls[0], '/from-tower');
     });
 
+    it('keeps the regex of a path apart on each machine, and the shared one until it is changed', async () => {
+        const path = '/var/log/nginx/access.log';
+        const raw = { regex: '^(\\S+)', logType: 'access' };
+        const regexOf = async (filePath: string): Promise<string | null> =>
+            (await get<{ regex: string | null }>(`${base}/nginx/regex-config?filePath=${encodeURIComponent(filePath)}`)).regex;
+        const send = async (method: 'PUT' | 'DELETE', filePath: string, regex?: string): Promise<void> => {
+            const query = method === 'DELETE' ? `?filePath=${encodeURIComponent(filePath)}` : '';
+            const res = await fetch(`${base}/nginx/regex-config${query}`, {
+                method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: regex === undefined ? undefined : JSON.stringify({ filePath, regex, logType: 'access' })
+            });
+            assert.equal(res.status, 200);
+        };
+        const all = async () => [await regexOf(path), await regexOf(refs.tower), await regexOf(refs.proxmox)];
+        try {
+            // Saved before v0.23.5: shared by every machine
+            PluginConfigRepository.upsert({ pluginId: 'nginx', enabled: true, settings: { customRegex: { [path]: raw } } });
+            assert.deepEqual(await all(), [raw.regex, raw.regex, raw.regex]);
+            await send('PUT', refs.tower, '^tower');
+            assert.deepEqual(await all(), [raw.regex, '^tower', raw.regex]);
+            await send('PUT', path, '^local');
+            assert.deepEqual(await all(), ['^local', '^tower', raw.regex]);
+            await send('DELETE', `/@remote/${refs.proxmox.split('/')[2]}${path}`);
+            assert.deepEqual(await all(), ['^local', '^tower', null]);
+            // Its own log is read with the plugin format again
+            assert.equal((await read('nginx', refs.proxmox)).urls[0], '/from-proxmox');
+            assert.equal((await read('nginx', refs.tower)).urls[0], undefined);
+            await send('DELETE', path);
+            assert.deepEqual(await all(), [null, '^tower', null]);
+        } finally {
+            PluginConfigRepository.upsert({ pluginId: 'nginx', enabled: true, settings: {} });
+        }
+    });
+
     it('counts the requests of each machine apart', async () => {
         const localLogs = path.join(dir, 'local-apache');
         fs.mkdirSync(localLogs);

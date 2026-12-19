@@ -6,6 +6,7 @@
  * Supports custom regex patterns for log parsing
  */
 
+import { findFileRegex, normalizeLogFilePath } from './fileRegexes.js';
 import type { LogSourcePlugin, ParsedLogEntry } from '../plugins/base/LogSourcePluginInterface.js';
 import { pluginManager } from './pluginManager.js';
 import { logReaderService, type LogLine, type LogPageOptions, type PathCheck } from './logReaderService.js';
@@ -26,6 +27,8 @@ export interface ParseLogFileOptions {
     filePath: string;
     /** Where the log is on its machine, when it was received from another one: its name tells the line format */
     originPath?: string;
+    /** Machine that sent it: it has its own custom regexes */
+    machineId?: string;
     logType: string;
     maxLines?: number;
     fromLine?: number;
@@ -34,19 +37,6 @@ export interface ParseLogFileOptions {
     signal?: AbortSignal;
     /** See ReadLogOptions.isAllowedPath */
     isAllowedPath?: PathCheck;
-}
-
-/**
- * Normalize file path to get the base log file path
- * Removes rotation numbers (.1, .2, .20240101) and compression extensions (.gz, .bz2, .xz)
- * Example: access.log.1.gz -> access.log
- */
-function normalizeLogFilePath(filePath: string): string {
-    // Remove rotation suffixes (.1, .2, .20240101, etc.) and compression extensions
-    return filePath
-        .replace(/\.\d+(\.(gz|bz2|xz))?$/, '') // Remove .1, .2, etc. optionally followed by compression
-        .replace(/\.\d{8}(\.(gz|bz2|xz))?$/, '') // Remove .20240101, etc. optionally followed by compression
-        .replace(/\.(gz|bz2|xz)$/, ''); // Remove compression extension if still present
 }
 
 /** Apache generic regex keys for "Files detected with regex" (one regex per category) */
@@ -140,7 +130,7 @@ function buildRegexResult(
     return entry ? { regex: entry.regex, logType: entry.logType || defaultLogType } : null;
 }
 
-function getCustomRegexConfig(pluginId: string, filePath: string): { regex: string; logType: string } | null {
+function getCustomRegexConfig(pluginId: string, filePath: string, machineId?: string): { regex: string; logType: string } | null {
     try {
         const dbConfig = PluginConfigRepository.findByPluginId(pluginId);
         if (!dbConfig?.settings) return null;
@@ -148,15 +138,8 @@ function getCustomRegexConfig(pluginId: string, filePath: string): { regex: stri
         const customRegex = (dbConfig.settings as any).customRegex;
         if (!customRegex || typeof customRegex !== 'object') return null;
 
-        // Exact match first, then base file (strip rotation/compression).
-        const exact = buildRegexResult(customRegex[filePath], 'custom');
-        if (exact) return exact;
-
-        const baseFilePath = normalizeLogFilePath(filePath);
-        if (baseFilePath !== filePath) {
-            const base = buildRegexResult(customRegex[baseFilePath], 'custom');
-            if (base) return base;
-        }
+        const ofFile = buildRegexResult(findFileRegex(customRegex, filePath, machineId), 'custom');
+        if (ofFile) return ofFile;
 
         // Plugin-specific generic pattern resolution (e.g. "access.log", "proxy-host-*_access.log").
         const resolver = GENERIC_REGEX_RESOLVERS[pluginId];
@@ -231,10 +214,10 @@ export class LogParserService {
      */
     private parseLines(
         plugin: LogSourcePlugin,
-        { pluginId, filePath, originPath, logType }: ParseLogFileOptions,
+        { pluginId, filePath, originPath, machineId, logType }: ParseLogFileOptions,
         logLines: LogLine[]
     ): ParsedLogResult[] {
-        const customRegexConfig = getCustomRegexConfig(pluginId, originPath ?? filePath);
+        const customRegexConfig = getCustomRegexConfig(pluginId, originPath ?? filePath, machineId);
         const useCustomParser = customRegexConfig !== null;
         const results: ParsedLogResult[] = [];
 
@@ -301,7 +284,7 @@ export class LogParserService {
         options: ParseLogFileOptions & { follow?: boolean; signal?: AbortSignal },
         callback: (result: ParsedLogResult) => unknown
     ): Promise<void> {
-        const { pluginId, filePath, originPath, logType, follow = false, fromLine = 0, readCompressed = false, signal, isAllowedPath } = options;
+        const { pluginId, filePath, originPath, machineId, logType, follow = false, fromLine = 0, readCompressed = false, signal, isAllowedPath } = options;
 
         try {
             // Get plugin
@@ -316,7 +299,7 @@ export class LogParserService {
             }
 
             // Check if custom regex exists for this file
-            const customRegexConfig = getCustomRegexConfig(pluginId, originPath ?? filePath);
+            const customRegexConfig = getCustomRegexConfig(pluginId, originPath ?? filePath, machineId);
             const resultLogType = customRegexConfig ? customRegexConfig.logType : logType;
             const parseOne = (line: string, lineNumber: number): ParsedLogEntry | null => {
                 if (customRegexConfig) {
@@ -369,8 +352,9 @@ export class LogParserService {
      * @param line Log line to parse
      * @param logType Log type
      * @param filePath Optional file path to check for custom regex
+     * @param machineId Machine that sent the log, none for a log of this machine
      */
-    parseLogLine(pluginId: string, line: string, logType: string, filePath?: string): ParsedLogEntry | null {
+    parseLogLine(pluginId: string, line: string, logType: string, filePath?: string, machineId?: string): ParsedLogEntry | null {
         try {
             const plugin = pluginManager.getPlugin(pluginId);
             if (!plugin) {
@@ -383,7 +367,7 @@ export class LogParserService {
 
             // Check if custom regex exists for this file (if filePath is provided)
             if (filePath) {
-                const customRegexConfig = getCustomRegexConfig(pluginId, filePath);
+                const customRegexConfig = getCustomRegexConfig(pluginId, filePath, machineId);
                 if (customRegexConfig) {
                     const isApacheAccess = pluginId === 'apache' && (customRegexConfig.logType === 'access' || logType === 'access');
                     if (isApacheAccess) {

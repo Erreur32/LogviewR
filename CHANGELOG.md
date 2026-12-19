@@ -5,6 +5,24 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.5] - 2026-12-19
+
+Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.
+
+### For users
+
+- **Logs, statistics:** when you change machine or log quickly, a late answer of the previous one is no longer shown under the new name.
+- **Favorites and last log opened:** a log of another machine opens on its latest day, instead of the day it was kept. Recent logs do the same, unless you had opened a past day.
+- **Custom regexes:** each machine has its own, even when two logs have the same path. Your current ones still apply to every machine: changing the one of a machine no longer changes the others. The live view of a log of another machine now uses its regex too.
+- **Footer:** the files and their size are counted on all the machines.
+- **IP details:** each line found says which machine it comes from.
+- **Administration > General:** the log opened by default can be one of another machine.
+
+### Technical
+
+- New `server/services/fileRegexes.ts`: a regex of another machine is kept under `/@remote/<machine><path>`. An entry without `localOnly` was made before this version and is shared; the machines that use it get a copy before it is changed or removed.
+- `src/utils/logPath.ts`: `logKey`, `findLog` and `lastingPath` name a received log whatever the day.
+
 ## [0.23.4] - 2026-12-19
 
 Coming from a version before 0.23.1? Read "Before you update" below first: your `docker-compose.yml` may need changes.

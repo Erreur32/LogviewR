@@ -10,8 +10,9 @@ import { useTranslation } from 'react-i18next';
 import { X, Settings, CheckCircle, XCircle, RefreshCw, AlertCircle, Save, Eye, EyeOff, Plus, Trash2, FileText, Code } from 'lucide-react';
 import { usePluginStore, type Plugin } from '../../stores/pluginStore';
 import { Button } from '../ui/Button';
-import { displayPath } from '../../utils/logPath';
+import { displayPath, logFileName } from '../../utils/logPath';
 import { api } from '../../api/client';
+import { MachineBadge } from '../ui/MachineBadge';
 import { HostSystemFilesManager } from './HostSystemFilesManager';
 
 interface PluginConfigModalProps {
@@ -948,8 +949,8 @@ export const PluginConfigModal: React.FC<PluginConfigModalProps> = ({ isOpen, on
                                                         <div key={idx} className="p-3 bg-[#1a1a1a] rounded border border-gray-700">
                                                             <div className="flex items-start justify-between gap-2 mb-2">
                                                                 <div className="flex-1 min-w-0">
-                                                                    <div className="text-xs font-medium text-white truncate" title={item.filePath}>
-                                                                        {item.filePath.split('/').pop()}
+                                                                    <div className="text-xs font-medium text-white truncate" title={displayPath(item.filePath)}>
+                                                                        {logFileName(item.filePath)} <MachineBadge filePath={item.filePath} />
                                                                     </div>
                                                                     <div className="text-xs text-gray-400 mt-0.5">
                                                                         Type: {item.logType}

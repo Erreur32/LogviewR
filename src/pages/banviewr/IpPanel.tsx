@@ -11,6 +11,8 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { ExternalLink, Loader2, Search, X } from 'lucide-react';
 import { api } from '../../api/client';
+import { MachineBadge } from '../../components/ui/MachineBadge';
+import { displayPath, logFileName } from '../../utils/logPath';
 import { banviewrLink } from '../../stores/banviewrStore';
 import { GeoCell, LoadState } from './common';
 import { BanTable } from './BansTab';
@@ -19,7 +21,6 @@ import type { IpSummary } from './types';
 interface LogMatch {
   pluginId: string;
   filePath: string;
-  fileName: string;
   lineNumber: number;
   content: string;
   domain?: string;
@@ -239,9 +240,9 @@ export const IpPanel: React.FC<{ ip: string; baseUrl: string | null; onClose: ()
                       type="button"
                       onClick={() => navigate(`/log/${m.pluginId}?file=${encodeURIComponent(m.filePath)}`)}
                       className="block w-full text-left hover:bg-theme-tertiary rounded px-1 break-all"
-                      title={m.filePath}
+                      title={displayPath(m.filePath)}
                     >
-                      <span className="text-theme-tertiary">{m.fileName}:{m.lineNumber}</span> {m.content}
+                      <MachineBadge filePath={m.filePath} /> <span className="text-theme-tertiary">{logFileName(m.filePath)}:{m.lineNumber}</span> {m.content}
                     </button>
                   ))}
                 </div>

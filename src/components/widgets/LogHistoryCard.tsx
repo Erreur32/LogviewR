@@ -16,7 +16,7 @@ import { useFavoritesStore } from '../../stores/favoritesStore';
 import { FavoriteStar } from '../log-viewer/FavoriteStar';
 import { isOnMachine } from '../../stores/machinesStore';
 import { MachineBadge } from '../ui/MachineBadge';
-import { displayPath, logFileName } from '../../utils/logPath';
+import { displayPath, logFileName, logKey } from '../../utils/logPath';
 
 const MAX_ENTRIES = 10;
 
@@ -80,7 +80,7 @@ export const LogHistoryCard: React.FC<LogHistoryCardProps> = ({ onOpenLog, machi
     const entries: QuickEntry[] = activeTab === 'favorites'
         ? favorites.map(f => ({
             pluginId: f.pluginId,
-            filePath: f.filePath,
+            filePath: logKey(f.filePath),
             logType: f.logType,
             subtitle: getPluginName(f.pluginId),
         }))

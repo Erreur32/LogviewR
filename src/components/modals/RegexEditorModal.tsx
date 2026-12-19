@@ -8,6 +8,8 @@ import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, Save, Code, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { api } from '../../api/client';
+import { MachineBadge } from '../ui/MachineBadge';
+import { logFileName } from '../../utils/logPath';
 
 interface RegexEditorModalProps {
     isOpen: boolean;
@@ -190,8 +192,8 @@ export const RegexEditorModal: React.FC<RegexEditorModalProps> = ({
                             <h2 className="text-xl font-semibold text-white">
                                 {t('regex.editorTitle')}
                             </h2>
-                            <p className="text-sm text-gray-400 mt-1">
-                                {filePath.split('/').pop()}
+                            <p className="text-sm text-gray-400 mt-1 flex items-center gap-2">
+                                {logFileName(filePath)} <MachineBadge filePath={filePath} />
                             </p>
                         </div>
                     </div>

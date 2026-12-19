@@ -69,6 +69,8 @@ export interface LocatedLog {
     path: string;
     /** Where it is on its machine: its name tells the line format and the web site */
     originPath: string;
+    /** Machine that sent it, none for a log of this machine */
+    machineId?: string;
     isAllowedPath: PathCheck;
 }
 

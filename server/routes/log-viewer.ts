@@ -24,6 +24,7 @@ import { AppConfigRepository } from '../database/models/AppConfig.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { sanitizeClientPatterns } from '../utils/globToRegex.js';
 import { allowedLogRoots, isPathUnderRoots, locateLog, LogPathDeniedError, openedPathCheck } from '../services/logPathGuard.js';
+import { deleteFileRegex, fileRegexOf, localRegexes, normalizeLogFilePath, saveFileRegex } from '../services/fileRegexes.js';
 import { isRemoteRef, LOCAL_MACHINE_ID, remoteLogStore, type Machine } from '../services/remoteLogStore.js';
 import { searchDomains } from '../services/domainSearchService.js';
 import { resolveClientIp } from '../utils/clientIp.js';
@@ -103,19 +104,6 @@ router.use(logViewerRateLimit);
 
 // All routes require authentication
 router.use(requireAuth);
-
-/**
- * Normalize file path to get the base log file path
- * Removes rotation numbers (.1, .2, .20240101) and compression extensions (.gz, .bz2, .xz)
- * Example: access.log.1.gz -> access.log
- */
-function normalizeLogFilePath(filePath: string): string {
-    // Remove rotation suffixes (.1, .2, .20240101, etc.) and compression extensions
-    return filePath
-        .replace(/\.\d+(\.(gz|bz2|xz))?$/, '') // Remove .1, .2, etc. optionally followed by compression
-        .replace(/\.\d{8}(\.(gz|bz2|xz))?$/, '') // Remove .20240101, etc. optionally followed by compression
-        .replace(/\.(gz|bz2|xz)$/, ''); // Remove compression extension if still present
-}
 
 /**
  * Resolve the base path to use for scanning log files.
@@ -588,6 +576,7 @@ router.post('/plugins/:pluginId/read-direct', async (req, res) => {
             pluginId,
             filePath: located.path,
             originPath: located.originPath,
+            machineId: located.machineId,
             logType,
             maxLines: pageMaxLines(maxLines),
             before: typeof before === 'string' ? before : undefined,
@@ -2141,37 +2130,10 @@ router.get('/plugins/:pluginId/regex-config', async (req, res) => {
             });
         }
 
-        // Check for custom regex in plugin settings
-        // Format: { customRegex: { [filePath]: { regex: string, logType: string } } }
-        const customRegex = (dbConfig.settings as any).customRegex;
-        
-        // First, try to find regex for the exact file path
-        if (customRegex && customRegex[filePath as string]) {
-            return res.json({
-                success: true,
-                result: {
-                    regex: customRegex[filePath as string].regex,
-                    logType: customRegex[filePath as string].logType
-                }
-            });
-        }
-        
-        // If not found, try to find regex for the base log file (without rotation/compression)
-        // Example: access.log.1.gz -> access.log
-        const baseFilePath = normalizeLogFilePath(filePath as string);
-        if (baseFilePath !== filePath && customRegex && customRegex[baseFilePath]) {
-            return res.json({
-                success: true,
-                result: {
-                    regex: customRegex[baseFilePath].regex,
-                    logType: customRegex[baseFilePath].logType
-                }
-            });
-        }
-
+        const entry = fileRegexOf((dbConfig.settings as any).customRegex ?? {}, pluginId, String(filePath));
         res.json({
             success: true,
-            result: { regex: null }
+            result: entry ? { regex: entry.regex, logType: entry.logType } : { regex: null }
         });
     } catch (error) {
         logger.error('LogViewer', 'Failed to get regex config:', error);
@@ -2188,7 +2150,7 @@ router.put('/plugins/:pluginId/regex-config', requireAdmin, async (req, res) => 
         const { pluginId } = req.params;
         const { filePath, logType, regex } = req.body;
 
-        if (!filePath || !regex) {
+        if (!filePath || typeof filePath !== 'string' || !regex) {
             return res.status(400).json({ error: 'filePath and regex are required' });
         }
 
@@ -2214,16 +2176,11 @@ router.put('/plugins/:pluginId/regex-config', requireAdmin, async (req, res) => 
             (currentSettings as any).customRegex = {};
         }
 
-        // Normalize file path to base log file (remove rotation/compression)
-        // This ensures that access.log, access.log.1, access.log.gz, access.log.1.gz all use the same regex
-        const normalizedFilePath = normalizeLogFilePath(filePath);
-
-        // Save regex for the normalized file path
-        (currentSettings as any).customRegex[normalizedFilePath] = {
+        saveFileRegex((currentSettings as any).customRegex, pluginId, filePath, {
             regex: regex.trim(),
             logType: logType || 'custom',
             updatedAt: new Date().toISOString()
-        };
+        });
 
         // Update plugin config in database
         PluginConfigRepository.upsert({
@@ -2362,21 +2319,10 @@ router.delete('/plugins/:pluginId/regex-config', requireAdmin, async (req, res) 
 
         const currentSettings = dbConfig.settings as any;
         
-        // Normalize file path to base log file (remove rotation/compression)
-        const normalizedFilePath = normalizeLogFilePath(filePath);
-        
-        // Remove regex for this file (try both original and normalized paths)
         let deleted = false;
         if (currentSettings.customRegex) {
-            if (currentSettings.customRegex[filePath]) {
-                delete currentSettings.customRegex[filePath];
-                deleted = true;
-            }
-            if (currentSettings.customRegex[normalizedFilePath] && normalizedFilePath !== filePath) {
-                delete currentSettings.customRegex[normalizedFilePath];
-                deleted = true;
-            }
-            
+            deleted = deleteFileRegex(currentSettings.customRegex, pluginId, filePath);
+
             // If no more custom regexes, remove the customRegex object
             if (Object.keys(currentSettings.customRegex).length === 0) {
                 delete currentSettings.customRegex;
@@ -2631,7 +2577,7 @@ router.get('/plugins/:pluginId/detected-files', async (req, res) => {
         }
 
         // Get custom regexes from database (already loaded above)
-        const customRegexes = (dbConfig?.settings as any)?.customRegex || {};
+        const customRegexes = localRegexes((dbConfig?.settings as any)?.customRegex ?? {});
 
         // Get default regexes from database (plugin-level overrides)
         const defaultRegexOverrides = (dbConfig?.settings as any)?.defaultRegex || {};

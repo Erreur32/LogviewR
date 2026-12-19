@@ -13,6 +13,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { usePluginStore } from '../../stores/pluginStore';
+import { ALL_MACHINES } from '../../stores/machinesStore';
 import { useBanviewrStore } from '../../stores/banviewrStore';
 import { useAnalysisStore } from '../../stores/analysisStore';
 import { getPluginIcon } from '../../utils/pluginIcons';
@@ -149,7 +150,7 @@ export const Footer: React.FC<FooterProps> = ({
       try {
         const quickResults = await Promise.all(
           enabledLogPlugins.map((plugin) =>
-            api.get<LogPluginStats>(`/api/log-viewer/plugins/${plugin.id}/stats?quick=true`)
+            api.get<LogPluginStats>(`/api/log-viewer/plugins/${plugin.id}/stats?quick=true&machine=${ALL_MACHINES}`)
           )
         );
         if (cancelled) return;
@@ -161,7 +162,7 @@ export const Footer: React.FC<FooterProps> = ({
         });
         const fullResults = await Promise.all(
           enabledLogPlugins.map((plugin) =>
-            api.get<LogPluginStats>(`/api/log-viewer/plugins/${plugin.id}/stats`)
+            api.get<LogPluginStats>(`/api/log-viewer/plugins/${plugin.id}/stats?machine=${ALL_MACHINES}`)
           )
         );
         if (cancelled) return;
