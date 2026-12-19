@@ -103,15 +103,6 @@ export class LogFileRefusedError extends Error {
     }
 }
 
-/** Real path of an open file. Without /proc (not Linux), the path is resolved again. */
-async function realPathOf(handle: fs.FileHandle, filePath: string): Promise<string> {
-    try {
-        return await fs.readlink(`/proc/self/fd/${handle.fd}`);
-    } catch {
-        return fs.realpath(filePath);
-    }
-}
-
 /**
  * Opens a log file, then checks the file really opened: a check on the path alone can be
  * bypassed by replacing the file with a link between the check and the opening.
@@ -121,7 +112,7 @@ async function openLogFile(filePath: string, isAllowedPath?: (realPath: string) 
     const handle = await fs.open(filePath, fsSync.constants.O_RDONLY | fsSync.constants.O_NONBLOCK);
     try {
         const stats = await handle.stat();
-        if (!stats.isFile() || (isAllowedPath && !isAllowedPath(await realPathOf(handle, filePath)))) {
+        if (!stats.isFile() || (isAllowedPath && !isAllowedPath(await fs.readlink(`/proc/self/fd/${handle.fd}`)))) {
             throw new LogFileRefusedError();
         }
         return { handle, stats };

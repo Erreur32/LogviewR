@@ -18,10 +18,10 @@ Update recommended: this version closes a way to stop LogviewR from the network 
 ### Security
 
 - **WebSocket, high:** a malformed frame sent to `/ws/log-viewer` or `/ws/logs` without signing in stopped the whole server. It now only closes that connection, and client messages are limited to 64 KB (100 MB before).
-- **Live tail, low:** the log path was checked once, then reopened by name. A file replaced by a symbolic link during a live tail was followed outside the log directories. Each file opened is now checked, and the live tail stops with an error.
+- **Live tail, medium:** the log path was checked once, then reopened by name. A file replaced by a symbolic link during a live tail was followed outside the log directories. Each file opened is now checked, and the live tail stops with an error.
 - **Error summary, low:** two detection patterns were slow on very long URLs, which anyone can write in an access log. Their cost is now linear.
 - **.gz logs, low:** reading a damaged archive left its file open at each request, and an error on the source file was not caught. Both are handled; folders and special files are no longer read as logs.
-- **MCP:** one request carries at most 10 messages (100 before), so the rate limit also bounds tool calls.
+- **MCP, low:** one request carries at most 10 messages (100 before), so the rate limit also bounds tool calls.
 - **Live tail limits:** 20 open connections per user, slow clients are paused or disconnected, and a closed or expired session releases its files at once.
 
 ### Technical

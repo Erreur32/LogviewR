@@ -96,6 +96,11 @@ function realPathCheck(pluginId: string): (realPath: string) => boolean {
     return (realPath) => isRealPathUnderRoots(realPath, roots);
 }
 
+/** Plugin setting: .gz files may be read */
+function readsCompressed(pluginId: string): boolean {
+    return (PluginConfigRepository.findByPluginId(pluginId)?.settings?.readCompressed as boolean) ?? false;
+}
+
 /** True when the socket went over its message budget for the current window */
 function overRateLimit(ws: ClientWebSocket, now: number): boolean {
     if (now - (ws.msgWindowStart ?? 0) > WS_RATE_WINDOW_MS) {
@@ -324,39 +329,10 @@ class LogViewerWebSocketService {
                 }
             });
 
-            // Get readCompressed from plugin settings
-            const pluginConfig = PluginConfigRepository.findByPluginId(pluginId);
-            const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
-
-            // Read existing lines if fromLine > 0
-            if (fromLine > 0) {
-                const existingResults = await logParserService.parseLogFile({
-                    pluginId,
-                    filePath,
-                    logType,
-                    maxLines: STREAM_BACKLOG_MAX_LINES,
-                    fromLine: 0,
-                    readCompressed,
-                    signal: subscription.follow.signal,
-                    isAllowedPath: subscription.isAllowedPath
-                });
-
-                // Send existing lines, at the pace of the client
-                for (const result of existingResults) {
-                    if (!await clientReady(ws, subscription.follow.signal)) return;
-                    if (result.raw.lineNumber > fromLine) {
-                        this.sendMessage(ws, {
-                            type: 'log-line',
-                            fileId,
-                            log: result.parsed,
-                            lineNumber: result.raw.lineNumber
-                        });
-                    }
-                }
-            }
+            if (fromLine > 0) await this.sendBacklog(ws, fileId, subscription, fromLine);
 
             // Start streaming if follow mode
-            if (follow) {
+            if (follow && !subscription.follow.signal.aborted) {
                 await this.startStreaming(ws, fileId, subscription);
             }
         } catch (error) {
@@ -366,6 +342,27 @@ class LogViewerWebSocketService {
                 fileId,
                 message: `Error subscribing: ${error instanceof Error ? error.message : String(error)}`
             });
+        }
+    }
+
+    /** Send the lines already in the file after `fromLine`, at the pace of the client */
+    private async sendBacklog(ws: ClientWebSocket, fileId: string, subscription: Subscription, fromLine: number): Promise<void> {
+        const { pluginId, filePath, logType, follow, isAllowedPath } = subscription;
+        const existingResults = await logParserService.parseLogFile({
+            pluginId,
+            filePath,
+            logType,
+            maxLines: STREAM_BACKLOG_MAX_LINES,
+            fromLine: 0,
+            readCompressed: readsCompressed(pluginId),
+            signal: follow.signal,
+            isAllowedPath
+        });
+        for (const result of existingResults) {
+            if (!await clientReady(ws, follow.signal)) return;
+            if (result.raw.lineNumber > fromLine) {
+                this.sendMessage(ws, { type: 'log-line', fileId, log: result.parsed, lineNumber: result.raw.lineNumber });
+            }
         }
     }
 
@@ -417,10 +414,6 @@ class LogViewerWebSocketService {
         const { filePath, pluginId, logType } = subscription;
 
         try {
-            // Get readCompressed from plugin settings
-            const pluginConfig = PluginConfigRepository.findByPluginId(pluginId);
-            const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
-
             // Stream and parse log file
             await logParserService.streamAndParseLogFile(
                 {
@@ -429,7 +422,7 @@ class LogViewerWebSocketService {
                     logType,
                     follow: true,
                     fromLine: 0,
-                    readCompressed,
+                    readCompressed: readsCompressed(pluginId),
                     signal: subscription.follow.signal,
                     isAllowedPath: subscription.isAllowedPath
                 },
