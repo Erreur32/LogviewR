@@ -7,7 +7,7 @@
  * and unique error samples grouped by severity.
  */
 
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileText, RefreshCw, ChevronDown, ChevronRight, ExternalLink, X, Settings, Search, Server } from 'lucide-react';
 import { api } from '../../api/client';
@@ -17,6 +17,7 @@ import { MachineBadge } from '../ui/MachineBadge';
 import { ErrorFileDetailsModal } from './ErrorFileDetails';
 import { formatBytes } from '../../utils/constants';
 import { displayPath, logFileName } from '../../utils/logPath';
+import { isOnMachine } from '../../stores/machinesStore';
 
 export interface UniqueErrorSample {
     message: string;
@@ -89,6 +90,8 @@ export interface ErrorSummaryResult {
 }
 
 interface ErrorFilesCardProps {
+    /** Machine whose logs are shown, or ALL_MACHINES; the scan covers them all */
+    machineId: string;
     onOpenFile: (pluginId: string, filePath: string, logType: string) => void;
     onNavigateToAnalysis?: () => void;
     osType?: string;
@@ -99,9 +102,15 @@ const PLUGIN_ORDER = ['host-system', 'apache', 'npm', 'nginx'];
 /** When progress list has more than this many steps, show collapsed with expand toggle (no scroll). */
 const PROGRESS_COLLAPSE_THRESHOLD = 5;
 
-export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNavigateToAnalysis, osType }) => {
+export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ machineId, onOpenFile, onNavigateToAnalysis, osType }) => {
     const { t } = useTranslation();
-    const [data, setData] = useState<ErrorSummaryResult | null>(null);
+    const [summary, setSummary] = useState<ErrorSummaryResult | null>(null);
+    const data = useMemo(() => summary && {
+        ...summary,
+        files: summary.files.filter((f) => isOnMachine(f.filePath, machineId)),
+        analysisErrors: summary.analysisErrors?.filter((f) => isOnMachine(f.filePath, machineId)),
+        skippedLargeFiles: summary.skippedLargeFiles?.filter((f) => isOnMachine(f.filePath, machineId))
+    }, [summary, machineId]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     /** File whose details modal is open (click on a row) */
@@ -112,7 +121,8 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
     const [progressListCollapsed, setProgressListCollapsed] = useState(true);
     const [enableMorePluginsDismissed, setEnableMorePluginsDismissed] = useState(() => !!sessionStorage.getItem('dashboard.enableMorePluginsDismissed'));
     const [analyzingFilePath, setAnalyzingFilePath] = useState<string | null>(null);
-    const [manuallyAnalyzedFiles, setManuallyAnalyzedFiles] = useState<ErrorFileSummary[]>([]);
+    const [allAnalyzedFiles, setManuallyAnalyzedFiles] = useState<ErrorFileSummary[]>([]);
+    const manuallyAnalyzedFiles = useMemo(() => allAnalyzedFiles.filter((f) => isOnMachine(f.filePath, machineId)), [allAnalyzedFiles, machineId]);
     const [skippedLargeCollapsed, setSkippedLargeCollapsed] = useState(true);
     const [analyzeFeedback, setAnalyzeFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
     const [analyzingAllLarge, setAnalyzingAllLarge] = useState(false);
@@ -138,7 +148,7 @@ export const ErrorFilesCard: React.FC<ErrorFilesCardProps> = ({ onOpenFile, onNa
             }
             if (response.success && response.result) {
                 const res = response.result as ErrorSummaryResult;
-                setData({
+                setSummary({
                 enabled: res.enabled !== false,
                 files: res.files ?? [],
                 analysisErrors: res.analysisErrors ?? [],
