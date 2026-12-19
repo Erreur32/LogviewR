@@ -14,6 +14,7 @@ import { Tooltip } from '../ui/Tooltip.js';
 import { usePluginStore } from '../../stores/pluginStore.js';
 import { DomainInitial } from '../ui/DomainInitial';
 import { api } from '../../api/client';
+import { LOCAL_MACHINE_ID, machineIdOf } from '../../stores/machinesStore';
 
 interface GroupedFile {
     baseName: string;
@@ -137,8 +138,12 @@ export function LogFileSelector({
     // NPM host serves the same site.
     const [npmDomainMap, setNpmDomainMap] = useState<Record<string, string>>({});
     const [npmDomainNames, setNpmDomainNames] = useState<Record<string, string[]>>({});
+    // The NPM known here is the one of this machine: its ids mean nothing for the logs of another
+    const isRemote = machineIdOf(files[0]?.path) !== LOCAL_MACHINE_ID;
     useEffect(() => {
-        if (pluginId !== 'npm' && pluginId !== 'apache') return;
+        setNpmDomainMap({});
+        setNpmDomainNames({});
+        if (isRemote || (pluginId !== 'npm' && pluginId !== 'apache')) return;
         let cancelled = false;
         api.get<{ map: Record<string, string>; names?: Record<string, string[]>; source: string }>('/api/plugins/npm/domain-map')
             .then(res => {
@@ -146,9 +151,9 @@ export function LogFileSelector({
                 setNpmDomainMap(res.result.map);
                 setNpmDomainNames(res.result.names ?? {});
             })
-            .catch(() => { /* non-critical — fall back to no domain badge */ });
+            .catch(() => { /* non-critical: no domain badge */ });
         return () => { cancelled = true; };
-    }, [pluginId]);
+    }, [pluginId, isRemote]);
 
     // Any domain → every domain of the NPM host that serves it
     const npmAliases = useMemo(() => {

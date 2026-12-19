@@ -210,7 +210,7 @@ Pour désactiver **uniquement** le transport HTTP en laissant intacts stdio et l
 | `banviewr_ip_summary` | Ce que BanviewR sait d'une IP : bans actifs, historique et présence dans les blocklists. | `ip: string` |
 | `ip_lookup` | Géolocalisation, whois, DNS inverse et fournisseur connu d'une IP (fonctionne sans BanviewR). | `ip: string` |
 | `log_list_sources` | Liste les sources de logs configurées (ID de plugins, chemins) : à utiliser pour découvrir les `pluginIds` valides avant `log_search`. | aucun |
-| `log_search` | Recherche dans les sources de logs configurées, comme la « recherche dans tous les logs » de l'interface web. | `query: string`, `pluginIds?`, `caseSensitive?`, `useRegex?`, `maxResults?` (max 500) |
+| `log_search` | Recherche dans les sources de logs configurées, comme la « recherche dans tous les logs » de l'interface web. | `query: string`, `pluginIds?`, `machineId?`, `caseSensitive?`, `useRegex?`, `maxResults?` (max 500) |
 | `log_list_files` | Liste les fichiers de logs avec leur taille, du plus gros au plus petit (même source que `GET /api/log-viewer/plugins/:pluginId/files`, le contenu des fichiers n'est pas lu). Sans `pluginId`, fusionne tous les plugins activés. Renvoie `{ pluginId, path, type, size (bytes), modified (ISO 8601) }[]`. Plugin inconnu : erreur. | `pluginId?`, `minSizeBytes?`, `limit?` (20 par défaut, max 100) |
 | `favicon_get` | Favicons sous forme de data URI (`data:image/...;base64,...`), récupérés par LogviewR directement sur chaque site, donc les domaines accessibles uniquement en LAN fonctionnent. Même cache que l'interface (7 jours, échecs retentés après 1 jour). Renvoie `{ favicons: { domain, dataUri | null, error? }[] }`. | `domains: string[]` (1 à 50) |
 

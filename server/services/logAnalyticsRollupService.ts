@@ -2,7 +2,7 @@
  * Log Analytics Rollup Service
  *
  * Periodically persists a daily summary (count/unique IPs/bytes/status groups, plus
- * top-20 URLs/IPs/referers/user-agents) per log-source plugin into `log_daily_stats`, so
+ * top-20 URLs/IPs/referers/user-agents) per machine and log-source plugin into `log_daily_stats`, so
  * long-term stats stop depending on raw log files still being present on disk
  * (rotation/retention/multi-vhost file selection all limit how far back
  * `collectParsedEntries` can actually see).
@@ -23,6 +23,7 @@ import { getDatabase } from '../database/connection.js';
 import { logger } from '../utils/logger.js';
 import { utcHourCounts, type CalendarRollupRow } from './calendarSources.js';
 import { IncrementalDayReader } from './incrementalDayReader.js';
+import { LOCAL_MACHINE_ID, remoteLogStore } from './remoteLogStore.js';
 import {
     LOG_SOURCE_PLUGINS,
     computeTop,
@@ -142,11 +143,13 @@ export class LogAnalyticsRollupService {
         const startedAt = Date.now();
         this.reader.beginCycle();
         try {
-            for (const pluginId of LOG_SOURCE_PLUGINS) {
-                await this.rollupDay(pluginId, 0); // today
-                // Yesterday absorbs lines written around midnight; once a pass has run well after
-                // its end it is final, and rereading it every 15 min all day only cost CPU.
-                if (!this.isFinal(pluginId, dayBounds(1))) await this.rollupDay(pluginId, 1);
+            for (const machineId of [LOCAL_MACHINE_ID, ...remoteLogStore.listMachines().map((machine) => machine.id)]) {
+                for (const pluginId of LOG_SOURCE_PLUGINS) {
+                    await this.rollupDay(pluginId, 0, machineId); // today
+                    // Yesterday absorbs lines written around midnight; once a pass has run well after
+                    // its end it is final, and rereading it every 15 min all day only cost CPU.
+                    if (!this.isFinal(pluginId, dayBounds(1), machineId)) await this.rollupDay(pluginId, 1, machineId);
+                }
             }
         } catch (e) {
             logger.error('LogAnalyticsRollup', `Sync failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -158,32 +161,32 @@ export class LogAnalyticsRollupService {
     }
 
     /** True when the stored row of that day was written at least FINAL_AFTER_MS after the day ended. */
-    private isFinal(pluginId: string, day: { end: Date; label: string }): boolean {
+    private isFinal(pluginId: string, day: { end: Date; label: string }, machineId: string): boolean {
         const row = getDatabase()
-            .prepare('SELECT updated_at FROM log_daily_stats WHERE date = ? AND plugin_id = ?')
-            .get(day.label, pluginId) as { updated_at: number } | undefined;
+            .prepare('SELECT updated_at FROM log_daily_stats WHERE date = ? AND plugin_id = ? AND machine_id = ?')
+            .get(day.label, pluginId, machineId) as { updated_at: number } | undefined;
         return !!row && row.updated_at * 1000 >= day.end.getTime() + FINAL_AFTER_MS;
     }
 
-    private async rollupDay(pluginId: string, daysAgo: number): Promise<void> {
+    private async rollupDay(pluginId: string, daysAgo: number, machineId: string): Promise<void> {
         const { start, end, label } = dayBounds(daysAgo);
         try {
-            const entries = await this.reader.collect(pluginId, start, end, label);
+            const entries = await this.reader.collect(pluginId, start, end, label, machineId);
             const agg = aggregateEntries(entries);
-            this.upsert(label, pluginId, agg);
+            this.upsert(label, pluginId, agg, machineId);
         } catch (e) {
             logger.warn('LogAnalyticsRollup', `Rollup failed for ${pluginId} on ${label}: ${e instanceof Error ? e.message : String(e)}`);
         }
     }
 
-    private upsert(date: string, pluginId: string, agg: DailyStatsAggregate): void {
+    private upsert(date: string, pluginId: string, agg: DailyStatsAggregate, machineId: string = LOCAL_MACHINE_ID): void {
         getDatabase().prepare(`
             INSERT INTO log_daily_stats
-                (date, plugin_id, count, unique_ips, total_bytes, status_2xx, status_3xx, status_4xx, status_404, status_5xx, status_other,
+                (date, plugin_id, machine_id, count, unique_ips, total_bytes, status_2xx, status_3xx, status_4xx, status_404, status_5xx, status_other,
                  static_files, top_urls, top_ips, top_referers, top_user_agents, hour_counts, updated_at)
-            VALUES (@date, @pluginId, @count, @uniqueIps, @totalBytes, @status2xx, @status3xx, @status4xx, @status404, @status5xx, @statusOther,
+            VALUES (@date, @pluginId, @machineId, @count, @uniqueIps, @totalBytes, @status2xx, @status3xx, @status4xx, @status404, @status5xx, @statusOther,
                  @staticFiles, @topUrls, @topIps, @topReferers, @topUserAgents, @hourCounts, strftime('%s','now'))
-            ON CONFLICT(date, plugin_id) DO UPDATE SET
+            ON CONFLICT(date, plugin_id, machine_id) DO UPDATE SET
                 count = excluded.count,
                 unique_ips = excluded.unique_ips,
                 total_bytes = excluded.total_bytes,
@@ -201,7 +204,7 @@ export class LogAnalyticsRollupService {
                 hour_counts = excluded.hour_counts,
                 updated_at = excluded.updated_at
         `).run({
-            date, pluginId,
+            date, pluginId, machineId,
             count: agg.count, uniqueIps: agg.uniqueIps, totalBytes: agg.totalBytes,
             status2xx: agg.status2xx, status3xx: agg.status3xx, status4xx: agg.status4xx, status404: agg.status404,
             status5xx: agg.status5xx, statusOther: agg.statusOther, staticFiles: agg.staticFiles,
@@ -218,28 +221,28 @@ export class LogAnalyticsRollupService {
      * - row written before v0.18.8 (hour_counts NULL): only its hourly counts, '[]' when the
      *   raw logs of that day are gone, so the row's own totals are never overwritten.
      */
-    backfillDay(date: string, pluginId: string, entries: ParsedAccessEntry[]): void {
+    backfillDay(date: string, pluginId: string, entries: ParsedAccessEntry[], machineId: string = LOCAL_MACHINE_ID): void {
         const db = getDatabase();
-        const existing = db.prepare('SELECT hour_counts FROM log_daily_stats WHERE date = ? AND plugin_id = ?')
-            .get(date, pluginId) as { hour_counts: string | null } | undefined;
+        const existing = db.prepare('SELECT hour_counts FROM log_daily_stats WHERE date = ? AND plugin_id = ? AND machine_id = ?')
+            .get(date, pluginId, machineId) as { hour_counts: string | null } | undefined;
         if (!existing) {
-            this.upsert(date, pluginId, aggregateEntries(entries));
+            this.upsert(date, pluginId, aggregateEntries(entries), machineId);
             return;
         }
         if (existing.hour_counts !== null) return;
         const hours = entries.length > 0 ? JSON.stringify(aggregateEntries(entries).hourCounts) : '[]';
-        db.prepare('UPDATE log_daily_stats SET hour_counts = ? WHERE date = ? AND plugin_id = ? AND hour_counts IS NULL')
-            .run(hours, date, pluginId);
+        db.prepare('UPDATE log_daily_stats SET hour_counts = ? WHERE date = ? AND plugin_id = ? AND machine_id = ? AND hour_counts IS NULL')
+            .run(hours, date, pluginId, machineId);
     }
 
     /** Rows the calendar needs (count, unique IPs, hourly counts) for some plugins over an inclusive date range. */
-    static getCalendarRows(pluginIds: string[], fromDate: string, toDate: string): CalendarRollupRow[] {
+    static getCalendarRows(pluginIds: string[], fromDate: string, toDate: string, machineId: string = LOCAL_MACHINE_ID): CalendarRollupRow[] {
         if (pluginIds.length === 0) return [];
         const placeholders = pluginIds.map(() => '?').join(', ');
         const rows = getDatabase().prepare(`
             SELECT date, plugin_id, count, unique_ips, hour_counts FROM log_daily_stats
-            WHERE plugin_id IN (${placeholders}) AND date >= ? AND date <= ?
-        `).all(...pluginIds, fromDate, toDate) as { date: string; plugin_id: string; count: number; unique_ips: number; hour_counts: string | null }[];
+            WHERE machine_id = ? AND plugin_id IN (${placeholders}) AND date >= ? AND date <= ?
+        `).all(machineId, ...pluginIds, fromDate, toDate) as { date: string; plugin_id: string; count: number; unique_ips: number; hour_counts: string | null }[];
         return rows.map((r) => ({
             date: r.date,
             pluginId: r.plugin_id,
@@ -250,20 +253,20 @@ export class LogAnalyticsRollupService {
     }
 
     /** Read rollup rows for a plugin filter (or all plugins) over an inclusive date range. */
-    static getDailyStats(pluginId: string | undefined, fromDate: string, toDate: string): DailyStatsRow[] {
+    static getDailyStats(pluginId: string | undefined, fromDate: string, toDate: string, machineId: string = LOCAL_MACHINE_ID): DailyStatsRow[] {
         const db = getDatabase();
         const rows = (
             pluginId && pluginId !== 'all'
                 ? db.prepare(`
                     SELECT date, plugin_id, count, unique_ips, total_bytes, status_2xx, status_3xx, status_4xx, status_404, status_5xx, status_other,
                            static_files, top_urls, top_ips, top_referers, top_user_agents
-                    FROM log_daily_stats WHERE plugin_id = ? AND date >= ? AND date <= ? ORDER BY date ASC
-                `).all(pluginId, fromDate, toDate)
+                    FROM log_daily_stats WHERE machine_id = ? AND plugin_id = ? AND date >= ? AND date <= ? ORDER BY date ASC
+                `).all(machineId, pluginId, fromDate, toDate)
                 : db.prepare(`
                     SELECT date, plugin_id, count, unique_ips, total_bytes, status_2xx, status_3xx, status_4xx, status_404, status_5xx, status_other,
                            static_files, top_urls, top_ips, top_referers, top_user_agents
-                    FROM log_daily_stats WHERE date >= ? AND date <= ? ORDER BY date ASC
-                `).all(fromDate, toDate)
+                    FROM log_daily_stats WHERE machine_id = ? AND date >= ? AND date <= ? ORDER BY date ASC
+                `).all(machineId, fromDate, toDate)
         ) as {
             date: string; plugin_id: string; count: number; unique_ips: number; total_bytes: number;
             status_2xx: number; status_3xx: number; status_4xx: number; status_404: number; status_5xx: number; status_other: number;

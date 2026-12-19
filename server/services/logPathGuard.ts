@@ -16,6 +16,7 @@ import { getConfiguredBasePath } from './logFileListService.js';
 import type { PathCheck } from './logReaderService.js';
 import { pluginManager } from './pluginManager.js';
 import { canonicalHostPath, listedFileRoots, toHostPath } from './listedFileTargets.js';
+import { isRemoteRef, remoteLogStore } from './remoteLogStore.js';
 
 const STANDARD_LOG_DIR = '/var/log';
 
@@ -61,6 +62,35 @@ export function openedPathCheck(pluginId: string): PathCheck {
     const plugin = pluginManager.getPlugin(pluginId);
     const roots = isLogSourcePlugin(plugin) ? allowedLogRoots(pluginId, plugin) : [];
     return (realPath) => isRealPathUnderRoots(realPath, roots);
+}
+
+/** A log that may be read: where it is on disk, and the test for the file really opened */
+export interface LocatedLog {
+    path: string;
+    /** Where it is on its machine: its name tells the line format and the web site */
+    originPath: string;
+    isAllowedPath: PathCheck;
+}
+
+/**
+ * The log a request names, by its path on this machine or by the reference of a log received
+ * from another one. Null when the plugin may not read it.
+ */
+export function locateLog(pluginId: string, filePath: string): LocatedLog | null {
+    if (!isRemoteRef(filePath)) {
+        const plugin = pluginManager.getPlugin(pluginId);
+        if (!isLogSourcePlugin(plugin) || !isPathUnderRoots(filePath, allowedLogRoots(pluginId, plugin))) return null;
+    }
+    return locateListedLog(pluginId, filePath);
+}
+
+/** Same for a log LogviewR listed itself: for a local one, only the file really opened is checked. */
+export function locateListedLog(pluginId: string, filePath: string): LocatedLog | null {
+    if (!isRemoteRef(filePath)) {
+        return { path: filePath, originPath: filePath, isAllowedPath: openedPathCheck(pluginId) };
+    }
+    const stored = remoteLogStore.locate(pluginId, filePath);
+    return stored && { ...stored, isAllowedPath: (realPath) => realPath === stored.path };
 }
 
 function isUnderRoots(target: string, roots: string[]): boolean {

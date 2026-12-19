@@ -15,7 +15,7 @@
 import type { LogSourcePlugin } from '../plugins/base/LogSourcePluginInterface.js';
 import { pluginManager } from './pluginManager.js';
 import { logReaderService } from './logReaderService.js';
-import { openedPathCheck } from './logPathGuard.js';
+import { locateListedLog, LogPathDeniedError, openedPathCheck } from './logPathGuard.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { logger } from '../utils/logger.js';
 import { getErrorAnalysisConfig, DEPTH_TO_LINES, type ErrorAnalysisConfig } from '../config/errorAnalysisConfig.js';
@@ -608,16 +608,18 @@ async function analyzeSingleFileNow(
     const logType = 'error';
 
     try {
-        const fileInfo = await logReaderService.getFileInfo(filePath);
+        const located = locateListedLog(pluginId, filePath);
+        if (!located) return { summary: null, error: new LogPathDeniedError().message };
+        const fileInfo = await logReaderService.getFileInfo(located.path);
         if (!fileInfo.exists || !fileInfo.readable) {
             return { summary: null, error: 'File not found or not readable' };
         }
         const fileSize = fileInfo.size;
 
-        const lines = await logReaderService.readLastLines(filePath, ANALYZE_FILE_MAX_LINES, {
+        const lines = await logReaderService.readLastLines(located.path, ANALYZE_FILE_MAX_LINES, {
             encoding: 'utf8',
             readCompressed,
-            isAllowedPath: openedPathCheck(pluginId)
+            isAllowedPath: located.isAllowedPath
         });
 
         const allowStatusCodes = pluginHasHttpStatusCodes(pluginId);

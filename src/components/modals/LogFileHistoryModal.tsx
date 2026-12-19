@@ -9,6 +9,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, FileText, History, Trash2 } from 'lucide-react';
 import { getPluginIcon } from '../../utils/pluginIcons';
+import { MachineBadge } from '../ui/MachineBadge';
 
 export interface LogFileHistoryEntry {
     filePath: string;
@@ -119,6 +120,7 @@ export const LogFileHistoryModal: React.FC<LogFileHistoryModalProps> = ({
                                     <div className="flex-1 min-w-0">
                                         <p className="text-sm font-medium text-gray-200 truncate flex items-center gap-2" title={entry.filePath}>
                                             <span className="truncate">{displayName(entry.filePath)}</span>
+                                            <MachineBadge filePath={entry.filePath} />
                                             <span className="flex-shrink-0 text-xs font-normal text-amber-400/90 bg-amber-500/10 px-1.5 py-0.5 rounded" title="Nombre de fois affiché">
                                                 ×{entry.viewCount ?? 1}
                                             </span>

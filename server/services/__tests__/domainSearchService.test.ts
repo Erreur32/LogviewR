@@ -4,7 +4,11 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { apacheVhost } from '../domainSearchService.js';
+
+process.env.DATABASE_PATH = ':memory:';
+
+// Dynamic import: connection.ts reads DATABASE_PATH at load time (a static one opened the real database).
+const { apacheVhost } = await import('../domainSearchService.js');
 
 describe('apacheVhost', () => {
     it('reads the vhost from access.<domain>.log and error.<domain>.log, rotated or not', () => {

@@ -1,0 +1,248 @@
+/**
+ * Logs received from other machines, read through the log viewer routes: two machines with a log
+ * of the same name never mix, and a reference opens nothing else than the log it was made for.
+ *
+ * Uses Node.js built-in test runner (node:test + node:assert).
+ */
+
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import { WebSocket } from 'ws';
+
+const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'logviewr-remote-')));
+process.env.DATABASE_PATH = ':memory:';
+process.env.NODE_ENV = 'test';
+process.env.REMOTE_LOGS_DIR = dir;
+
+// Dynamic imports: connection.ts reads DATABASE_PATH at load time.
+const { initializeDatabase, closeDatabase } = await import('../../database/connection.js');
+const { authService } = await import('../../services/authService.js');
+const { remoteLogStore } = await import('../../services/remoteLogStore.js');
+const { default: logViewerRoutes } = await import('../log-viewer.js');
+const { logAnalyticsRollupService } = await import('../../services/logAnalyticsRollupService.js');
+const { listLogFiles } = await import('../../mcp/tools/logFileTools.js');
+const { PluginConfigRepository } = await import('../../database/models/PluginConfig.js');
+const { logViewerWebSocket } = await import('../../services/logViewerWebSocket.js');
+const { issueWsTicket } = await import('../../services/wsTicketService.js');
+const { routeWebSocketUpgrades } = await import('../../utils/wsUpgrade.js');
+
+const PW = 'dummy-pass-1';
+const DAY = '2026-12-19';
+const line = (page: string): string => `192.0.2.1 - - [19/Dec/2026:10:00:00 +0100] "GET ${page} HTTP/1.1" 200 12 "-" "test"\n`;
+
+describe('logs of other machines', () => {
+    let server: http.Server;
+    let base = '';
+    let token = '';
+    const refs: Record<string, string> = {};
+
+    before(async () => {
+        initializeDatabase();
+        await authService.registerFirstAdmin({ username: 'alice', email: 'a@example.test', password: PW });
+        token = (await authService.login('alice', PW)).token;
+        for (const name of ['tower', 'proxmox']) {
+            const machine = remoteLogStore.createMachine(name);
+            const stream = remoteLogStore.createStream({ machineId: machine.id, pluginId: 'nginx', logType: 'access', originPath: '/var/log/nginx/access.log' });
+            remoteLogStore.append(stream.id, DAY, Buffer.from(line(`/from-${name}`)));
+            refs[name] = remoteLogStore.refOf(stream.id, DAY);
+        }
+        const app = express();
+        app.use(express.json());
+        app.use('/api/log-viewer', logViewerRoutes);
+        server = app.listen(0, '127.0.0.1');
+        await new Promise<void>((r) => { server.once('listening', () => r()); });
+        logViewerWebSocket.init();
+        routeWebSocketUpgrades(server, { '/ws/log-viewer': logViewerWebSocket });
+        base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/log-viewer/plugins`;
+    });
+    after(async () => {
+        logViewerWebSocket.close();
+        await new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections(); });
+        closeDatabase();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    async function read(pluginId: string, filePath: string): Promise<{ status: number; urls: (string | undefined)[] }> {
+        const res = await fetch(`${base}/${pluginId}/read-direct`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ filePath, logType: 'access' })
+        });
+        const json = await res.json() as { result?: { logs?: { parsed: { url?: string } }[] } };
+        return { status: res.status, urls: (json.result?.logs ?? []).map((log) => log.parsed.url) };
+    }
+
+    it('names a log by its name on its machine and its day', () => {
+        assert.equal(refs.tower.split('/').pop(), 'access.log.20261219');
+        const machineId = refs.tower.split('/')[2];
+        for (const originPath of ['/var/log/..', '/var/log/', '/var/log/a\nb.log', 'access.log', '/var/log/../x.log']) {
+            assert.throws(() => remoteLogStore.createStream({ machineId, pluginId: 'nginx', logType: 'access', originPath }), /Invalid path/, originPath);
+        }
+    });
+
+    it('reads the log of the machine asked, not the one of the same name', async () => {
+        assert.deepEqual(await read('nginx', refs.tower), { status: 200, urls: ['/from-tower'] });
+        assert.deepEqual(await read('nginx', refs.proxmox), { status: 200, urls: ['/from-proxmox'] });
+    });
+
+    it('refuses a reference of another plugin, an unknown one, and the stored file by its path', async () => {
+        const [, , machineId, streamId] = refs.tower.split('/');
+        const stored = path.join(dir, machineId, streamId, `${DAY}.log`);
+        assert.ok(fs.existsSync(stored));
+        for (const [pluginId, ref] of [
+            ['apache', refs.tower],
+            ['nginx', refs.tower.replace(streamId, '0'.repeat(streamId.length))],
+            ['nginx', refs.tower.replace(machineId, refs.proxmox.split('/')[2])],
+            ['nginx', `/@remote/${machineId}/${streamId}/passwd`],
+            ['nginx', refs.tower.replace('access.log', 'other.log')],
+            ['nginx', stored]
+        ]) {
+            assert.equal((await read(pluginId, ref)).status, 403, `${pluginId} ${ref}`);
+        }
+    });
+
+    async function get<T>(url: string): Promise<T> {
+        const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+        assert.equal(res.status, 200);
+        return (await res.json() as { result: T }).result;
+    }
+
+    it('lists the machines, and the logs of one machine for a plugin', async () => {
+        const { machines } = await get<{ machines: { id: string; name: string }[] }>(base.replace('/plugins', '/machines'));
+        assert.deepEqual(machines.map((m) => m.name), ['proxmox', 'tower']);
+        const tower = machines[1].id;
+        type Listing = { files: { path: string; originPath: string; type: string; size: number; readable: boolean }[] };
+        const { files } = await get<Listing>(`${base}/nginx/files-direct?machine=${tower}`);
+        assert.deepEqual(files.map(({ path: ref, originPath, type, size, readable }) => ({ ref, originPath, type, size, readable })), [
+            { ref: refs.tower, originPath: '/var/log/nginx/access.log', type: 'access', size: line('/from-tower').length, readable: true }
+        ]);
+        assert.deepEqual((await get<Listing>(`${base}/apache/files-direct?machine=${tower}`)).files, []);
+        assert.deepEqual((await get<Listing>(`${base}/nginx/files-direct?machine=unknown`)).files, []);
+    });
+
+    it('searches the logs of every machine, or of one only', async () => {
+        type Match = { filePath: string; fileName: string; content: string; machine?: { id: string; name: string } };
+        const search = async (machineId?: string): Promise<Match[]> => {
+            const res = await fetch(base.replace('/plugins', '/search-all'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ query: 'GET /from-', pluginIds: ['nginx'], machineId })
+            });
+            return (await res.json() as { result: { matches: Match[] } }).result.matches;
+        };
+        const found = (await search()).map((m) => [m.machine?.name, m.filePath, m.fileName]);
+        assert.deepEqual(found, [['proxmox', refs.proxmox, 'access.log.20261219'], ['tower', refs.tower, 'access.log.20261219']]);
+        assert.deepEqual((await search(refs.tower.split('/')[2])).map((m) => m.filePath), [refs.tower]);
+        assert.deepEqual(await search('local'), []);
+    });
+
+    it('follows the log of a machine live', async () => {
+        const ws = new WebSocket(`${base.replace('http', 'ws').replace('/api/log-viewer/plugins', '')}/ws/log-viewer?ticket=${issueWsTicket(token)}`);
+        const streamId = refs.tower.split('/')[3];
+        try {
+            const url = await new Promise<string | undefined>((resolve, reject) => {
+                ws.once('error', reject);
+                ws.on('message', (raw) => {
+                    const message = JSON.parse(String(raw)) as { type: string; message?: string; log?: { url?: string } };
+                    if (message.type === 'connected') {
+                        ws.send(JSON.stringify({ type: 'subscribe', fileId: 'a', pluginId: 'nginx', filePath: refs.tower, logType: 'access' }));
+                    } else if (message.type === 'subscribed') {
+                        // The follow starts just after this answer: lines added later are the ones sent
+                        setTimeout(() => remoteLogStore.append(streamId, DAY, Buffer.from(line('/live'))), 200);
+                    } else if (message.type === 'log-line') {
+                        resolve(message.log?.url);
+                    } else if (message.type === 'error') {
+                        reject(new Error(message.message));
+                    }
+                });
+            });
+            assert.equal(url, '/live');
+        } finally {
+            ws.terminate();
+        }
+    });
+
+    it('analyzes the log of a machine, and says which one', async () => {
+        const analyze = async (filePath: string): Promise<{ status: number; result?: { fileName: string; machine?: string; errorCount: number } }> => {
+            const res = await fetch(base.replace('/plugins', '/error-summary/analyze-file'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ pluginId: 'nginx', filePath })
+            });
+            return { status: res.status, ...await res.json() as object };
+        };
+        const { result } = await analyze(refs.proxmox);
+        assert.deepEqual([result?.fileName, result?.machine, result?.errorCount], ['access.log.20261219', 'proxmox', 0]);
+        assert.equal((await analyze(refs.proxmox.replace('access.log', 'other.log'))).status, 403);
+    });
+
+    it('lists the logs of the machines for MCP', async () => {
+        const listed = await listLogFiles({ pluginId: 'nginx', limit: 100 });
+        assert.ok(listed.ok);
+        const remote = listed.files.filter((file) => file.machine).map((file) => [file.machine?.name, file.path, file.originPath]).sort();
+        assert.deepEqual(remote, [['proxmox', refs.proxmox, '/var/log/nginx/access.log'], ['tower', refs.tower, '/var/log/nginx/access.log']]);
+    });
+
+    it('reads a log with the line format saved for its name on its machine', async () => {
+        PluginConfigRepository.upsert({ pluginId: 'nginx', enabled: true, settings: { customRegex: { '/var/log/nginx/access.log': { regex: '^(?<url>\\S+)', logType: 'access' } } } });
+        // A custom format gives the raw message only, no url
+        assert.equal((await read('nginx', refs.tower)).urls[0], undefined);
+        PluginConfigRepository.upsert({ pluginId: 'nginx', enabled: true, settings: {} });
+        assert.equal((await read('nginx', refs.tower)).urls[0], '/from-tower');
+    });
+
+    it('counts the requests of each machine apart', async () => {
+        const localLogs = path.join(dir, 'local-apache');
+        fs.mkdirSync(localLogs);
+        PluginConfigRepository.upsert({ pluginId: 'apache', enabled: true, settings: { basePath: localLogs } });
+        const now = new Date();
+        const today = now.toISOString().slice(0, 10);
+        const stamp = `${today.slice(8)}/${now.toUTCString().slice(8, 11)}/${today.slice(0, 4)}:00:00:00 +0000`; // midnight: counted on one day only
+        const request = (page: string): Buffer => Buffer.from(line(page).replace(/\[.*\]/, `[${stamp}]`));
+        const tower = refs.tower.split('/')[2];
+        const proxmox = refs.proxmox.split('/')[2];
+        for (const [machineId, pages] of [[tower, ['/t1', '/t2']], [proxmox, ['/p1']]] as const) {
+            const stream = remoteLogStore.createStream({ machineId, pluginId: 'apache', logType: 'access', originPath: '/var/log/apache2/access.shop.example.test.log' });
+            for (const page of pages) remoteLogStore.append(stream.id, today, request(page));
+        }
+        await logAnalyticsRollupService.sync();
+
+        type Top = { key: string }[];
+        const analytics = base.replace('/plugins', '/analytics');
+        const from = `${today}T00:00:00.000Z`;
+        const query = (machine?: string): string => `pluginId=apache&from=${from}&to=${new Date(Date.parse(from) + 86_399_000).toISOString()}${machine ? `&machine=${machine}` : ''}`;
+        const keys = (top: Top): string[] => top.map((item) => item.key).sort();
+        for (const [machine, name, pages] of [[tower, 'tower', ['/t1', '/t2']], [proxmox, 'proxmox', ['/p1']], [undefined, undefined, []]] as const) {
+            const full = await get<{ overview: { totalRequests: number }; machine?: string; top: { urlsWithExtras: { url?: string; key: string }[]; host: Top } }>(`${analytics}?${query(machine)}`);
+            assert.equal(full.overview.totalRequests, pages.length, `full scan ${name}`);
+            if (name) {
+                assert.equal(full.machine, name);
+                assert.deepEqual(keys(full.top.host), ['shop.example.test']);
+            }
+            const stored = await get<{ top: { urls: Top }; coverage: { rollupDates: string[] } }>(`${analytics}/rollup?${query(machine)}`);
+            assert.deepEqual(stored.coverage.rollupDates, [today]);
+            assert.deepEqual(keys(stored.top.urls), [...pages]);
+            const calendar = await get<{ buckets: { count: number }[] }>(`${analytics}/calendar?pluginId=apache&windowDays=7${machine ? `&machine=${machine}` : ''}`);
+            assert.equal(calendar.buckets.reduce((sum, bucket) => sum + bucket.count, 0), pages.length, `calendar ${name}`);
+        }
+        for (const url of [`${analytics}?${query('unknown')}`, `${analytics}/rollup?${query('unknown')}`, `${analytics}/calendar?windowDays=7&machine=unknown`]) {
+            assert.deepEqual(await get(url), { ok: false, error: 'UNKNOWN_MACHINE' });
+        }
+    });
+
+    it('refuses a stored log replaced by a link', async () => {
+        const [, , machineId, streamId] = refs.proxmox.split('/');
+        const stored = path.join(dir, machineId, streamId, `${DAY}.log`);
+        const outside = path.join(dir, 'outside.txt');
+        fs.writeFileSync(outside, line('/outside'));
+        fs.rmSync(stored);
+        fs.symlinkSync(outside, stored);
+        assert.deepEqual(await read('nginx', refs.proxmox), { status: 403, urls: [] });
+    });
+});

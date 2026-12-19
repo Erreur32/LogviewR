@@ -16,6 +16,8 @@ export interface LogFileInfo {
     type: string; // 'access', 'error', 'syslog', etc.
     size: number;
     modified: Date;
+    /** Log received from another machine: where it is there. `path` is then a reference (see remoteLogStore.ts) */
+    originPath?: string;
     /** Set when the file cannot be opened (see server/services/logFileAccess.ts); absent means not checked yet */
     access?: LogFileAccess;
 }

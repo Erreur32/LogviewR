@@ -9,6 +9,7 @@
  * window and lost the days that rotation had already deleted.
  */
 
+import { LOCAL_MACHINE_ID } from './remoteLogStore.js';
 import {
     collectParsedEntries,
     resolveLogSourcePluginIds,
@@ -164,7 +165,7 @@ interface RawScanResult {
  * Reads the raw logs of `rawDays` plugin by plugin, then backfills the past ones (older
  * than yesterday: today and yesterday belong to the rollup timer) into the rollup.
  */
-async function scanRawDays(pluginIds: string[], rawDays: Set<string>, windowEnd: Date): Promise<RawScanResult> {
+async function scanRawDays(pluginIds: string[], rawDays: Set<string>, windowEnd: Date, machineId?: string): Promise<RawScanResult> {
     if (rawDays.size === 0) return { entries: [], filesAnalyzed: 0 };
     const sorted = [...rawDays].sort((a, b) => a.localeCompare(b));
     const from = new Date(`${sorted[0]}T00:00:00Z`);
@@ -177,7 +178,7 @@ async function scanRawDays(pluginIds: string[], rawDays: Set<string>, windowEnd:
     const entries: CalendarRawEntry[] = [];
     let filesAnalyzed = 0;
     for (const pluginId of pluginIds) {
-        const res = await collectParsedEntries([pluginId], from, to, { fileScope: 'all', includeCompressed });
+        const res = await collectParsedEntries([pluginId], from, to, { fileScope: 'all', includeCompressed, machineId });
         filesAnalyzed += res.filesAnalyzed;
         const perDay = new Map<string, ParsedAccessEntry[]>();
         for (const e of res.entries) {
@@ -193,7 +194,7 @@ async function scanRawDays(pluginIds: string[], rawDays: Set<string>, windowEnd:
             }
         }
         for (const day of sorted) {
-            if (day < yesterday) logAnalyticsRollupService.backfillDay(day, pluginId, perDay.get(day) ?? []);
+            if (day < yesterday) logAnalyticsRollupService.backfillDay(day, pluginId, perDay.get(day) ?? [], machineId);
         }
     }
     return { entries, filesAnalyzed };
@@ -203,15 +204,15 @@ async function scanRawDays(pluginIds: string[], rawDays: Set<string>, windowEnd:
  * Calendar heatmap analytics over a sliding window (default 365 days = 12 months).
  * The client syncs `windowDays` with the page's 7d/30d selector.
  */
-export async function getCalendarAnalytics(pluginId?: string, windowDays = 365, liveToday = false): Promise<AnalyticsCalendarResponse> {
+export async function getCalendarAnalytics(pluginId?: string, windowDays = 365, liveToday = false, machineId?: string): Promise<AnalyticsCalendarResponse> {
     const windowEnd = new Date();
     const fromDate = new Date(windowEnd.getTime() - windowDays * DAY_MS);
     const pluginIds = resolveLogSourcePluginIds(pluginId);
 
     const days = listUtcDays(fromDate, windowEnd);
-    const rows = LogAnalyticsRollupService.getCalendarRows(pluginIds, days[0], days.at(-1) ?? days[0]);
+    const rows = LogAnalyticsRollupService.getCalendarRows(pluginIds, days[0], days.at(-1) ?? days[0], machineId);
     const rawDays = daysNeedingRawScan(days, pluginIds, rows, utcDayKey(windowEnd), liveToday);
-    const { entries, filesAnalyzed } = await scanRawDays(pluginIds, rawDays, windowEnd);
+    const { entries, filesAnalyzed } = await scanRawDays(pluginIds, rawDays, windowEnd, machineId);
 
     const { buckets, hourly, visitorsApproximate } = mergeCalendarSources(days, rawDays, rows, entries);
     const grids = buildHourlyGrids(hourly, windowEnd.getTime());
@@ -231,6 +232,7 @@ export async function getCalendarAnalytics(pluginId?: string, windowDays = 365, 
 
 export interface CalendarQueryParams {
     pluginId?: string;
+    machineId?: string;
     windowDays?: number;
     /** Bypass the cache and force a fresh computation. */
     force?: boolean;
@@ -238,20 +240,20 @@ export interface CalendarQueryParams {
 
 let calendarCache: { key: string; result: AnalyticsCalendarResponse; timestamp: number } | null = null;
 
-/** Same as {@link getCalendarAnalytics}, with an in-memory cache (TTL 60 s) keyed by pluginId + windowDays. */
+/** Same as {@link getCalendarAnalytics}, with an in-memory cache (TTL 60 s) keyed by machine, pluginId and windowDays. */
 export async function getCalendarAnalyticsWithMeta(params: CalendarQueryParams): Promise<{
     result: AnalyticsCalendarResponse;
     fromCache: boolean;
     cacheAgeMs: number;
 }> {
     const windowDays = params.windowDays ?? 365;
-    const key = `${params.pluginId ?? 'all'}:${windowDays}`;
+    const key = `${params.machineId ?? LOCAL_MACHINE_ID}:${params.pluginId ?? 'all'}:${windowDays}`;
     const now = Date.now();
     if (!params.force && calendarCache && calendarCache.key === key && (now - calendarCache.timestamp) < CALENDAR_CACHE_TTL_MS) {
         return { result: calendarCache.result, fromCache: true, cacheAgeMs: now - calendarCache.timestamp };
     }
     // A forced refresh also rereads today from the files (its rollup lags up to 15 min)
-    const result = await getCalendarAnalytics(params.pluginId, windowDays, params.force === true);
+    const result = await getCalendarAnalytics(params.pluginId, windowDays, params.force === true, params.machineId);
     calendarCache = { key, result, timestamp: now };
     return { result, fromCache: false, cacheAgeMs: 0 };
 }

@@ -18,6 +18,7 @@ import { AUTO_REFRESH_INTERVALS_MS } from '../../utils/constants';
 import type { PageType } from './Footer';
 import type { LogFileInfo } from '../../types/logViewer';
 import { fetchOsType } from '../../utils/osType';
+import { MachineSelect } from '../ui/MachineSelect';
 
 export type LiveMode = 'off' | 'live' | 'auto';
 
@@ -127,6 +128,8 @@ interface HeaderProps {
   pluginName?: string;
   availableFiles?: LogFileInfo[];
   selectedFilePath?: string;
+  machineId?: string;
+  onMachineChange?: (machineId: string) => void;
   onFileSelect?: (filePath: string, logType: string) => void;
   logType?: string;
   // Log viewer controls
@@ -168,6 +171,8 @@ export const Header: React.FC<HeaderProps> = ({
   pluginName,
   availableFiles = [],
   selectedFilePath,
+  machineId,
+  onMachineChange,
   onFileSelect,
   logType,
   // OS type
@@ -345,6 +350,15 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Active plugin icons (same component in the settings header) */}
       {PLUGIN_ICON_PAGES.has(pageType) && <ActivePluginIcons onPluginClick={onPluginClick} osType={osType} />}
+
+      {/* Kept when the chosen machine has no log for this plugin: the way back to another one */}
+      {pageType === 'log-viewer' && machineId && onMachineChange && (
+        <MachineSelect
+          value={machineId}
+          onChange={onMachineChange}
+          className="px-3 py-2 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg text-theme-primary text-sm"
+        />
+      )}
 
       {/* Log File Selector Button and Filters for LogViewer pages */}
       {pageType === 'log-viewer' && pluginId && availableFiles && availableFiles.length > 0 && (
@@ -614,7 +628,7 @@ export const Header: React.FC<HeaderProps> = ({
           isOpen={isRegexEditorOpen}
           onClose={() => setIsRegexEditorOpen(false)}
           pluginId={pluginId}
-          filePath={selectedFilePath}
+          filePath={availableFiles?.find((f) => f.path === selectedFilePath)?.originPath ?? selectedFilePath}
           logType={logType}
           onSave={() => {
             // Trigger refresh if onRefresh is available

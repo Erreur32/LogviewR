@@ -22,6 +22,7 @@ import { IpContextMenu } from './IpContextMenu.js';
 import { FavoriteStar } from './FavoriteStar.js';
 import { ColumnsMenu } from './ColumnsMenu.js';
 import { findEmptyColumns, getColumnAlign, getColumnLabelKey, resolveVisibleColumns, useColumnOverrides } from './logColumns.js';
+import { LOCAL_MACHINE_ID, machineIdOf } from '../../stores/machinesStore';
 
 interface SortConfig {
     column: string;
@@ -149,7 +150,8 @@ function useNpmDomainForFile(pluginId: string | undefined, selectedFilePath: str
         return () => { cancelled = true; };
     }, [pluginId]);
     return useMemo(() => {
-        if (pluginId !== 'npm' || !selectedFilePath) return null;
+        // The domains known here are those of the NPM of this machine
+        if (pluginId !== 'npm' || !selectedFilePath || machineIdOf(selectedFilePath) !== LOCAL_MACHINE_ID) return null;
         const filename = selectedFilePath.split('/').pop() || '';
         const m = /^proxy-host-([^_]+)_/.exec(filename);
         return m ? (map[m[1]] ?? null) : null;

@@ -14,6 +14,7 @@ import { LOGFILE_HISTORY_KEY, type LogFileHistoryEntry } from '../modals/LogFile
 import { getPluginIcon, getPluginName } from '../../utils/pluginIcons';
 import { useFavoritesStore } from '../../stores/favoritesStore';
 import { FavoriteStar } from '../log-viewer/FavoriteStar';
+import { MachineBadge } from '../ui/MachineBadge';
 
 const MAX_ENTRIES = 10;
 
@@ -138,6 +139,7 @@ export const LogHistoryCard: React.FC<LogHistoryCardProps> = ({ onOpenLog, osTyp
                                     <div className="flex-1 min-w-0">
                                         <p className="text-sm font-medium text-gray-100 truncate flex items-center gap-2" title={entry.filePath}>
                                             <span className="truncate">{displayName(entry.filePath)}</span>
+                                            <MachineBadge filePath={entry.filePath} />
                                             {entry.viewCount !== undefined && (
                                                 <span className="flex-shrink-0 text-[10px] font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded-full" title={t('favorites.viewCount')}>
                                                     ×{entry.viewCount}

@@ -1899,6 +1899,13 @@
       "full": "Guide complet (migration, Home Assistant, FAQ)"
     }
   },
+  "machines": {
+    "select": "Machine",
+    "selectHelp": "Machine dont les logs sont affichés",
+    "local": "Cette machine",
+    "unknown": "Machine inconnue",
+    "badgeHelp": "Machine qui a envoyé ce log"
+  },
   "favorites": {
     "add": "Ajouter aux favoris",
     "remove": "Retirer des favoris",

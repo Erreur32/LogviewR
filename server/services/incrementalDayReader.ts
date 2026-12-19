@@ -15,7 +15,7 @@
 import * as fs from 'node:fs/promises';
 import { logger } from '../utils/logger.js';
 import { readCompleteLines } from './logReaderService.js';
-import { openedPathCheck } from './logPathGuard.js';
+import { locateListedLog, LogPathDeniedError, type LocatedLog } from './logPathGuard.js';
 import {
     accessEntriesFromLines,
     fileHostFor,
@@ -71,9 +71,9 @@ function compact(entries: ParsedAccessEntry[]): ParsedAccessEntry[] {
     }));
 }
 
-async function parseLines(pluginId: string, filePath: string, lines: string[], start: Date, end: Date): Promise<ParsedAccessEntry[]> {
-    const fileHost = await fileHostFor(pluginId, filePath);
-    return compact(accessEntriesFromLines(pluginId, filePath, lines, fileHost, start, end));
+async function parseLines(pluginId: string, file: LogFileInfo, lines: string[], start: Date, end: Date): Promise<ParsedAccessEntry[]> {
+    const fileHost = await fileHostFor(pluginId, file);
+    return compact(accessEntriesFromLines(pluginId, file, lines, fileHost, start, end));
 }
 
 export class IncrementalDayReader {
@@ -113,17 +113,19 @@ export class IncrementalDayReader {
         return this.cache.size;
     }
 
-    /** Access entries of one plugin within [start, end), read incrementally. `label` identifies the day. */
-    async collect(pluginId: string, start: Date, end: Date, label: string): Promise<ParsedAccessEntry[]> {
-        const planned = await planFilesToScan([pluginId], 'all', true, start.getTime() - MTIME_MARGIN_MS);
+    /** Access entries of one plugin on one machine within [start, end), read incrementally. `label` identifies the day. */
+    async collect(pluginId: string, start: Date, end: Date, label: string, machineId?: string): Promise<ParsedAccessEntry[]> {
+        const planned = await planFilesToScan([pluginId], 'all', true, start.getTime() - MTIME_MARGIN_MS, machineId);
         planned.sort((a, b) => a.file.size - b.file.size);
         const all: ParsedAccessEntry[] = [];
         for (const { file, readCompressed } of planned.slice(0, MAX_FILES_TOTAL)) {
             const key = `${label}\0${file.path}`;
             try {
+                const located = locateListedLog(pluginId, file.path);
+                if (!located) throw new LogPathDeniedError();
                 const cached = isCompressedFile(file.path)
                     ? await this.readCompressed(key, pluginId, file, readCompressed, start, end)
-                    : await this.readPlain(key, pluginId, file.path, start, end);
+                    : await this.readPlain(key, pluginId, file, located, start, end);
                 if (!cached) continue;
                 this.touched.add(key);
                 for (const e of cached.entries) all.push(e);
@@ -135,15 +137,15 @@ export class IncrementalDayReader {
         return all;
     }
 
-    private async readPlain(key: string, pluginId: string, filePath: string, start: Date, end: Date): Promise<CachedFile> {
-        const st = await fs.stat(filePath);
+    private async readPlain(key: string, pluginId: string, file: LogFileInfo, located: LocatedLog, start: Date, end: Date): Promise<CachedFile> {
+        const st = await fs.stat(located.path);
         const cached = this.cache.get(key);
         if (cached && cached.ino === st.ino && st.size >= cached.offset) {
             if (st.size > cached.offset) {
                 // A burst larger than a first read keeps only its newest bytes, like a first read
                 const from = Math.max(cached.offset, st.size - FIRST_READ_MAX_BYTES);
-                const { lines, end: offset } = await readCompleteLines(filePath, from, st.size, from > cached.offset, openedPathCheck(pluginId));
-                for (const e of await parseLines(pluginId, filePath, lines, start, end)) cached.entries.push(e);
+                const { lines, end: offset } = await readCompleteLines(located.path, from, st.size, from > cached.offset, located.isAllowedPath);
+                for (const e of await parseLines(pluginId, file, lines, start, end)) cached.entries.push(e);
                 cached.entries = capEntries(cached.entries);
                 cached.offset = offset;
             }
@@ -153,10 +155,10 @@ export class IncrementalDayReader {
         }
         // New, rotated (other inode) or truncated: read from the start, or its last FIRST_READ_MAX_BYTES
         const from = Math.max(0, st.size - FIRST_READ_MAX_BYTES);
-        const { lines, end: offset } = await readCompleteLines(filePath, from, st.size, from > 0, openedPathCheck(pluginId));
+        const { lines, end: offset } = await readCompleteLines(located.path, from, st.size, from > 0, located.isAllowedPath);
         const fresh: CachedFile = {
             ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, offset,
-            entries: capEntries(await parseLines(pluginId, filePath, lines, start, end))
+            entries: capEntries(await parseLines(pluginId, file, lines, start, end))
         };
         this.cache.set(key, fresh);
         return fresh;

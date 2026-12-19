@@ -108,7 +108,7 @@ export async function getHybridAnalytics(
     pluginId: string | undefined,
     fromDate: Date,
     toDate: Date,
-    options?: { live?: boolean; topLimit?: number }
+    options?: { live?: boolean; topLimit?: number; machineId?: string }
 ): Promise<HybridAnalyticsResult> {
     const pluginIds = resolveLogSourcePluginIds(pluginId);
     const topLimit = Math.min(options?.topLimit ?? TOP_LIMIT_DEFAULT, 50);
@@ -125,7 +125,7 @@ export async function getHybridAnalytics(
         };
     }
 
-    const rows = LogAnalyticsRollupService.getDailyStats(pluginId, requestedDays[0], requestedDays.at(-1)!);
+    const rows = LogAnalyticsRollupService.getDailyStats(pluginId, requestedDays[0], requestedDays.at(-1)!, options?.machineId);
     const rowsByDate = new Map<string, DailyStatsRow[]>();
     for (const row of rows) {
         const arr = rowsByDate.get(row.date);
@@ -187,7 +187,8 @@ export async function getHybridAnalytics(
 
         const { entries, filesAnalyzed: filesInRange } = await collectParsedEntries(pluginIds, rangeStart, rangeEnd, {
             fileScope: 'all',
-            includeCompressed: true
+            includeCompressed: true,
+            machineId: options?.machineId
         });
 
         const partOverview = computeOverview(entries, filesInRange);

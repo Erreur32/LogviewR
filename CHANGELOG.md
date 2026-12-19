@@ -5,6 +5,23 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-19
+
+Prepares LogviewR to gather the logs of several machines. The agent that sends them is not available yet: until then, nothing changes on screen.
+
+### For users
+
+- **Update:** the daily statistics table is rebuilt at the first start. The database is copied first, next to it, as `dashboard.db.before-v0.19.0`. To go back to an older version, stop LogviewR and put this copy back in place of `dashboard.db`. Once the new version runs well, you can delete it.
+- **Statistics:** a request logged exactly at midnight (UTC) was counted on two days. It now counts on its own day only.
+
+### Technical
+
+- Logs received from other machines are stored in `data/remote/<machine>/<stream>/<day>.log` and named by a reference, `/@remote/<machine>/<stream>/<name>.<day>`, used wherever a local log uses its path. Only `remoteLogStore.ts` turns a reference into a file, from stored values; the file really opened is checked as for local logs.
+- Log viewer, live tail, search, file analysis, favorites, history, statistics and MCP tools read these logs. A machine selector appears once a machine is known.
+- New `GET /api/log-viewer/machines`; `machine` on `files-direct` and the analytics routes; `machineId` on `search-all` and the MCP tool `log_search`.
+- `log_daily_stats` has one row per day, plugin and machine.
+- Tests: `remoteLogs`, `dailyStatsMigration`. `domainSearchService` no longer opens the development database.
+
 ## [0.18.22] - 2026-12-19
 
 ### For users

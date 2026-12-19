@@ -5,10 +5,12 @@
  * Supports: overview (KPI), timeseries (requests over time), top metrics (URLs, IPs, status, UA, referrers).
  */
 
+import * as path from 'node:path';
 import { pluginManager } from './pluginManager.js';
 import { logParserService } from './logParserService.js';
 import { logReaderService } from './logReaderService.js';
-import { openedPathCheck } from './logPathGuard.js';
+import { locateListedLog, LogPathDeniedError } from './logPathGuard.js';
+import { LOCAL_MACHINE_ID, remoteLogStore } from './remoteLogStore.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import type { LogSourcePlugin, LogFileInfo } from '../plugins/base/LogSourcePluginInterface.js';
 import { logger } from '../utils/logger.js';
@@ -191,7 +193,7 @@ function rotationFamilyKey(filePath: string): string {
 function groupFilesByFamily(files: LogFileInfo[]): LogFileInfo[][] {
     const families = new Map<string, LogFileInfo[]>();
     for (const f of files) {
-        const key = rotationFamilyKey(f.path);
+        const key = rotationFamilyKey(f.originPath ?? f.path);
         const arr = families.get(key);
         if (arr) arr.push(f); else families.set(key, [f]);
     }
@@ -240,7 +242,8 @@ export async function planFilesToScan(
     fileScope: FileScopeOption,
     includeCompressed: boolean,
     /** Skip files last modified before this time (ms), before the per-plugin cap is applied. */
-    modifiedFloor: number | null = null
+    modifiedFloor: number | null = null,
+    machineId: string = LOCAL_MACHINE_ID
 ): Promise<PlannedFile[]> {
     const planned: PlannedFile[] = [];
 
@@ -253,9 +256,9 @@ export async function planFilesToScan(
         const canReadCompressed = includeCompressed && readCompressed;
 
         try {
-            const basePath = getEffectiveBasePath(pluginId, plugin);
-            const patterns = plugin.getDefaultFilePatterns();
-            const scannedFiles = await plugin.scanLogFiles(basePath, patterns);
+            const scannedFiles: LogFileInfo[] = machineId === LOCAL_MACHINE_ID
+                ? await plugin.scanLogFiles(getEffectiveBasePath(pluginId, plugin), plugin.getDefaultFilePatterns())
+                : remoteLogStore.listFiles(machineId, pluginId);
 
             const matchedFiles = scannedFiles.filter(
                 (f) => (f.type || 'access') === 'access' && (canReadCompressed || !isCompressedFile(f.path))
@@ -281,23 +284,28 @@ export async function planFilesToScan(
     return planned;
 }
 
+/** dateTo is excluded: a line at midnight belongs to one day only. */
 function isWithinDateRange(ts: Date | null, dateFrom?: Date, dateTo?: Date): boolean {
     if (dateFrom && ts && ts < dateFrom) return false;
-    if (dateTo && ts && ts > dateTo) return false;
+    if (dateTo && ts && ts >= dateTo) return false;
     return true;
 }
 
+/** What a log is called: here, and on its machine when it comes from another one */
+type NamedLog = Pick<LogFileInfo, 'path' | 'originPath'>;
+
 /** Vhost used for lines without a host field (Apache combined, Nginx default): Apache config, else the file name. */
-export async function fileHostFor(pluginId: string, filePath: string): Promise<string | undefined> {
+export async function fileHostFor(pluginId: string, file: NamedLog): Promise<string | undefined> {
     if (pluginId !== 'apache' && pluginId !== 'nginx') return undefined;
-    const vhost = pluginId === 'apache' ? (await apacheVhostsByLogFile()).get(baseLogName(filePath)) : undefined;
-    return vhost?.serverName ?? extractVhostFromLogPath(filePath);
+    // The Apache config read here is the one of this machine
+    const vhost = pluginId === 'apache' && !file.originPath ? (await apacheVhostsByLogFile()).get(baseLogName(file.path)) : undefined;
+    return vhost?.serverName ?? extractVhostFromLogPath(file.originPath ?? file.path);
 }
 
 /** Parses raw access-log lines of one file into entries within [dateFrom, dateTo]. */
 export function accessEntriesFromLines(
     pluginId: string,
-    filePath: string,
+    file: NamedLog,
     lines: Iterable<string>,
     fileHost: string | undefined,
     dateFrom?: Date,
@@ -305,7 +313,7 @@ export function accessEntriesFromLines(
 ): ParsedAccessEntry[] {
     const entries: ParsedAccessEntry[] = [];
     for (const line of lines) {
-        const parsed = logParserService.parseLogLine(pluginId, line, 'access', filePath);
+        const parsed = logParserService.parseLogLine(pluginId, line, 'access', file.originPath ?? file.path);
         if (!parsed) continue;
         const p = parsed as ParsedAccessEntry;
         if (!hasAccessFields(p)) continue;
@@ -326,7 +334,7 @@ export function accessEntriesFromLines(
             protocol: ext.protocol,
             timestamp: p.timestamp,
             responseTime: typeof ext.responseTime === 'number' ? ext.responseTime : undefined,
-            file: filePath
+            file: file.path
         });
     }
     return entries;
@@ -341,12 +349,14 @@ export async function parsePlannedFile(
     dateFrom?: Date,
     dateTo?: Date
 ): Promise<ParsedAccessEntry[]> {
-    const fileHost = await fileHostFor(pluginId, file.path);
-    const lines = await logReaderService.readLastLines(file.path, tailCap, {
+    const located = locateListedLog(pluginId, file.path);
+    if (!located) throw new LogPathDeniedError();
+    const fileHost = await fileHostFor(pluginId, file);
+    const lines = await logReaderService.readLastLines(located.path, tailCap, {
         readCompressed: readCompressed && isCompressedFile(file.path),
-        isAllowedPath: openedPathCheck(pluginId)
+        isAllowedPath: located.isAllowedPath
     });
-    return accessEntriesFromLines(pluginId, file.path, lines.map((l) => l.line), fileHost, dateFrom, dateTo);
+    return accessEntriesFromLines(pluginId, file, lines.map((l) => l.line), fileHost, dateFrom, dateTo);
 }
 
 /**
@@ -359,7 +369,7 @@ export async function collectParsedEntries(
     pluginIds: string[],
     dateFrom?: Date,
     dateTo?: Date,
-    options?: { fileScope?: FileScopeOption; includeCompressed?: boolean; onProgress?: (event: LogAnalyticsProgressEvent) => void }
+    options?: { fileScope?: FileScopeOption; includeCompressed?: boolean; machineId?: string; onProgress?: (event: LogAnalyticsProgressEvent) => void }
 ): Promise<{ entries: ParsedAccessEntry[]; filesAnalyzed: number }> {
     const allEntries: ParsedAccessEntry[] = [];
     let filesAnalyzed = 0;
@@ -372,7 +382,7 @@ export async function collectParsedEntries(
     // the files that matter (NPM keeps 1500 files; the cap used to keep only the smallest ones).
     // One hour of margin for clock or timezone drift.
     const modifiedFloor = dateFrom ? dateFrom.getTime() - MTIME_MARGIN_MS : null;
-    const planned = await planFilesToScan(pluginIds, fileScope, includeCompressed, modifiedFloor);
+    const planned = await planFilesToScan(pluginIds, fileScope, includeCompressed, modifiedFloor, options?.machineId);
 
     // Process smallest files first across all plugins: cheap files finish fast so the
     // progress UI fills up quickly instead of stalling on the very first large file.
@@ -382,7 +392,7 @@ export async function collectParsedEntries(
         type: 'init',
         files: planned.map((p) => ({
             pluginId: p.pluginId,
-            fileName: p.file.path.split('/').pop() ?? p.file.path,
+            fileName: path.basename(p.file.path),
             sizeBytes: p.file.size
         }))
     });
@@ -392,7 +402,7 @@ export async function collectParsedEntries(
     for (const { pluginId, file, readCompressed } of planned) {
         if (filesAnalyzed >= MAX_FILES_TOTAL) break;
 
-        const fileName = file.path.split('/').pop() ?? file.path;
+        const fileName = path.basename(file.path);
         try {
             onProgress?.({ type: 'update', pluginId, fileName, status: 'reading' });
             // Tail from the end of the file: recent entries come first, which matches
@@ -1165,6 +1175,7 @@ export async function getAllAnalytics(
         topLimit?: number;
         fileScope?: FileScopeOption;
         includeCompressed?: boolean;
+        machineId?: string;
         onProgress?: (event: LogAnalyticsProgressEvent) => void;
     }
 ): Promise<AnalyticsResult> {
@@ -1182,6 +1193,7 @@ export async function getAllAnalytics(
         {
             fileScope: options?.fileScope ?? 'all',
             includeCompressed: effectiveIncludeCompressed,
+            machineId: options?.machineId,
             onProgress: options?.onProgress
         }
     );
@@ -1219,6 +1231,8 @@ export async function getAllAnalytics(
 
 export interface AnalyticsQueryParams {
     pluginId?: string;
+    /** Machine whose logs are counted (default: the one LogviewR runs on) */
+    machineId?: string;
     fromDate?: Date;
     toDate?: Date;
     bucket?: 'minute' | 'hour' | 'day';
@@ -1232,6 +1246,7 @@ export interface AnalyticsQueryParams {
 function buildAnalyticsCacheKey(params: AnalyticsQueryParams): string {
     return JSON.stringify({
         pluginId: params.pluginId ?? 'all',
+        machineId: params.machineId ?? LOCAL_MACHINE_ID,
         fromDate: params.fromDate?.toISOString() ?? null,
         toDate: params.toDate?.toISOString() ?? null,
         bucket: params.bucket ?? 'hour',
@@ -1262,6 +1277,7 @@ export async function getAllAnalyticsWithMeta(params: AnalyticsQueryParams): Pro
         topLimit: params.topLimit,
         fileScope: params.fileScope,
         includeCompressed: params.includeCompressed,
+        machineId: params.machineId,
         onProgress: (event) => handleLogAnalyticsProgressEvent(scanToken, event)
     });
     handleLogAnalyticsProgressEvent(scanToken, { type: 'aggregating' });

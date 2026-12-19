@@ -1900,6 +1900,13 @@
       "full": "Full guide (migration, Home Assistant, FAQ)"
     }
   },
+  "machines": {
+    "select": "Machine",
+    "selectHelp": "Machine whose logs are shown",
+    "local": "This machine",
+    "unknown": "Unknown machine",
+    "badgeHelp": "Machine that sent this log"
+  },
   "favorites": {
     "add": "Add to favorites",
     "remove": "Remove from favorites",

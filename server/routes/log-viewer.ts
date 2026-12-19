@@ -5,7 +5,7 @@
  */
 
 import { checkLogFileAccess } from '../services/logFileAccess.js';
-import { Router, type Response } from 'express';
+import { Router, type Request, type Response } from 'express';
 import expressRateLimit from 'express-rate-limit';
 import * as fs from 'node:fs/promises';
 import * as fsSync from 'node:fs';
@@ -23,7 +23,8 @@ import { compileSafeRegex } from '../utils/safeRegex.js';
 import { AppConfigRepository } from '../database/models/AppConfig.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { sanitizeClientPatterns } from '../utils/globToRegex.js';
-import { allowedLogRoots, isPathUnderRoots, LogPathDeniedError, openedPathCheck } from '../services/logPathGuard.js';
+import { allowedLogRoots, isPathUnderRoots, locateLog, LogPathDeniedError, openedPathCheck } from '../services/logPathGuard.js';
+import { LOCAL_MACHINE_ID, remoteLogStore, type Machine } from '../services/remoteLogStore.js';
 import { searchDomains } from '../services/domainSearchService.js';
 import { resolveClientIp } from '../utils/clientIp.js';
 import { generateRegexFromLogLine } from '../services/regexGeneratorService.js';
@@ -571,7 +572,8 @@ router.post('/plugins/:pluginId/read-direct', async (req, res) => {
             return res.status(400).json({ error: `Plugin ${pluginId} does not implement LogSourcePlugin` });
         }
 
-        if (!isPathUnderRoots(filePath as string, allowedLogRoots(pluginId, plugin))) {
+        const located = locateLog(pluginId, filePath as string);
+        if (!located) {
             return res.status(403).json({ error: new LogPathDeniedError().message });
         }
 
@@ -584,12 +586,13 @@ router.post('/plugins/:pluginId/read-direct', async (req, res) => {
         // Parse log file directly
         const { entries, olderCursor } = await logParserService.parseLogPage({
             pluginId,
-            filePath,
+            filePath: located.path,
+            originPath: located.originPath,
             logType,
             maxLines: pageMaxLines(maxLines),
             before: typeof before === 'string' ? before : undefined,
             readCompressed,
-            isAllowedPath: openedPathCheck(pluginId)
+            isAllowedPath: located.isAllowedPath
         });
 
         logger.info('LogViewer', `[read-direct] Parsed ${entries.length} log entries from ${filePath}`);
@@ -672,7 +675,8 @@ router.post('/plugins/:pluginId/read-raw', async (req, res) => {
             return res.status(400).json({ error: `Plugin ${pluginId} does not implement LogSourcePlugin` });
         }
 
-        if (!isPathUnderRoots(filePath as string, allowedLogRoots(pluginId, plugin))) {
+        const located = locateLog(pluginId, filePath as string);
+        if (!located) {
             return res.status(403).json({ error: new LogPathDeniedError().message });
         }
 
@@ -681,12 +685,12 @@ router.post('/plugins/:pluginId/read-raw', async (req, res) => {
         const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
 
         // Read raw log lines
-        const { lines, olderCursor } = await logReaderService.readLogPage(filePath, {
+        const { lines, olderCursor } = await logReaderService.readLogPage(located.path, {
             maxLines: pageMaxLines(maxLines),
             before: typeof before === 'string' ? before : undefined,
             encoding: 'utf8',
             readCompressed,
-            isAllowedPath: openedPathCheck(pluginId)
+            isAllowedPath: located.isAllowedPath
         });
 
         logger.info('LogViewer', `[read-raw] Read ${lines.length} raw log lines from ${filePath}`);
@@ -711,6 +715,14 @@ router.post('/plugins/:pluginId/read-raw', async (req, res) => {
             message: error instanceof Error ? error.message : String(error)
         });
     }
+});
+
+/**
+ * GET /api/log-viewer/machines
+ * Machines that send their logs (the one LogviewR runs on is not listed)
+ */
+router.get('/machines', (_req, res) => {
+    res.json({ success: true, result: { machines: remoteLogStore.listMachines() } });
 });
 
 /**
@@ -740,6 +752,12 @@ router.get('/plugins/:pluginId/files-direct', async (req, res) => {
         // Get readCompressed setting from plugin configuration
         const pluginConfig = PluginConfigRepository.findByPluginId(pluginId);
         const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
+
+        if (typeof req.query.machine === 'string') {
+            const files = remoteLogStore.listFiles(req.query.machine, pluginId)
+                .map((file) => ({ ...file, readable: true, access: 'ok' }));
+            return res.json({ success: true, result: { pluginId, machine: req.query.machine, files } });
+        }
 
         // Use base path from query, then from saved plugin config, then plugin default (fixes Docker: LogViewer page does not send basePath)
         const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath as string, req);
@@ -838,8 +856,7 @@ router.post('/error-summary/analyze-file', async (req, res) => {
             return;
         }
         validatePathSafe(filePath);
-        const plugin = pluginManager.getPlugin(pluginId);
-        if (!plugin || !isLogSourcePlugin(plugin) || !isPathUnderRoots(filePath, allowedLogRoots(pluginId, plugin))) {
+        if (!locateLog(pluginId, filePath)) {
             res.status(403).json({ success: false, error: new LogPathDeniedError().message });
             return;
         }
@@ -848,6 +865,11 @@ router.post('/error-summary/analyze-file', async (req, res) => {
         const { summary, error } = await analyzeSingleFile(pluginId, filePath, readCompressed);
         if (error) {
             res.json({ success: false, error });
+            return;
+        }
+        const sender = remoteLogStore.machineOf(filePath);
+        if (summary && sender) {
+            res.json({ success: true, result: { ...summary, machine: sender.name } });
             return;
         }
         res.json({ success: true, result: summary ? (await withFileDomains([summary]))[0] : summary });
@@ -863,13 +885,14 @@ router.post('/error-summary/analyze-file', async (req, res) => {
 /**
  * POST /api/log-viewer/search-all
  * Search across all active log files from enabled plugins.
- * Body: { query, pluginIds?, caseSensitive?, useRegex?, includeCompressed?, maxResults?, maxLinesPerFile? }
+ * Body: { query, pluginIds?, machineId?, caseSensitive?, useRegex?, includeCompressed?, maxResults?, maxLinesPerFile? }
  */
 router.post('/search-all', async (req, res) => {
     try {
-        const { query, pluginIds, caseSensitive, useRegex, includeCompressed, maxResults, maxLinesPerFile } = req.body as {
+        const { query, pluginIds, machineId, caseSensitive, useRegex, includeCompressed, maxResults, maxLinesPerFile } = req.body as {
             query?: string;
             pluginIds?: string[];
+            machineId?: string;
             caseSensitive?: boolean;
             useRegex?: boolean;
             includeCompressed?: boolean;
@@ -879,6 +902,7 @@ router.post('/search-all', async (req, res) => {
         const result = await searchAllLogs({
             query: query ?? '',
             pluginIds: Array.isArray(pluginIds) ? pluginIds : undefined,
+            machineId: typeof machineId === 'string' ? machineId : undefined,
             caseSensitive: !!caseSensitive,
             useRegex: !!useRegex,
             includeCompressed: !!includeCompressed,
@@ -1514,6 +1538,7 @@ router.get('/largest-files', async (req, res) => {
  *
  * Query params:
  * - pluginId: optional, filter by plugin (npm, apache, all) or omit for all
+ * - machine: optional, id of the machine whose logs are counted (default: the one LogviewR runs on)
  * - from: optional ISO date string
  * - to: optional ISO date string
  * - bucket: optional, 'minute' | 'hour' | 'day' (default: hour)
@@ -1546,11 +1571,26 @@ function parseAnalyticsQuery(query: Record<string, unknown>) {
     };
 }
 
+/**
+ * Machine of a statistics request: null for the one LogviewR runs on. Answers the request and
+ * returns undefined when it is unknown (its days would be stored as "nothing found").
+ */
+function requestedMachine(req: Request, res: Response): Machine | null | undefined {
+    const id = req.query.machine;
+    if (id === undefined || id === LOCAL_MACHINE_ID) return null;
+    const machine = typeof id === 'string' ? remoteLogStore.findMachine(id) : undefined;
+    if (!machine) res.json({ success: true, result: { ok: false, error: 'UNKNOWN_MACHINE' } });
+    return machine;
+}
+
 router.get('/analytics', async (req, res) => {
     try {
+        const remote = requestedMachine(req, res);
+        if (remote === undefined) return;
         const q = parseAnalyticsQuery(req.query as Record<string, unknown>);
         const { result, fromCache, cacheAgeMs } = await getAllAnalyticsWithMeta({
             pluginId: q.pluginId,
+            machineId: remote?.id,
             fromDate: q.fromDate,
             toDate: q.toDate,
             bucket: q.bucket,
@@ -1561,7 +1601,7 @@ router.get('/analytics', async (req, res) => {
         });
 
         // Name of the machine the logs come from, shown in the page header
-        const machine = await readHostHostname(runningInDocker());
+        const machine = remote?.name ?? await readHostHostname(runningInDocker());
         res.json({ success: true, result: { ...result, fromCache, cacheAgeMs, machine } });
     } catch (error) {
         logger.error('LogViewer', 'Error getting analytics:', error);
@@ -1592,10 +1632,13 @@ router.get('/analytics/progress', (req, res) => {
  */
 router.get('/analytics/calendar', async (req, res) => {
     try {
+        const remote = requestedMachine(req, res);
+        if (remote === undefined) return;
         const { pluginId, windowDays, force } = req.query as { pluginId?: string; windowDays?: string; force?: string };
         const parsedWindow = windowDays ? Math.max(7, Math.min(Number.parseInt(windowDays, 10) || 365, 730)) : 365;
         const { result, fromCache, cacheAgeMs } = await getCalendarAnalyticsWithMeta({
             pluginId,
+            machineId: remote?.id,
             windowDays: parsedWindow,
             force: force === 'true' || force === '1'
         });
@@ -1621,12 +1664,15 @@ router.get('/analytics/calendar', async (req, res) => {
  *
  * Query params:
  * - pluginId: optional, filter by plugin (npm, apache, all) or omit for all
+ * - machine: optional, id of the machine whose logs are counted (default: the one LogviewR runs on)
  * - from/to: optional ISO date strings (default: last 30 days)
  * - live: optional 'true'/'1' — re-scan today instead of reading its (up to 15 min stale) rollup row
  * - topLimit: optional, max items per top list (default 20, max 50)
  */
 router.get('/analytics/rollup', async (req, res) => {
     try {
+        const remote = requestedMachine(req, res);
+        if (remote === undefined) return;
         const { pluginId, from, to, live, topLimit } = req.query as {
             pluginId?: string; from?: string; to?: string; live?: string; topLimit?: string;
         };
@@ -1649,6 +1695,7 @@ router.get('/analytics/rollup', async (req, res) => {
         const parsedTopLimit = topLimit ? Number.parseInt(topLimit, 10) : undefined;
         const result = await getHybridAnalytics(pluginId, fromDate, toDate, {
             live: live === 'true' || live === '1',
+            machineId: remote?.id,
             topLimit: parsedTopLimit && parsedTopLimit > 0 ? parsedTopLimit : undefined
         });
         res.json({ success: true, result });
@@ -2350,7 +2397,8 @@ router.post('/plugins/:pluginId/detect-format', async (req, res) => {
         }
 
         validatePathSafe(filePath);
-        if (!isPathUnderRoots(filePath, allowedLogRoots(pluginId, plugin))) {
+        const located = locateLog(pluginId, filePath);
+        if (!located) {
             return res.status(403).json({ error: new LogPathDeniedError().message });
         }
 
@@ -2358,15 +2406,15 @@ router.post('/plugins/:pluginId/detect-format', async (req, res) => {
         if (pluginId === 'host-system') {
             const { detectLogFormat, validateDetectedFormat } = await import('../plugins/host-system/LogFormatDetector.js');
             
-            const isAllowedPath = openedPathCheck(pluginId);
-            const detectedFormat = await detectLogFormat(filePath, detectSampleSize(sampleSize), isAllowedPath);
+            const { isAllowedPath } = located;
+            const detectedFormat = await detectLogFormat(located.path, detectSampleSize(sampleSize), isAllowedPath);
             
             if (!detectedFormat) {
                 return res.status(404).json({ error: 'Could not detect format' });
             }
 
             // Validate the detected format
-            const isValidated = await validateDetectedFormat(filePath, detectedFormat, 100, isAllowedPath);
+            const isValidated = await validateDetectedFormat(located.path, detectedFormat, 100, isAllowedPath);
 
             res.json({
                 success: true,
@@ -2382,7 +2430,7 @@ router.post('/plugins/:pluginId/detect-format', async (req, res) => {
             });
         } else {
             // For other plugins, return format based on logType detection
-            const logType = (plugin as any).determineLogType?.(filePath) || 'custom';
+            const logType = (plugin as any).determineLogType?.(located.originPath) || 'custom';
             res.json({
                 success: true,
                 result: {

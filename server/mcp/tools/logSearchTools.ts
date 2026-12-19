@@ -33,13 +33,14 @@ export function registerLogSearchTools(server: McpServer): void {
                 query: z.string().min(1),
                 // Bounded: zod reports one issue per failing element with no cap (SNYK-JS-ZOD-20510278).
                 pluginIds: z.array(z.string().max(64)).max(20).optional(),
+                machineId: z.string().max(64).optional().describe('Only the logs of this machine (id from log_list_files, "local" for the one LogviewR runs on). Default: all machines.'),
                 caseSensitive: z.boolean().optional(),
                 useRegex: z.boolean().optional(),
                 maxResults: z.number().int().positive().max(500).optional(),
             },
         },
-        withMcpGuard(async ({ query, pluginIds, caseSensitive, useRegex, maxResults }) => {
-            const result = await searchAllLogs({ query, pluginIds, caseSensitive, useRegex, maxResults });
+        withMcpGuard(async ({ query, pluginIds, machineId, caseSensitive, useRegex, maxResults }) => {
+            const result = await searchAllLogs({ query, pluginIds, machineId, caseSensitive, useRegex, maxResults });
             return untrustedJsonResult(result);
         })
     );
