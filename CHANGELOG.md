@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- The link goes one way: LogviewR cannot ask an agent anything. The agent trusts one certificate by its fingerprint, does not run as root, and hides the usual secrets of log lines before sending them.
+- The link goes one way: LogviewR cannot ask an agent anything. The agent trusts one certificate only, given in its install command, does not run as root, and hides the usual secrets of log lines before sending them.
 - The receiver is a separate container: it sees the received logs only, neither the host files nor the LogviewR database.
 - The agent files of a release are signed (Ed25519) with a key kept outside GitHub. The installer checks them and refuses an older version.
 

@@ -3,6 +3,7 @@
  * agent or by LogviewR.
  */
 
+import { X509Certificate } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
@@ -12,10 +13,15 @@ const REFUSED_NAME_RE = /^(?:wtmp|btmp|lastlog|faillog)\b|\.(?:gz|xz|bz2|zst|zip
 
 const configSchema = z.strictObject({
     server: z.url({ protocol: /^https$/ }).transform((text) => new URL(text)),
-    fingerprint: z.string()
-        .transform((text) => text.toUpperCase().replaceAll(/[^0-9A-F]/g, ''))
-        .refine((hex) => hex.length === 64, 'not a SHA-256 fingerprint')
-        .transform((hex) => (hex.match(/../g) ?? []).join(':')),
+    /** Of the receiver, base64: the only one trusted */
+    certificate: z.base64().transform((text, context) => {
+        try {
+            return new X509Certificate(Buffer.from(text, 'base64'));
+        } catch {
+            context.addIssue('not a certificate');
+            return z.NEVER;
+        }
+    }),
     journald: z.boolean().default(false),
     logs: z.array(z.strictObject({
         plugin: z.enum(['host-system', 'apache', 'npm', 'nginx']),

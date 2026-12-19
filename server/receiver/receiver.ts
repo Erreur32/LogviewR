@@ -118,6 +118,12 @@ async function append(req: IncomingMessage, address: string, failures: Failures)
     return { position: result.position };
 }
 
+async function route(req: IncomingMessage, address: string, failures: Failures): Promise<object> {
+    if (req.method === 'POST' && req.url === '/v1/enroll') return enroll(req, address, failures);
+    if (req.method === 'POST' && req.url === '/v1/append') return append(req, address, failures);
+    throw new Refused(404, 'NOT_FOUND');
+}
+
 function answer(req: IncomingMessage, res: ServerResponse, status: number, body: object): void {
     // The rest of a refused body is not read: the connection ends with the answer
     if (!req.complete) res.setHeader('Connection', 'close');
@@ -127,13 +133,10 @@ function answer(req: IncomingMessage, res: ServerResponse, status: number, body:
 
 export function createReceiver<S extends Server>(createServer: (handler: RequestListener) => S): S {
     const failures = new Failures();
-    const routes = new Map([['/v1/enroll', enroll], ['/v1/append', append]]);
-
     const server = createServer((req, res) => {
-        const route = req.method === 'POST' ? routes.get(req.url ?? '') : undefined;
         // The address of the connection: X-Forwarded-* headers are never read here
         const address = req.socket.remoteAddress ?? '';
-        (route ? route(req, address, failures) : Promise.reject(new Refused(404, 'NOT_FOUND')))
+        route(req, address, failures)
             .then((body) => answer(req, res, 200, body))
             .catch((error: unknown) => {
                 if (res.headersSent || res.destroyed) return;

@@ -1,12 +1,11 @@
 /**
- * The agent's side of the connection: it trusts one certificate, the one whose SHA-256 fingerprint
- * is in its settings, and sends nothing before checking it. Same method as BanviewR (agentPin.ts).
+ * The agent's side of the connection: it trusts one certificate, the one in its settings, and
+ * nothing else: no public authority, and no name to check.
  */
 
-import { X509Certificate } from 'node:crypto';
+import type { X509Certificate } from 'node:crypto';
 import { request } from 'node:https';
-import { isIP } from 'node:net';
-import { connect, type PeerCertificate } from 'node:tls';
+import type { PeerCertificate } from 'node:tls';
 
 const TIMEOUT_MS = 60_000;
 const MAX_ANSWER_BYTES = 4096;
@@ -20,20 +19,18 @@ export interface Answer {
 export class ReceiverUnavailableError extends Error {}
 
 export class ReceiverClient {
-    private cert: string | null = null;
-
-    constructor(private readonly server: URL, private readonly fingerprint: string) {}
+    constructor(private readonly server: URL, private readonly certificate: X509Certificate) {}
 
     async post(route: string, headers: Record<string, string>, body: Buffer): Promise<Answer> {
         try {
-            this.cert ??= await this.fetchCertificate();
-            return await this.send(route, headers, body, this.cert);
+            return await this.send(route, headers, body);
         } catch (error) {
-            throw new ReceiverUnavailableError(error instanceof Error ? error.message : String(error));
+            const { code = '', message } = error as NodeJS.ErrnoException;
+            throw new ReceiverUnavailableError(/CERT|SIGNATURE/.test(code) ? `This is not the expected server (${code})` : message);
         }
     }
 
-    private send(route: string, headers: Record<string, string>, body: Buffer, ca: string): Promise<Answer> {
+    private send(route: string, headers: Record<string, string>, body: Buffer): Promise<Answer> {
         return new Promise((resolve, reject) => {
             const req = request(new URL(route, this.server), {
                 method: 'POST',
@@ -42,9 +39,9 @@ export class ReceiverClient {
                 signal: AbortSignal.timeout(2 * TIMEOUT_MS),
                 agent: false,
                 minVersion: 'TLSv1.3',
-                ca,
+                ca: this.certificate.toString(),
                 checkServerIdentity: (_host: string, cert: PeerCertificate) =>
-                    cert.fingerprint256 === this.fingerprint ? undefined : new Error('The certificate of the server changed')
+                    cert.fingerprint256 === this.certificate.fingerprint256 ? undefined : new Error('This is not the expected server')
             }, (res) => {
                 let text = '';
                 res.setEncoding('utf8');
@@ -65,28 +62,6 @@ export class ReceiverClient {
             req.on('timeout', () => req.destroy(new Error('Timeout')));
             req.on('error', reject);
             req.end(body);
-        });
-    }
-
-    /** Reads the certificate the server shows, kept only if it is the expected one. */
-    private fetchCertificate(): Promise<string> {
-        const host = this.server.hostname.replace(/^\[(.*)\]$/, '$1');
-        return new Promise((resolve, reject) => {
-            const socket = connect({
-                host,
-                port: Number(this.server.port) || 443,
-                servername: isIP(host) ? undefined : host,
-                minVersion: 'TLSv1.3',
-                rejectUnauthorized: false // nothing is sent here, and the fingerprint is checked just below
-            });
-            socket.setTimeout(TIMEOUT_MS, () => socket.destroy(new Error('Timeout')));
-            socket.once('error', reject);
-            socket.once('secureConnect', () => {
-                const cert = socket.getPeerCertificate();
-                socket.destroy();
-                if (cert.fingerprint256 === this.fingerprint) resolve(new X509Certificate(cert.raw).toString());
-                else reject(new Error(`This is not the expected server: its certificate is ${cert.fingerprint256}`));
-            });
         });
     }
 }

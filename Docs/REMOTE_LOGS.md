@@ -6,7 +6,7 @@ A small agent on each machine sends a copy of its logs to LogviewR. You read, se
 
 - The link goes one way: the agent sends, and LogviewR cannot ask it anything. Nothing listens on the machine.
 - The agent does not run as root, and only reads the logs listed in its settings.
-- The link is encrypted. The agent accepts one server only, known by the fingerprint of its certificate.
+- The link is encrypted. The agent accepts one server only, known by its certificate, which is in the install command.
 - Each machine has its own secret, that you can refuse at any time.
 
 ## 1. Start the receiver

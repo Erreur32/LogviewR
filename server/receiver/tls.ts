@@ -1,6 +1,6 @@
 /**
  * Certificate of the receiver, made by LogviewR itself: agents reach it by IP and trust this one
- * only, by its SHA-256 fingerprint (pinning). Same method as BanviewR (agentTls.ts).
+ * only, given by their install command (pinning). Same certificate as BanviewR (agentTls.ts).
  */
 
 import { generateKeyPairSync, randomBytes, sign, X509Certificate } from 'node:crypto';
@@ -70,11 +70,10 @@ export interface ReceiverTls {
 
 const pemFile = (): string => path.join(remoteLogsDirectory(), 'tls', 'receiver.pem');
 const certOf = (pem: string): string => pem.slice(pem.indexOf('-----BEGIN CERTIFICATE-----'));
-const fingerprintOf = (cert: string): string => new X509Certificate(cert).fingerprint256;
 
-/** For the pages of LogviewR: null while the receiver, the only one to make the certificate, has never started. */
-export function readReceiverFingerprint(): string | null {
-    return fs.existsSync(pemFile()) ? fingerprintOf(certOf(fs.readFileSync(pemFile(), 'utf8'))) : null;
+/** In base64, for the install command: null while the receiver, the only one to make the certificate, has never started. */
+export function readReceiverCertificate(): string | null {
+    return fs.existsSync(pemFile()) ? new X509Certificate(certOf(fs.readFileSync(pemFile(), 'utf8'))).raw.toString('base64') : null;
 }
 
 /** Made on the first start, then kept with the received logs: a new one cuts every agent off. */
@@ -88,5 +87,5 @@ export function loadReceiverTls(): ReceiverTls {
     }
     const pem = fs.readFileSync(file, 'utf8');
     const cert = certOf(pem);
-    return { key: pem.slice(0, -cert.length), cert, fingerprint: fingerprintOf(cert) };
+    return { key: pem.slice(0, -cert.length), cert, fingerprint: new X509Certificate(cert).fingerprint256 };
 }

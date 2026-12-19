@@ -1,7 +1,7 @@
 /**
  * Machines that send their logs to LogviewR (administrators only).
  *
- * /api/machines              GET     machines, fingerprint of the receiver, hash of the agent installer
+ * /api/machines              GET     machines, certificate of the receiver, hash of the agent installer
  * /api/machines/code         POST    { name } one-time code, 15 minutes, for a new machine or a known one
  * /api/machines/:id/revoke   POST    refuses what the machine sends from now on, its logs stay
  * /api/machines/:id          DELETE  removes the machine, its logs and its statistics
@@ -15,7 +15,7 @@ import { getDatabase } from '../database/connection.js';
 import { requireAdmin, requireAuth, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { autoLog } from '../middleware/loggingMiddleware.js';
-import { readReceiverFingerprint } from '../receiver/tls.js';
+import { readReceiverCertificate } from '../receiver/tls.js';
 import { remoteAgents } from '../services/remoteAgents.js';
 import { remoteLogStore } from '../services/remoteLogStore.js';
 import { resolveClientIp } from '../utils/clientIp.js';
@@ -41,7 +41,7 @@ router.use(requireAuth, requireAdmin);
 
 router.get('/', asyncHandler(async (_req: AuthenticatedRequest, res) => {
     const machines = remoteAgents.list().map((machine) => ({ ...machine, ...remoteLogStore.usageOf(machine.id) }));
-    res.json({ success: true, result: { ok: true, fingerprint: readReceiverFingerprint(), installerSha256: INSTALLER_SHA256, machines } });
+    res.json({ success: true, result: { ok: true, certificate: readReceiverCertificate(), installerSha256: INSTALLER_SHA256, machines } });
 }));
 
 router.post('/code', autoLog('machine', 'enroll-code'), asyncHandler(async (req: AuthenticatedRequest, res) => {

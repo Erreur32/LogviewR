@@ -34,7 +34,7 @@ interface Result {
     error?: string;
     code?: string;
     machineId?: string;
-    fingerprint?: string | null;
+    certificate?: string | null;
     machines?: { id: string; name: string; status: string; bytes: number; logs: number; lastSeenAt: number | null }[];
 }
 
@@ -78,10 +78,10 @@ describe('administration of the machines', () => {
         }
     });
 
-    it('gives the fingerprint of the receiver once it has started', async () => {
-        assert.equal((await call('GET')).result.fingerprint, null);
-        const { fingerprint } = loadReceiverTls();
-        assert.equal((await call('GET')).result.fingerprint, fingerprint);
+    it('gives the certificate of the receiver once it has started', async () => {
+        assert.equal((await call('GET')).result.certificate, null);
+        const { cert } = loadReceiverTls();
+        assert.equal((await call('GET')).result.certificate, cert.replaceAll(/-----.*-----|\n/g, ''));
     });
 
     it('follows a machine from its code to its removal', async () => {

@@ -33,13 +33,13 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 
 async function enroll(config: AgentConfig): Promise<void> {
     const code = fs.readFileSync(0, 'utf8').trim();
-    const { status, body } = await new ReceiverClient(config.server, config.fingerprint)
+    const { status, body } = await new ReceiverClient(config.server, config.certificate)
         .post('/v1/enroll', { 'content-type': 'application/json' }, Buffer.from(JSON.stringify({ code })));
     const { machineId, secret } = body;
     if (status !== 200 || typeof machineId !== 'string' || typeof secret !== 'string') {
         throw new Error(status === 401 ? 'Code refused: wrong, already used, or older than 15 minutes' : `Enrollment refused (HTTP ${status})`);
     }
-    const stored: StoredCredentials = { machineId, secret, fingerprint: config.fingerprint };
+    const stored: StoredCredentials = { machineId, secret, fingerprint: config.certificate.fingerprint256 };
     writeFileSafely(CREDENTIALS_FILE, JSON.stringify(stored));
     console.log('Enrolled.');
 }
@@ -47,12 +47,12 @@ async function enroll(config: AgentConfig): Promise<void> {
 function loadCredentials(config: AgentConfig): Credentials {
     if (!fs.existsSync(CREDENTIALS_FILE)) throw new Error('Not enrolled yet: run the installer with a code made in LogviewR');
     const stored = JSON.parse(fs.readFileSync(CREDENTIALS_FILE, 'utf8')) as StoredCredentials;
-    if (stored.fingerprint !== config.fingerprint) throw new Error('Enrolled with another server: a new code is needed');
+    if (stored.fingerprint !== config.certificate.fingerprint256) throw new Error('Enrolled with another server: a new code is needed');
     return stored;
 }
 
 async function run(config: AgentConfig): Promise<void> {
-    const sender = new Sender(new ReceiverClient(config.server, config.fingerprint), loadCredentials(config), path.join(STATE_DIR, 'state.json'));
+    const sender = new Sender(new ReceiverClient(config.server, config.certificate), loadCredentials(config), path.join(STATE_DIR, 'state.json'));
     const sources: Source[] = config.logs.map((log) => new FileSource(log.plugin, log.type, log.path));
     if (config.journald) sources.push(new JournalSource());
     const pausedUntil = new Map<Source, number>();

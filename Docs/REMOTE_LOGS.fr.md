@@ -6,7 +6,7 @@ Un petit agent sur chaque machine envoie une copie de ses logs à LogviewR. Vous
 
 - La liaison va dans un seul sens : l'agent envoie, LogviewR ne peut rien lui demander. Rien n'écoute sur la machine.
 - L'agent ne tourne pas en root et ne lit que les logs listés dans ses réglages.
-- La liaison est chiffrée. L'agent n'accepte qu'un serveur, reconnu à l'empreinte de son certificat.
+- La liaison est chiffrée. L'agent n'accepte qu'un serveur, reconnu à son certificat, qui est dans la commande d'installation.
 - Chaque machine a son propre secret, que vous pouvez refuser à tout moment.
 
 ## 1. Démarrer la réception

@@ -25,7 +25,7 @@ interface MachineDetails {
 }
 
 interface Overview {
-    fingerprint: string | null;
+    certificate: string | null;
     installerSha256: string;
     machines: MachineDetails[];
 }
@@ -36,10 +36,10 @@ const STATUS_CLASS: Record<MachineDetails['status'], string> = {
     revoked: 'bg-red-500/15 text-red-300'
 };
 
-const installCommand = (address: string, fingerprint: string, installerSha256: string): string =>
+const installCommand = (address: string, certificate: string, installerSha256: string): string =>
     `curl -fsSLO ${RELEASES}/v${APP_VERSION}/install-agent.sh && \\\n`
     + `echo "${installerSha256}  install-agent.sh" | sha256sum -c && \\\n`
-    + `sh install-agent.sh --version ${APP_VERSION} --server https://${address}:7501 --fingerprint ${fingerprint}`;
+    + `sh install-agent.sh --version ${APP_VERSION} --server https://${address}:7501 --certificate ${certificate}`;
 
 const MachineRow: React.FC<{ machine: MachineDetails; onCode: () => void; onRevoke: () => void; onDelete: () => void }> = ({ machine, onCode, onRevoke, onDelete }) => {
     const { t, i18n } = useTranslation();
@@ -104,7 +104,7 @@ export const MachinesSection: React.FC = () => {
         <div className="space-y-6">
             {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
             <SettingsCard icon={Server} color="bg-cyan-500/15 text-cyan-400" title={t('machines.admin.title')} description={t('machines.admin.description')}>
-                {overview && !overview.fingerprint && (
+                {overview && !overview.certificate && (
                     <SettingBlock label={t('machines.admin.notStarted')}><CopyBlock text={START_RECEIVER} /></SettingBlock>
                 )}
                 <div className="py-3.5 overflow-x-auto">
@@ -133,7 +133,7 @@ export const MachinesSection: React.FC = () => {
                 </div>
             </SettingsCard>
 
-            {overview?.fingerprint && (
+            {overview?.certificate && (
                 <SettingsCard icon={Plus} color="bg-emerald-500/15 text-emerald-400" title={t('machines.admin.add')}>
                     <SettingBlock label={t('machines.admin.name')} help={t('machines.admin.addHelp')}>
                         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void makeCode(name.trim()); }}>
@@ -147,7 +147,7 @@ export const MachinesSection: React.FC = () => {
                             <SettingBlock label={t('machines.admin.address')} help={t('machines.admin.addressHelp')}>
                                 <input className={FIELD_CLASS} value={address} onChange={(e) => setAddress(e.target.value.trim())} aria-label={t('machines.admin.address')} />
                             </SettingBlock>
-                            <SettingBlock label={t('machines.admin.command')}><CopyBlock text={installCommand(address, overview.fingerprint, overview.installerSha256)} /></SettingBlock>
+                            <SettingBlock label={t('machines.admin.command')}><CopyBlock text={installCommand(address, overview.certificate, overview.installerSha256)} /></SettingBlock>
                         </>
                     )}
                 </SettingsCard>

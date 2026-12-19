@@ -2,7 +2,7 @@
 # LogviewR agent: one binary and a systemd service that send the logs of this machine to LogviewR.
 # Nothing listens here, and LogviewR cannot ask the agent anything.
 #
-#   install-agent.sh --version X.Y.Z --server https://192.0.2.1:7501 --fingerprint AB:CD:...
+#   install-agent.sh --version X.Y.Z --server https://192.0.2.1:7501 --certificate MIIB...
 #                      first install, or new access: asks for the code made in LogviewR
 #                      (Administration > Machines)
 #   install-agent.sh --version X.Y.Z --upgrade      new binary, settings and secret kept
@@ -27,7 +27,7 @@ CONFIG="$ETC/agent.json"
 STATE="/var/lib/$NAME"
 UNIT="/etc/systemd/system/$NAME.service"
 
-VERSION="" SERVER="" FINGERPRINT="" FROM="" LOGS="" ACTION="install"
+VERSION="" SERVER="" CERTIFICATE="" FROM="" LOGS="" ACTION="install"
 
 fail() {
   echo "Error: $*" >&2
@@ -36,14 +36,14 @@ fail() {
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --version | --server | --fingerprint | --from | --log)
+    --version | --server | --certificate | --from | --log)
       [ $# -ge 2 ] || fail "$1 needs a value"
       # grep reads line by line: a value with a line break would pass on its first line only
       [ "$(printf '%s' "$2" | wc -l)" -eq 0 ] || fail "$1 holds a line break"
       case "$1" in
         --version) VERSION=$2 ;;
         --server) SERVER=${2%/} ;;
-        --fingerprint) FINGERPRINT=$2 ;;
+        --certificate) CERTIFICATE=$2 ;;
         --from) FROM=$2 ;;
         --log) LOGS="$LOGS $2" ;;
       esac
@@ -78,7 +78,8 @@ if [ "$ACTION" = "upgrade" ]; then
   if [ ! -f "$CONFIG" ] || [ ! -f "$UNIT" ]; then fail "no agent installed here: nothing to upgrade"; fi
 else
   matches "$SERVER" '^https://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):[0-9]{1,5}$' || fail "--server https://address:port is required"
-  matches "$FINGERPRINT" '^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$' || fail "--fingerprint AB:CD:... (SHA-256) is required"
+  # No {100,4000} here: such a pattern is very slow to prepare for grep
+  matches "$CERTIFICATE" '^[A-Za-z0-9+/]+={0,2}$' || fail "--certificate (base64) is required"
 fi
 for log in $LOGS; do
   matches "$log" '^(host-system|nginx|apache|npm):[a-z0-9_-]{1,32}:(/[A-Za-z0-9_.@+-]+)+$' || fail "--log $log: plugin:type:/path expected"
@@ -144,7 +145,7 @@ write_config() {
   journald=false
   if [ -x /usr/bin/journalctl ]; then journald=true; fi
   {
-    printf '{\n  "server": "%s",\n  "fingerprint": "%s",\n  "journald": %s,\n  "logs": [' "$SERVER" "$FINGERPRINT" "$journald"
+    printf '{\n  "server": "%s",\n  "certificate": "%s",\n  "journald": %s,\n  "logs": [' "$SERVER" "$CERTIFICATE" "$journald"
     separator=""
     for log in $LOGS; do
       rest=${log#*:}

@@ -7,6 +7,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as https from 'node:https';
 import * as os from 'node:os';
@@ -161,19 +162,19 @@ echo '{"__CURSOR":"s=1;i=2","MESSAGE":[104,105,10,33]}'
 describe('sending to the receiver', () => {
     let server: https.Server;
     let url: URL;
-    let fingerprint = '';
+    let certificate: X509Certificate;
     let client: InstanceType<typeof ReceiverClient>;
     let credentials = { machineId: '', secret: '' };
 
     before(async () => {
         RECEIVER_LIMITS.freeDiskBytes = 0;
         const tls = loadReceiverTls();
-        fingerprint = tls.fingerprint;
+        certificate = new X509Certificate(tls.cert);
         server = createReceiver((handler) => https.createServer({ key: tls.key, cert: tls.cert }, handler));
         server.listen(0, '127.0.0.1');
         await new Promise<void>((r) => { server.once('listening', () => r()); });
         url = new URL(`https://127.0.0.1:${(server.address() as AddressInfo).port}`);
-        client = new ReceiverClient(url, fingerprint);
+        client = new ReceiverClient(url, certificate);
     });
     beforeEach(async () => {
         const { code } = remoteAgents.createEnrollCode(`machine-${count}`);
@@ -241,7 +242,7 @@ describe('sending to the receiver', () => {
         other.listen(0, '127.0.0.1');
         await new Promise<void>((r) => { other.once('listening', () => r()); });
         const impostor = new URL(`https://127.0.0.1:${(other.address() as AddressInfo).port}`);
-        await assert.rejects(new ReceiverClient(impostor, fingerprint).post('/v1/enroll', {}, Buffer.from('{}')), /not the expected server/);
+        await assert.rejects(new ReceiverClient(impostor, certificate).post('/v1/enroll', {}, Buffer.from('{}')), /not the expected server/);
         assert.equal(requests, 0);
         await new Promise<void>((r) => { other.close(() => r()); other.closeAllConnections(); });
     });
@@ -267,15 +268,16 @@ describe('what leaves the machine', () => {
 });
 
 describe('settings of the agent', () => {
+    const certificate = new X509Certificate(makeCertificate().cert);
     const settings = (over: object): string => JSON.stringify({
-        server: 'https://192.0.2.1:7501', fingerprint: 'ab'.repeat(32), logs: [{ plugin: 'nginx', type: 'access', path: '/var/log/nginx/access.log' }], ...over
+        server: 'https://192.0.2.1:7501', certificate: certificate.raw.toString('base64'), logs: [{ plugin: 'nginx', type: 'access', path: '/var/log/nginx/access.log' }], ...over
     });
 
     it('accepts an https server and text logs only', () => {
-        assert.equal(parseConfig(settings({})).fingerprint, Array(32).fill('AB').join(':'));
+        assert.equal(parseConfig(settings({})).certificate.fingerprint256, certificate.fingerprint256);
         const log = (file: string): object => ({ logs: [{ plugin: 'nginx', type: 'access', path: file }] });
         for (const over of [
-            { server: 'http://192.0.2.1:7501' }, { fingerprint: 'ab' }, { insecure: true },
+            { server: 'http://192.0.2.1:7501' }, { certificate: 'YWJj' }, { certificate: '' }, { insecure: true },
             log('/var/log/../../etc/shadow'), log('relative.log'), log('/var/log/wtmp'), log('/var/log/syslog.2.gz')
         ]) assert.throws(() => parseConfig(settings(over)), undefined, JSON.stringify(over));
     });
