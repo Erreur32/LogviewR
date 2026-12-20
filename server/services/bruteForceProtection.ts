@@ -27,6 +27,11 @@ interface BruteForceConfig {
  */
 export const userLockKey = (username: string): string => `user:${username}`;
 export const ipLockKey = (ip: string): string => `ip:${ip}`;
+/**
+ * Wrong two-factor codes: only someone who has the password can add to it, so nobody is exempt.
+ * By account number: a new username must not start a new count.
+ */
+export const codeLockKey = (userId: number): string => `code:${userId}`;
 
 class BruteForceProtectionService {
     private attempts: Map<string, FailedAttempt> = new Map();

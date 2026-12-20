@@ -4,7 +4,7 @@
 
 **Real-time log viewer and log analytics for Apache, Nginx, Nginx Proxy Manager and system logs,<br>with a read-only fail2ban view through BanviewR.**
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.23.7-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.24.0-111827?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-111827?style=for-the-badge&logo=typescript&logoColor=60a5fa)
@@ -32,7 +32,7 @@
 | **Dashboard** | Statistics per plugin, largest log files, favorites opened in one click, search across all logs |
 | **fail2ban** | Read-only view through [BanviewR](Docs/BANVIEWR.md): bans, history, threats, IP panel with whois and web log hits |
 | **Integrations** | Read-only MCP server for AI agents, Prometheus, InfluxDB, MQTT / Home Assistant |
-| **Security** | JWT auth with roles, login lockout, audit log, host mounted read-only, no root and no sudo in the container |
+| **Security** | JWT auth with roles, two-factor sign-in, login lockout, audit log, host mounted read-only, no root and no sudo in the container |
 
 ---
 

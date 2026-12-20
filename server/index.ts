@@ -30,6 +30,7 @@ const __dirname = path.dirname(__filename);
 
 // Routes
 import usersRoutes from './routes/users.js';
+import twoFactorRoutes from './routes/twoFactor.js';
 import pluginsRoutes from './routes/plugins.js';
 import systemRoutes from './routes/system.js';
 import systemServerRoutes from './routes/systemServer.js';
@@ -217,6 +218,7 @@ mqttService.initialize().catch(err => logger.error('Server', 'MQTT init failed:'
 logAnalyticsRollupService.start();
 
 app.use('/api/users', usersRoutes);
+app.use('/api/two-factor', twoFactorRoutes);
 app.use('/api/plugins', pluginsRoutes);
 
 // Mount plugin-specific routes (plugins that implement getRoutes())
@@ -623,7 +625,7 @@ server.listen(port, host, () => {
   };
 
   // Read app version from package.json
-  let appVersion = '0.23.7'; // Default fallback
+  let appVersion = '0.24.0'; // Default fallback
   try {
     const packageJsonPath = path.join(__dirname, '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));

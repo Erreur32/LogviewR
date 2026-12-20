@@ -1,0 +1,207 @@
+/**
+ * Two-factor sign-in through the real routes: setup, code step, lockout, recovery, sessions.
+ */
+
+import { describe, it, before, after, beforeEach, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+
+process.env.DATABASE_PATH = ':memory:';
+process.env.NODE_ENV = 'test';
+
+const { initializeDatabase, closeDatabase, getDatabase } = await import('../../database/connection.js');
+const { authService } = await import('../../services/authService.js');
+const { bruteForceProtection } = await import('../../services/bruteForceProtection.js');
+const { errorHandler } = await import('../../middleware/errorHandler.js');
+const { stepAt, totpCode } = await import('../../utils/totp.js');
+const { default: usersRoutes } = await import('../users.js');
+const { default: twoFactorRoutes } = await import('../twoFactor.js');
+
+const PW = 'dummy-pass-1';
+
+interface Answer {
+    status: number;
+    text: string;
+    result?: Record<string, any>;
+    code?: string;
+}
+
+describe('two-factor sign-in', () => {
+    let server: http.Server;
+    let base = '';
+    let token = '';
+    // Each test comes from its own address: the limits per address do not add up
+    let address = 0;
+
+    const call = async (method: string, url: string, body?: object, as = token): Promise<Answer> => {
+        const res = await fetch(base + url, {
+            method,
+            headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `203.0.113.${address}`, ...(as ? { Authorization: `Bearer ${as}` } : {}) },
+            body: body && JSON.stringify(body),
+        });
+        const text = await res.text();
+        const json = JSON.parse(text);
+        return { status: res.status, text, result: json.result, code: json.error?.code };
+    };
+    const login = (password = PW, username = 'alice') => call('POST', '/users/login', { username, password }, '');
+    const challengeOf = async () => (await login()).result!.challenge as string;
+    const sendCode = (challenge: string, code: string) => call('POST', '/users/login/code', { challenge, code }, '');
+    const codeAt = (secret: string, offset: number) => totpCode(secret, stepAt(Date.now()) + offset);
+
+    /** Turned on with the step before now: the codes of now and of the next step stay free */
+    async function enable() {
+        const { secret } = (await call('POST', '/two-factor/setup', { password: PW })).result!;
+        const done = await call('POST', '/two-factor/enable', { code: codeAt(secret, -1) });
+        token = done.result!.token;
+        return { secret: secret as string, recoveryCodes: done.result!.recoveryCodes as string[] };
+    }
+
+    before(async () => {
+        // The clock stands still in the middle of a step: a test never crosses a code change
+        const now = Date.now();
+        mock.timers.enable({ apis: ['Date'], now: now - (now % 30_000) + 15_000 });
+        const app = express();
+        app.use(express.json());
+        app.use('/users', usersRoutes);
+        app.use('/two-factor', twoFactorRoutes);
+        app.use(errorHandler);
+        server = app.listen(0, '127.0.0.1');
+        await new Promise((resolve) => server.once('listening', resolve));
+        base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    });
+    after(() => {
+        server.close();
+        closeDatabase();
+        mock.timers.reset();
+    });
+    beforeEach(async () => {
+        closeDatabase();
+        initializeDatabase();
+        address += 1;
+        for (const { identifier } of bruteForceProtection.getBlockedIdentifiers()) bruteForceProtection.unblock(identifier);
+        for (const key of ['user:alice', 'code:1', 'code:2']) bruteForceProtection.unblock(key);
+        await authService.registerFirstAdmin({ username: 'alice', email: 'a@example.test', password: PW });
+        token = (await authService.login('alice', PW)).token;
+    });
+
+    it('changes nothing for an account that does not use it', async () => {
+        const ok = await login();
+        assert.ok(ok.result!.token);
+        assert.equal(ok.result!.user.totp, false);
+        const wrong = await login('wrong-pass-1');
+        assert.deepEqual([wrong.status, wrong.code], [401, 'INVALID_CREDENTIALS']);
+    });
+
+    it('needs the password, then a first code, and ends the other sessions', async () => {
+        const other = token;
+        assert.equal((await call('POST', '/two-factor/setup', { password: 'nope' })).code, 'INVALID_PASSWORD');
+        const setup = await call('POST', '/two-factor/setup', { password: PW });
+        assert.match(setup.result!.qrSvg, /^<svg /);
+        assert.equal((await call('GET', '/two-factor')).result!.enabled, false);
+        assert.equal((await call('POST', '/two-factor/enable', { code: '000000' })).code, 'INVALID_CODE');
+
+        const done = await call('POST', '/two-factor/enable', { code: codeAt(setup.result!.secret, 0) });
+        assert.equal(done.result!.recoveryCodes.length, 10);
+        assert.equal((await call('GET', '/two-factor', undefined, other)).status, 401);
+        token = done.result!.token;
+        assert.deepEqual((await call('GET', '/two-factor')).result, { enabled: true, recoveryCodesLeft: 10 });
+        assert.equal((await call('POST', '/two-factor/setup', { password: PW })).code, 'TWO_FACTOR_ON');
+    });
+
+    it('never sends the secret back with the accounts', async () => {
+        const { secret } = await enable();
+        for (const url of ['/users/me', '/users', '/users/1']) {
+            const { text } = await call('GET', url);
+            assert.ok(!text.includes(secret), url);
+            assert.ok(!/secret|salt|passwordHash/i.test(text), url);
+            assert.ok(text.includes('"totp":true'), url);
+        }
+    });
+
+    it('asks the code after the password, each code once', async () => {
+        const { secret } = await enable();
+        const first = await login();
+        assert.deepEqual(Object.keys(first.result!), ['challenge']);
+        // The challenge is not a session
+        assert.equal((await call('GET', '/users/me', undefined, first.result!.challenge)).status, 401);
+
+        assert.equal((await sendCode(first.result!.challenge, '123456')).code, 'INVALID_CODE');
+        const right = await sendCode(first.result!.challenge, codeAt(secret, 0));
+        assert.equal((await call('GET', '/users/me', undefined, right.result!.token)).status, 200);
+        assert.equal((await sendCode(first.result!.challenge, codeAt(secret, 1))).code, 'CHALLENGE_EXPIRED');
+        assert.equal((await sendCode(await challengeOf(), codeAt(secret, 0))).code, 'INVALID_CODE');
+        await assert.rejects(authService.login('alice', PW), /two-factor/);
+    });
+
+    it('takes a recovery code once', async () => {
+        const { recoveryCodes } = await enable();
+        const typed = recoveryCodes[0].toUpperCase().replace(/-/g, ' ');
+        assert.ok((await sendCode(await challengeOf(), typed)).result!.token);
+        assert.equal((await call('GET', '/two-factor')).result!.recoveryCodesLeft, 9);
+        assert.equal((await sendCode(await challengeOf(), typed)).code, 'INVALID_CODE');
+    });
+
+    it('locks after five wrong codes, whatever the right password typed in between', async () => {
+        const { secret } = await enable();
+        const first = await challengeOf();
+        for (let i = 0; i < 4; i++) assert.equal((await sendCode(first, '000000')).code, 'INVALID_CODE');
+        const second = await challengeOf();
+        await sendCode(second, '000000');
+        // From another address too, and with a good code
+        address += 100;
+        assert.equal((await sendCode(second, codeAt(secret, 0))).code, 'ACCOUNT_LOCKED');
+        assert.equal((await login()).code, 'ACCOUNT_LOCKED');
+        // A new username does not start a new count
+        await call('PUT', '/users/1', { username: 'alice2' });
+        assert.equal((await login(PW, 'alice2')).code, 'ACCOUNT_LOCKED');
+        address -= 100;
+    });
+
+    it('drops the challenge after five wrong codes, five minutes, or a new password', async () => {
+        const { secret } = await enable();
+        const changed = await challengeOf();
+        await authService.changePassword(1, PW, 'dummy-pass-2');
+        assert.equal((await sendCode(changed, codeAt(secret, 0))).code, 'CHALLENGE_EXPIRED');
+        await authService.changePassword(1, 'dummy-pass-2', PW);
+        const { CHALLENGE_TTL_MS, createChallenge, failChallenge, findChallenge } = await import('../../services/twoFactorService.js');
+        const late = createChallenge(1, 'x');
+        assert.ok(findChallenge(late));
+        assert.equal(findChallenge(late, Date.now() + CHALLENGE_TTL_MS), null);
+        const tried = createChallenge(1, 'x');
+        for (let i = 0; i < 5; i++) failChallenge(tried);
+        assert.equal(findChallenge(tried), null);
+    });
+
+    it('is changed or turned off only with the password and a code', async () => {
+        const passwordOnly = token;
+        const { secret, recoveryCodes } = await enable();
+        assert.equal((await call('POST', '/two-factor/disable', { password: 'nope', code: codeAt(secret, 0) })).code, 'INVALID_PASSWORD');
+        assert.equal((await call('POST', '/two-factor/disable', { password: PW, code: '000000' })).code, 'INVALID_CODE');
+        const fresh = await call('POST', '/two-factor/recovery-codes', { password: PW, code: codeAt(secret, 0) });
+        assert.ok(!fresh.result!.recoveryCodes.includes(recoveryCodes[0]));
+
+        const off = await call('POST', '/two-factor/disable', { password: PW, code: codeAt(secret, 1) });
+        assert.equal((await call('GET', '/two-factor', undefined, off.result!.token)).result!.enabled, false);
+        // A session opened before two-factor does not come back to life
+        assert.equal((await call('GET', '/users/me', undefined, passwordOnly)).status, 401);
+        assert.ok((await login()).result!.token);
+    });
+
+    it('can be removed by an admin for someone else only', async () => {
+        await authService.register({ username: 'bob', email: 'b@example.test', password: PW, role: 'user' });
+        const admin = token;
+        token = (await authService.login('bob', PW)).token;
+        await enable();
+        const bob = token;
+        assert.equal((await call('DELETE', '/two-factor/users/1', undefined, bob)).status, 403);
+        token = admin;
+        await enable();
+        assert.equal((await call('DELETE', '/two-factor/users/1')).code, 'TWO_FACTOR_OWN');
+        assert.equal((await call('DELETE', '/two-factor/users/2')).status, 200);
+        assert.equal((await call('GET', '/users/me', undefined, bob)).status, 401);
+        assert.ok((await login(PW, 'bob')).result!.token);
+        assert.equal((getDatabase().prepare('SELECT COUNT(*) AS n FROM recovery_codes WHERE user_id = 2').get() as { n: number }).n, 0);
+    });
+});

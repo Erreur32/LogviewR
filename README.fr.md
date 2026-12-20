@@ -32,7 +32,7 @@
 | **Tableau de bord** | Statistiques par plugin, plus gros fichiers de logs, favoris ouverts en un clic, recherche dans tous les logs |
 | **fail2ban** | Vue en lecture seule via [BanviewR](Docs/BANVIEWR.fr.md) : bans, historique, menaces, panneau IP avec whois et passages dans les logs web |
 | **Intégrations** | Serveur MCP en lecture seule pour les agents IA, Prometheus, InfluxDB, MQTT / Home Assistant |
-| **Sécurité** | Authentification JWT avec rôles, blocage des connexions, journal d'audit, hôte monté en lecture seule, ni root ni sudo dans le conteneur |
+| **Sécurité** | Authentification JWT avec rôles, double authentification, blocage des connexions, journal d'audit, hôte monté en lecture seule, ni root ni sudo dans le conteneur |
 
 ---
 

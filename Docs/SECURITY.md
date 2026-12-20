@@ -67,6 +67,22 @@ With the defaults, someone tries 5 wrong passwords for `admin` from `203.0.113.7
 - for 15 minutes, `admin` cannot log in from anywhere, and nobody can log in from `203.0.113.7`;
 - an admin already logged in can click **Unblock** on both lines to end it early.
 
+## Two-factor sign-in
+
+Since v0.24.0, each account can ask for a 6 digit code after the password. It is off by default and changes nothing until it is turned on.
+
+**Turn it on:** profile page, **Two-factor sign-in**. Type the password, scan the QR code with an authenticator app (Aegis, Google Authenticator, Bitwarden...), type the code it shows, then write down the ten recovery codes, shown once. The other sessions of the account are closed.
+
+- **Recovery codes:** each one replaces a code of the app once. New ones, or turning two-factor off, need the password and a code.
+- **Wrong codes:** counted per account, with the same limits as the wrong passwords. The lock (`code:<account number>` in the list of blocked accounts) holds from every address, and typing the right password does not reset the count. A code works only once.
+- **Lost phone and recovery codes:** an admin removes it from **Settings → Security → Users**. If you are the only admin, run this on the server; the password stays the same:
+
+```bash
+docker exec -u node logviewr node_modules/.bin/tsx server/cli/disableTwoFactor.ts <username>
+```
+
+The QR code is drawn by LogviewR: the secret is never sent to another service. It is kept in the database, so protect its backups. MCP and Prometheus tokens do not use it.
+
 ## Session lifetime
 
 **Settings → Security → Users → Authentication**
@@ -211,6 +227,7 @@ An old compose file with `cap_add: NET_ADMIN` or the fail2ban socket mount still
 
 - [ ] Optional: set your own `JWT_SECRET` in `.env` (`openssl rand -base64 32`), at least 32 characters; otherwise the generated one is used. No **JWT_SECRET too short** warning must show.
 - [ ] Create the admin account right after the first start: the first account registered becomes admin, then registration closes (since v0.17.9) and only an admin can add accounts.
+- [ ] Turn on two-factor sign-in for every account, first of all the admins.
 - [ ] Put LogviewR behind a reverse proxy with HTTPS; do not publish port 7500 on the Internet.
 - [ ] Firewall port 7500 (`PORT`) so that only the proxy (or localhost) can reach it, since `network_mode: host` binds every interface.
 - [ ] Make the proxy set `X-Forwarded-For` (`$proxy_add_x_forwarded_for` or `$remote_addr`); it is read right to left, through trusted proxies only.

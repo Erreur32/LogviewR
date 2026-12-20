@@ -67,7 +67,8 @@ Environ 147 routes HTTP plus 2 chemins WebSocket. Les 107 routes du plugin Fail2
 | Point de montage | Routes | Accès | Limite de débit | Source |
 |---|---|---|---|---|
 | `/api/health` | 1 | aucun | aucune | `server/index.ts` |
-| `/api/users` | 10 | variable | par route (en mémoire) | `server/routes/users.ts` |
+| `/api/users` | 11 | variable | par route (en mémoire) | `server/routes/users.ts` |
+| `/api/two-factor` | 6 | auth / admin | 20/min | `server/routes/twoFactor.ts` |
 | `/api/plugins` | 9 | auth / admin | 30/min sur `npm/*` | `server/routes/plugins.ts` |
 | `/api/banviewr` | 8 | auth / admin | 240/min | `server/routes/banviewr.ts` |
 | `/api/log-viewer` | 41 | auth / admin | 150/min | `server/routes/log-viewer.ts` |
@@ -105,7 +106,8 @@ Limite de débit : limiteur en mémoire par IP et par route, valeurs dans le tab
 |---|---|---|---|---|
 | GET | `/check` | aucun | 20 | Indique si un premier utilisateur existe (écran d'installation) |
 | POST | `/register` | aucun | 5 | Créer le premier compte (admin) ; 403 `REGISTRATION_CLOSED` dès qu'un compte existe (v0.17.9) |
-| POST | `/login` | aucun | 10 | Connexion, renvoie `{ token, user }` |
+| POST | `/login` | aucun | 10 | Connexion, renvoie `{ token, user }`, ou `{ challenge }` pour un compte avec double authentification (v0.24.0) |
+| POST | `/login/code` | aucun | 10 | Seconde étape : `{ challenge, code }`, renvoie `{ token, user }`. Le défi dure 5 minutes ; 401 `CHALLENGE_EXPIRED` : retaper le mot de passe, 400 `INVALID_CODE` : code faux |
 | POST | `/logout` | auth | | Déconnexion (entrée d'audit) |
 | GET | `/me` | auth | 30 | Utilisateur courant |
 | GET | `/` | admin | | Liste des utilisateurs |
@@ -113,6 +115,19 @@ Limite de débit : limiteur en mémoire par IP et par route, valeurs dans le tab
 | POST | `/` | admin | | Créer un utilisateur |
 | PUT | `/:id` | auth | 10 | Modifier un utilisateur (soi-même, ou n'importe lequel pour un admin) |
 | DELETE | `/:id` | admin | | Supprimer un utilisateur |
+
+## Double authentification : `/api/two-factor`
+
+Compte du jeton (v0.24.0). Limite : 20/min. Voir [SECURITY.fr.md](SECURITY.fr.md#double-authentification).
+
+| Méthode | Chemin | Accès | Rôle |
+|---|---|---|---|
+| GET | `/` | auth | `{ enabled, recoveryCodesLeft }` |
+| POST | `/setup` | auth | `{ password }` : nouveau secret, renvoie `{ secret, qrSvg }` ; rien ne change avant `/enable` |
+| POST | `/enable` | auth | `{ code }` : active, renvoie `{ recoveryCodes, token }` ; les anciens jetons du compte ne marchent plus |
+| POST | `/recovery-codes` | auth | `{ password, code }` : nouveaux codes de secours |
+| POST | `/disable` | auth | `{ password, code }` : désactive, renvoie un nouveau `token` |
+| DELETE | `/users/:id` | admin | La retire du compte de quelqu'un d'autre |
 
 ## Plugins : `/api/plugins`
 

@@ -1,4 +1,32 @@
 {
+  "twoFactor": {
+    "title": "Two-factor sign-in",
+    "on": "On",
+    "off": "Off",
+    "intro": "After the password, a 6 digit code from an app (Aegis, Google Authenticator, Bitwarden…) is asked. A stolen password is no longer enough.",
+    "password": "Current password",
+    "enable": "Turn on",
+    "scan": "Scan this QR code with your app, then type the code it shows.",
+    "qrAlt": "QR code to scan with the authenticator app",
+    "manual": "Or type this key by hand:",
+    "firstCode": "Code shown by the app",
+    "confirm": "Confirm and turn on",
+    "enabled": "Two-factor sign-in is on. Your other sessions are closed.",
+    "codesIntro": "Your recovery codes, each usable once if you lose your phone. Write them down now: they will not be shown again.",
+    "copyCodes": "Copy the codes",
+    "codesCopied": "Codes copied.",
+    "copyFailed": "Copy failed: select the codes by hand.",
+    "codesSaved": "Written down",
+    "codesLeft_one": "{{count}} recovery code left.",
+    "codesLeft_other": "{{count}} recovery codes left.",
+    "changeHelp": "To change anything, type your password and a code.",
+    "code": "Code from the app, or recovery code",
+    "newCodes": "New recovery codes",
+    "disable": "Turn off",
+    "disableConfirm": "Turn off two-factor sign-in? The password alone will be enough to sign in.",
+    "disabled": "Two-factor sign-in is off.",
+    "cancel": "Cancel"
+  },
   "settings": {
     "title": "Settings",
     "administration": "Administration",
@@ -112,6 +140,10 @@
         "invalidUrl": "Invalid URL: it must start with http:// or https://"
       },
       "users": {
+        "twoFactor": "2FA",
+        "twoFactorReset": "Remove two-factor sign-in",
+        "twoFactorResetConfirm": "Remove two-factor sign-in from {{username}}? This person will sign in with the password alone and their sessions will be closed.",
+        "twoFactorResetDone": "Two-factor sign-in removed for {{username}}.",
         "admin": "Admin",
         "createdAt": "Created on",
         "lastLogin": "Last login",
@@ -1316,6 +1348,12 @@
     "tabAnalysis": "Analysis"
   },
   "login": {
+    "codeTitle": "Verification code",
+    "codeIntro": "Type the 6 digit code of your authenticator app.",
+    "code": "Code",
+    "codeHint": "Phone lost? Type one of your recovery codes.",
+    "codeSubmit": "Verify",
+    "codeBack": "Back",
     "title": "Login",
     "username": "Username",
     "password": "Password",
@@ -2287,6 +2325,14 @@
     "timezoneExample": "e.g. America/Toronto"
   },
   "serverErrors": {
+    "ACCOUNT_DISABLED": "This account is disabled",
+    "INVALID_PASSWORD": "Wrong password",
+    "INVALID_CODE": "Wrong or expired code",
+    "CHALLENGE_EXPIRED": "Sign-in expired: type your password again",
+    "TWO_FACTOR_ON": "Two-factor sign-in is already on",
+    "TWO_FACTOR_OFF": "Two-factor sign-in is off",
+    "TWO_FACTOR_NOT_STARTED": "Start the setup again from the beginning",
+    "TWO_FACTOR_OWN": "Turn off your own two-factor sign-in from your profile",
     "USERNAME_TOO_SHORT": "Username must be at least 3 characters",
     "USERNAME_TOO_LONG": "Username cannot exceed 30 characters",
     "INVALID_USERNAME": "Username can only contain letters, digits, _, . and -",

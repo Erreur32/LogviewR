@@ -15,6 +15,7 @@ import logviewrLogo from '../icons/logviewr.svg';
 import { api } from '../api/client';
 import { useUserAuthStore } from '../stores/userAuthStore';
 import { SettingsCard, SettingRow, FIELD_CLASS } from '../components/settings/SettingsUi';
+import { TwoFactorCard } from '../components/TwoFactorCard';
 import { UserMenu } from '../components/ui';
 import { useTranslation } from 'react-i18next';
 import { setAppLanguage, getAppLanguage } from '../i18n';
@@ -375,6 +376,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onLogout, onSe
                 </>
               )}
             </SettingsCard>
+
+            <TwoFactorCard />
 
             {/* Localization */}
             <SettingsCard icon={Globe} color="bg-cyan-500/15 text-cyan-400" title={t('admin.general.localization')}>

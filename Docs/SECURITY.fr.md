@@ -67,6 +67,22 @@ Avec les valeurs par défaut, quelqu'un essaie 5 mauvais mots de passe pour `adm
 - pendant 15 minutes, `admin` ne peut se connecter depuis nulle part, et personne ne peut se connecter depuis `203.0.113.7` ;
 - un admin déjà connecté peut cliquer sur **Débloquer** sur les deux lignes pour y mettre fin plus tôt.
 
+## Double authentification
+
+Depuis la v0.24.0, chaque compte peut demander un code à 6 chiffres après le mot de passe. Elle est désactivée par défaut et ne change rien tant qu'on ne l'active pas.
+
+**L'activer :** page de profil, **Double authentification**. Tapez le mot de passe, scannez le QR code avec une application (Aegis, Google Authenticator, Bitwarden...), tapez le code affiché, puis notez les dix codes de secours, montrés une seule fois. Les autres sessions du compte sont fermées.
+
+- **Codes de secours :** chacun remplace une fois un code de l'application. En obtenir de nouveaux, ou désactiver la double authentification, demande le mot de passe et un code.
+- **Codes faux :** comptés par compte, avec les mêmes limites que les mauvais mots de passe. Le blocage (`code:<numéro du compte>` dans la liste des comptes bloqués) vaut depuis toutes les adresses, et retaper le bon mot de passe ne remet pas le compteur à zéro. Un code ne sert qu'une fois.
+- **Téléphone et codes de secours perdus :** un admin la retire depuis **Paramètres → Sécurité → Utilisateurs**. Si vous êtes le seul admin, lancez ceci sur le serveur ; le mot de passe reste le même :
+
+```bash
+docker exec -u node logviewr node_modules/.bin/tsx server/cli/disableTwoFactor.ts <username>
+```
+
+Le QR code est dessiné par LogviewR : le secret n'est jamais envoyé à un autre service. Il est gardé dans la base, protégez donc ses sauvegardes. Les jetons MCP et Prometheus ne l'utilisent pas.
+
 ## Durée des sessions
 
 **Paramètres → Sécurité → Utilisateurs → Authentification**
@@ -209,6 +225,7 @@ Un ancien fichier compose avec `cap_add: NET_ADMIN` ou le montage du socket fail
 
 - [ ] Facultatif : définir votre propre `JWT_SECRET` dans `.env` (`openssl rand -base64 32`), d'au moins 32 caractères ; sinon le secret généré est utilisé. Aucun avertissement **JWT_SECRET trop court** ne doit s'afficher.
 - [ ] Créer le compte admin juste après le premier démarrage : le premier compte inscrit devient admin, puis l'inscription se ferme (depuis la v0.17.9) et seul un admin peut ajouter des comptes.
+- [ ] Activer la double authentification sur chaque compte, en commençant par les admins.
 - [ ] Placer LogviewR derrière un reverse proxy en HTTPS ; ne pas publier le port 7500 sur Internet.
 - [ ] Filtrer le port 7500 (`PORT`) au pare-feu pour que seul le proxy (ou localhost) l'atteigne, puisque `network_mode: host` écoute sur toutes les interfaces.
 - [ ] Faire renseigner `X-Forwarded-For` par le proxy (`$proxy_add_x_forwarded_for` ou `$remote_addr`) ; il est lu de droite à gauche, à travers les seuls proxys de confiance.

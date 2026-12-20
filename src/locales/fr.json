@@ -1,4 +1,32 @@
 {
+  "twoFactor": {
+    "title": "Double authentification",
+    "on": "Activée",
+    "off": "Désactivée",
+    "intro": "Après le mot de passe, un code à 6 chiffres d'une application (Aegis, Google Authenticator, Bitwarden…) est demandé. Un mot de passe volé ne suffit plus.",
+    "password": "Mot de passe actuel",
+    "enable": "Activer",
+    "scan": "Scannez ce QR code avec votre application, puis tapez le code qu'elle affiche.",
+    "qrAlt": "QR code à scanner avec l'application d'authentification",
+    "manual": "Ou entrez cette clé à la main :",
+    "firstCode": "Code affiché par l'application",
+    "confirm": "Confirmer et activer",
+    "enabled": "Double authentification activée. Vos autres sessions sont fermées.",
+    "codesIntro": "Vos codes de secours, chacun utilisable une fois si vous perdez votre téléphone. Notez-les maintenant : ils ne seront plus affichés.",
+    "copyCodes": "Copier les codes",
+    "codesCopied": "Codes copiés.",
+    "copyFailed": "Copie impossible : sélectionnez les codes à la main.",
+    "codesSaved": "C'est noté",
+    "codesLeft_one": "{{count}} code de secours restant.",
+    "codesLeft_other": "{{count}} codes de secours restants.",
+    "changeHelp": "Pour changer quelque chose, tapez votre mot de passe et un code.",
+    "code": "Code de l'application ou code de secours",
+    "newCodes": "Nouveaux codes de secours",
+    "disable": "Désactiver",
+    "disableConfirm": "Désactiver la double authentification ? Le mot de passe seul suffira pour se connecter.",
+    "disabled": "Double authentification désactivée.",
+    "cancel": "Annuler"
+  },
   "settings": {
     "title": "Paramètres",
     "administration": "Administration",
@@ -112,6 +140,10 @@
         "invalidUrl": "URL invalide : elle doit commencer par http:// ou https://"
       },
       "users": {
+        "twoFactor": "2FA",
+        "twoFactorReset": "Retirer la double authentification",
+        "twoFactorResetConfirm": "Retirer la double authentification de {{username}} ? Cette personne se connectera avec son mot de passe seul et ses sessions seront fermées.",
+        "twoFactorResetDone": "Double authentification retirée pour {{username}}.",
         "admin": "Admin",
         "createdAt": "Créé le",
         "lastLogin": "Dernière connexion",
@@ -1315,6 +1347,12 @@
     "tabAnalysis": "Analyse"
   },
   "login": {
+    "codeTitle": "Code de vérification",
+    "codeIntro": "Tapez le code à 6 chiffres de votre application d'authentification.",
+    "code": "Code",
+    "codeHint": "Téléphone perdu ? Tapez un de vos codes de secours.",
+    "codeSubmit": "Vérifier",
+    "codeBack": "Retour",
     "title": "Connexion",
     "username": "Nom d'utilisateur",
     "password": "Mot de passe",
@@ -2286,6 +2324,14 @@
     "timezoneExample": "ex: America/Toronto"
   },
   "serverErrors": {
+    "ACCOUNT_DISABLED": "Ce compte est désactivé",
+    "INVALID_PASSWORD": "Mot de passe incorrect",
+    "INVALID_CODE": "Code faux ou expiré",
+    "CHALLENGE_EXPIRED": "Connexion expirée : tapez à nouveau votre mot de passe",
+    "TWO_FACTOR_ON": "La double authentification est déjà activée",
+    "TWO_FACTOR_OFF": "La double authentification est désactivée",
+    "TWO_FACTOR_NOT_STARTED": "Recommencez l'activation depuis le début",
+    "TWO_FACTOR_OWN": "Désactivez votre propre double authentification depuis votre profil",
     "USERNAME_TOO_SHORT": "Le nom d'utilisateur doit contenir au moins 3 caractères",
     "USERNAME_TOO_LONG": "Le nom d'utilisateur ne peut pas dépasser 30 caractères",
     "INVALID_USERNAME": "Le nom d'utilisateur ne peut contenir que des lettres, chiffres, _, . et -",

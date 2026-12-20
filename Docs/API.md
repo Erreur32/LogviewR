@@ -60,14 +60,15 @@ Source: `server/routes/api-docs.ts`. This page covers the other routes.
 
 ### Route count
 
-About 147 HTTP routes plus 2 WebSocket paths. The 107 routes of the Fail2ban plugin (`/api/plugins/fail2ban/*`) and the 8 routes of `/api/notifications/*` were removed in v0.18.17.
+About 154 HTTP routes plus 2 WebSocket paths. The 107 routes of the Fail2ban plugin (`/api/plugins/fail2ban/*`) and the 8 routes of `/api/notifications/*` were removed in v0.18.17.
 
 ## Summary
 
 | Mount path | Routes | Auth | Rate limit | Source |
 |---|---|---|---|---|
 | `/api/health` | 1 | none | none | `server/index.ts` |
-| `/api/users` | 10 | mixed | per route (in-memory) | `server/routes/users.ts` |
+| `/api/users` | 11 | mixed | per route (in-memory) | `server/routes/users.ts` |
+| `/api/two-factor` | 6 | auth / admin | 20/min | `server/routes/twoFactor.ts` |
 | `/api/plugins` | 9 | auth / admin | 30/min on `npm/*` | `server/routes/plugins.ts` |
 | `/api/banviewr` | 8 | auth / admin | 240/min | `server/routes/banviewr.ts` |
 | `/api/log-viewer` | 41 | auth / admin | 150/min | `server/routes/log-viewer.ts` |
@@ -105,7 +106,8 @@ Rate limit: in-memory limiter per IP and route, values in the table (requests pe
 |---|---|---|---|---|
 | GET | `/check` | none | 20 | Whether a first user exists (setup screen) |
 | POST | `/register` | none | 5 | Create the first account (admin); 403 `REGISTRATION_CLOSED` once one exists (v0.17.9) |
-| POST | `/login` | none | 10 | Log in, returns `{ token, user }` |
+| POST | `/login` | none | 10 | Log in, returns `{ token, user }`, or `{ challenge }` for an account with two-factor sign-in (v0.24.0) |
+| POST | `/login/code` | none | 10 | Second step: `{ challenge, code }`, returns `{ token, user }`. The challenge lasts 5 minutes; 401 `CHALLENGE_EXPIRED` means the password must be typed again, 400 `INVALID_CODE` a wrong code |
 | POST | `/logout` | auth | | Log out (audit entry) |
 | GET | `/me` | auth | 30 | Current user |
 | GET | `/` | admin | | List users |
@@ -113,6 +115,19 @@ Rate limit: in-memory limiter per IP and route, values in the table (requests pe
 | POST | `/` | admin | | Create a user |
 | PUT | `/:id` | auth | 10 | Update a user (self, or any user for an admin) |
 | DELETE | `/:id` | admin | | Delete a user |
+
+## Two-factor sign-in: `/api/two-factor`
+
+Account of the token (v0.24.0). Rate limit: 20/min. See [SECURITY.md](SECURITY.md#two-factor-sign-in).
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/` | auth | `{ enabled, recoveryCodesLeft }` |
+| POST | `/setup` | auth | `{ password }`: new secret, returns `{ secret, qrSvg }`; nothing changes until `/enable` |
+| POST | `/enable` | auth | `{ code }`: turns it on, returns `{ recoveryCodes, token }`; every older token of the account stops working |
+| POST | `/recovery-codes` | auth | `{ password, code }`: new recovery codes |
+| POST | `/disable` | auth | `{ password, code }`: turns it off, returns a new `token` |
+| DELETE | `/users/:id` | admin | Removes it from someone else's account |
 
 ## Plugins: `/api/plugins`
 

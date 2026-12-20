@@ -11,6 +11,7 @@ import { logger } from '../utils/logger.js';
 import crypto from 'node:crypto';
 import { getDatabase } from '../database/connection.js';
 import { createError } from '../middleware/errorHandler.js';
+import { sessionSalt } from './twoFactorService.js';
 
 /** `openssl rand -base64 32` gives 44 characters; anything under 32 is easy to brute-force offline */
 export const MIN_JWT_SECRET_LENGTH = 32;
@@ -24,7 +25,7 @@ export interface TokenPayload {
     userId: number;
     username: string;
     role: string;
-    /** Fingerprint of the password hash at login: a password change invalidates older tokens */
+    /** See sessionFingerprint */
     pwv?: string;
 }
 
@@ -34,9 +35,13 @@ export interface SessionUser {
     role: 'admin' | 'user' | 'viewer';
 }
 
-/** Short, non-reversible fingerprint of a bcrypt hash, embedded in JWTs */
-export function passwordFingerprint(passwordHash: string): string {
-    return crypto.createHash('sha256').update(passwordHash).digest('hex').slice(0, 16);
+/**
+ * Short, non-reversible fingerprint embedded in JWTs: a new password, or two-factor turned on or
+ * off, ends the sessions opened before. Accounts that never used two-factor have no salt.
+ */
+export function sessionFingerprint(user: Pick<User, 'id' | 'passwordHash'>): string {
+    const salt = sessionSalt(user.id);
+    return crypto.createHash('sha256').update(salt ? `${user.passwordHash}:${salt}` : user.passwordHash).digest('hex').slice(0, 16);
 }
 
 export class AuthService {
@@ -232,22 +237,33 @@ export class AuthService {
     }
 
     /**
-     * Login user and return JWT token
+     * First factor: the account of a right username and password. Opens nothing by itself.
      */
-    async login(username: string, password: string, ipAddress?: string): Promise<LoginResult> {
+    async checkCredentials(username: string, password: string): Promise<User> {
         // Find user by username. Unknown user and wrong password take the same time and give the
         // same answer (a bcrypt compare runs either way), and "disabled" is only told to someone
         // who knows the password: no account enumeration.
         const user = UserRepository.findByUsername(username);
         const valid = await this.verifyPassword(password, user?.passwordHash ?? (await this.dummyHash()));
         if (!user || !valid) {
-            throw new Error('Invalid credentials');
+            throw createError('Invalid credentials', 401, 'INVALID_CREDENTIALS');
         }
 
         if (!user.enabled) {
-            throw new Error('User account is disabled');
+            throw createError('User account is disabled', 403, 'ACCOUNT_DISABLED');
         }
+        return user;
+    }
 
+    /** Password alone: refused for an account with two-factor, which needs its code too */
+    async login(username: string, password: string, ipAddress?: string): Promise<LoginResult> {
+        const user = await this.checkCredentials(username, password);
+        if (user.totp) throw createError('A two-factor code is required', 403, 'CODE_REQUIRED');
+        return this.openSession(user, ipAddress);
+    }
+
+    /** Session of an account whose factors are all proven */
+    openSession(user: User, ipAddress?: string): LoginResult {
         // Update last login and IP
         UserRepository.updateLastLogin(user.id, ipAddress);
 
@@ -268,7 +284,7 @@ export class AuthService {
             userId: user.id,
             username: user.username,
             role: user.role,
-            pwv: passwordFingerprint(user.passwordHash)
+            pwv: sessionFingerprint(user)
         };
         return jwt.sign(payload, this.jwtSecret, {
             algorithm: 'HS256',
@@ -378,7 +394,7 @@ export class AuthService {
         const user = UserRepository.findById(payload.userId);
         if (!user) throw new Error('User not found');
         if (!user.enabled) throw new Error('User account is disabled');
-        if (payload.pwv !== passwordFingerprint(user.passwordHash)) {
+        if (payload.pwv !== sessionFingerprint(user)) {
             throw new Error('Session expired, please log in again');
         }
         return { userId: user.id, username: user.username, role: user.role as SessionUser['role'] };

@@ -21,12 +21,15 @@ export interface User {
     lastLogin?: string;
     lastLoginIp?: string;
     avatar?: string;
+    /** Two-factor sign-in is on */
+    totp?: boolean;
 }
 
+/** Signed in, or with two-factor a challenge to send back with the code */
 interface LoginResponse {
-    token: string;
-    user: User;
-    message: string;
+    token?: string;
+    user?: User;
+    challenge?: string;
 }
 
 interface UserAuthState {
@@ -36,9 +39,14 @@ interface UserAuthState {
     isAuthenticated: boolean;
     isLoading: boolean;
     error: string | null;
+    /** The password was right, the two-factor code is awaited */
+    challenge: string | null;
 
     // Actions
     login: (username: string, password: string) => Promise<boolean>;
+    /** Second step of the sign-in: code from the app or recovery code */
+    verifyCode: (code: string) => Promise<boolean>;
+    cancelCode: () => void;
     logout: () => void;
     checkAuth: () => Promise<void>;
     getToken: () => string | null;
@@ -70,6 +78,7 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
     isAuthenticated: false,
     isLoading: false,
     error: null,
+    challenge: null,
 
     login: async (username: string, password: string) => {
         set({ isLoading: true, error: null });
@@ -80,8 +89,12 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
                 password
             });
 
-            if (response.success && response.result) {
-                const { token, user } = response.result;
+            if (response.success && response.result?.challenge) {
+                set({ challenge: response.result.challenge, isLoading: false });
+                return false;
+            }
+            const { token, user } = response.result ?? {};
+            if (response.success && token && user) {
                 setStoredToken(token);
                 set({
                     token,
@@ -149,6 +162,26 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
             return false;
         }
     },
+
+    verifyCode: async (code: string) => {
+        set({ isLoading: true, error: null });
+        const response = await api.post<LoginResponse>('/api/users/login/code', { challenge: get().challenge, code });
+        const { token, user } = response.result ?? {};
+        if (response.success && token && user) {
+            setStoredToken(token);
+            set({ token, user, isAuthenticated: true, isLoading: false, challenge: null });
+            return true;
+        }
+        set({
+            isLoading: false,
+            error: response.error?.message || i18n.t('apiErrors.login'),
+            // Expired, or too many wrong codes: back to the password
+            ...(response.error?.code === 'UNAUTHORIZED' ? { challenge: null } : {})
+        });
+        return false;
+    },
+
+    cancelCode: () => set({ challenge: null, error: null }),
 
     logout: () => {
         // Revoke the token server-side (best effort): clearing localStorage alone leaves a

@@ -5,6 +5,23 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-20
+
+Updating from an older version? Nothing to change in your `docker-compose.yml`, unless you want the logs of other machines or already receive them: see "Before you update" in 0.23.1 below.
+
+### For users
+
+- **Two-factor sign-in:** each account can ask for a 6 digit code after the password. Profile page, **Two-factor sign-in**: type your password, scan the QR code with an authenticator app (Aegis, Google Authenticator, Bitwarden...), type the code, and write down the ten recovery codes, shown once. Off by default: nothing changes until you turn it on.
+- **Phone lost:** a recovery code replaces the app, once. An admin can remove two-factor from someone else's account (Settings, Security, Users), and a command on the server does it for a lone admin: see [Security](Docs/SECURITY.md#two-factor-sign-in).
+- **Login:** a wrong password, or a disabled account, is named as such. The screen said that the server could not be reached.
+
+### Technical
+
+- `POST /api/users/login` returns `{ challenge }` instead of a token for an account with two-factor; the code goes to the new `POST /api/users/login/code`. New routes `/api/two-factor/*`. Accounts have a `totp` field.
+- A wrong password answers 401 `INVALID_CREDENTIALS`, a disabled account 403 `ACCOUNT_DISABLED` (both were 500).
+- TOTP is written on `node:crypto` and checked against the RFC 6238 vectors; the QR code is drawn on the server (`uqr`, no dependency of its own). Same design as BanviewR.
+- New columns in `users` and new table `recovery_codes`, added at startup. Turning two-factor on or off ends the older sessions of the account.
+
 ## [0.23.7] - 2026-12-19
 
 Updating from an older version? Nothing to change in your `docker-compose.yml`, unless you want the logs of other machines or already receive them: see "Before you update" in 0.23.1 below.
