@@ -40,7 +40,8 @@ function readOrCreateKey(dbPath: string): Buffer {
     const file = keyFileOf(dbPath);
     if (dbPath !== ':memory:' && !fs.existsSync(file)) {
         // Written apart, then linked under its name: never half written, never over another one
-        const unfinished = `${file}.${process.pid}.tmp`;
+        // (random name: one left by a crash must not be in the way, a container gives the same pid again)
+        const unfinished = `${file}.${randomBytes(6).toString('hex')}.tmp`;
         fs.writeFileSync(unfinished, `${randomBytes(KEY_BYTES).toString('base64')}\n`, { mode: 0o600, flag: 'wx' });
         try {
             fs.linkSync(unfinished, file);

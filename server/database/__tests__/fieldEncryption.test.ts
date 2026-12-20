@@ -33,6 +33,17 @@ describe('two-factor secrets at rest', () => {
         fs.rmSync(dir, { recursive: true, force: true });
     });
 
+    it('makes its key in spite of a file left by a crash', () => {
+        fs.writeFileSync(`${keyFile}.${process.pid}.tmp`, 'half');
+        const other = path.join(dir, 'sub', 'other.db');
+        fs.mkdirSync(path.dirname(other));
+        fs.writeFileSync(path.join(dir, 'sub', `secret.key.${process.pid}.tmp`), 'half');
+        assert.equal(sessionKey(other), sessionKey(other));
+        assert.deepEqual(fs.readdirSync(path.dirname(other)).sort(), ['secret.key', `secret.key.${process.pid}.tmp`]);
+        fs.rmSync(`${keyFile}.${process.pid}.tmp`);
+        fs.rmSync(path.dirname(other), { recursive: true });
+    });
+
     it('encrypts at the start the secrets written in clear, nothing of them stays in the files', async () => {
         initializeDatabase();
         await authService.registerFirstAdmin({ username: 'alice', email: 'a@example.test', password: PW });
