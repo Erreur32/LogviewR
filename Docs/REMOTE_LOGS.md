@@ -62,6 +62,8 @@ The agent reads what the `adm` group can read. The installer names the files it 
 | First copy of a file: its end | 50 MB | |
 | First copy of the journal | 10,000 entries | |
 
+Past days are compressed two days later, and read as before. The room per machine counts the files as they are on disk.
+
 Where lines are missing, a line starting with `[logviewr-agent]` says so.
 
 Days are cut at midnight UTC, when the lines are received.

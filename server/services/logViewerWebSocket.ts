@@ -390,15 +390,15 @@ class LogViewerWebSocketService {
 
     /**
      * Follows a log received from another machine: it has one file per day, so the follow goes on
-     * with the next one. A log of the past, already followed by another day, stays on its day.
+     * with the next one. A day of the past, already followed by another one, gets no more lines.
      */
     private async followDays(ws: ClientWebSocket, fileId: string, subscription: Subscription): Promise<void> {
         const { follow, pluginId } = subscription;
-        const isPast = remoteLogStore.nextDayOf(subscription.asked) !== null;
+        if (remoteLogStore.nextDayOf(subscription.asked) !== null) return;
         while (!follow.signal.aborted) {
             const dayEnded = new AbortController();
             let seen = false;
-            const timer = isPast ? undefined : setInterval(() => {
+            const timer = setInterval(() => {
                 const hasNext = remoteLogStore.nextDayOf(subscription.asked) !== null;
                 // One more turn once it is there: the last lines of the day are sent first
                 if (hasNext && seen) dayEnded.abort();

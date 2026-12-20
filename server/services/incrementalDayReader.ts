@@ -123,8 +123,9 @@ export class IncrementalDayReader {
             try {
                 const located = locateListedLog(pluginId, file.path);
                 if (!located) throw new LogPathDeniedError();
-                const cached = isCompressedFile(file.path)
-                    ? await this.readCompressed(key, pluginId, file, readCompressed, start, end)
+                // A received log is compressed under the same reference: the file on disk tells
+                const cached = isCompressedFile(located.path)
+                    ? await this.readCompressed(key, pluginId, file, located, readCompressed || located.machineId !== undefined, start, end)
                     : await this.readPlain(key, pluginId, file, located, start, end);
                 if (!cached) continue;
                 this.touched.add(key);
@@ -168,12 +169,13 @@ export class IncrementalDayReader {
         key: string,
         pluginId: string,
         file: LogFileInfo,
+        located: LocatedLog,
         readCompressed: boolean,
         start: Date,
         end: Date
     ): Promise<CachedFile | null> {
         if (!readCompressed) return null;
-        const st = await fs.stat(file.path);
+        const st = await fs.stat(located.path);
         const cached = this.cache.get(key);
         if (cached && cached.ino === st.ino && cached.size === st.size && cached.mtimeMs === st.mtimeMs) return cached;
         const entries = await parsePlannedFile(pluginId, file, true, tailCapForPeriod(start, end), start, end);

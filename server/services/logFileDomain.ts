@@ -89,9 +89,9 @@ function hostsByFrequency(text: string): string[] {
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([host]) => host);
 }
 
-/** Hosts in the last lines of a plain web log, the most frequent first. */
+/** Hosts in the last lines of a web log (the first ones of a .gz), the most frequent first. */
 export async function hostsFromLogContent(filePath: string, isAllowedPath?: PathCheck): Promise<string[]> {
-    return hostsByFrequency(await readTail(filePath, isAllowedPath));
+    return hostsByFrequency(await (/\.gz$/i.test(filePath) ? readGzipHead : readTail)(filePath, isAllowedPath));
 }
 
 /**
@@ -103,6 +103,5 @@ export async function domainFromLogContent(filePath: string, isAllowedPath?: Pat
     const current = path.join(path.dirname(filePath), baseLogName(filePath));
     const fromCurrent = (await hostsFromLogContent(current, isAllowedPath))[0];
     if (fromCurrent || current === filePath) return fromCurrent;
-    const own = /\.gz$/i.test(filePath) ? await readGzipHead(filePath, isAllowedPath) : await readTail(filePath, isAllowedPath);
-    return hostsByFrequency(own)[0];
+    return (await hostsFromLogContent(filePath, isAllowedPath))[0];
 }

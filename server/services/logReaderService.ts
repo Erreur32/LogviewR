@@ -12,6 +12,8 @@ import * as zlib from 'node:zlib';
 import * as path from 'node:path';
 import { pipeline } from 'stream/promises';
 import type { Readable } from 'node:stream';
+import { FollowedFile, type LineSink } from './followedFile.js';
+import { isReceivedArchive } from './remoteLogStore.js';
 
 export interface FileInfo {
     path: string;
@@ -88,6 +90,9 @@ export interface LogLine {
 }
 
 const CHUNK_BYTES = 1024 * 1024;
+
+/** A file renamed by a rotation is left once nothing was added to it for this long */
+const ROTATED_QUIET_MS = 30_000;
 
 /** Longest line kept by the backward reader; the rest of a longer one is dropped */
 const MAX_LINE_BYTES = 1024 * 1024;
@@ -249,6 +254,11 @@ export class LogReaderService {
         return ext === '.gz' || ext === '.bz2' || ext === '.xz' || filePath.toLowerCase().endsWith('.tar.gz');
     }
 
+    /** Only .gz can be read, when the plugin setting is on; always for the past days of received logs */
+    private canDecompress(filePath: string, readCompressed: boolean): boolean {
+        return (readCompressed || isReceivedArchive(filePath)) && filePath.toLowerCase().endsWith('.gz');
+    }
+
     /**
      * Check if file is rotated
      */
@@ -285,7 +295,7 @@ export class LogReaderService {
             }
 
             // Only .gz can be read among compressed files, and only when readCompressed is on
-            if (fileInfo.compressed && (!readCompressed || path.extname(filePath).toLowerCase() !== '.gz')) {
+            if (fileInfo.compressed && !this.canDecompress(filePath, readCompressed)) {
                 return lines;
             }
             const { stream, destroy } = await openLogStream(filePath, fileInfo.compressed === true, encoding, isAllowedPath);
@@ -433,14 +443,18 @@ export class LogReaderService {
      * With `before`, the last N lines before that one.
      */
     private async readLastLinesStreaming(filePath: string, maxLines: number, options: ReadLogOptions, before?: LogCursor): Promise<{ lines: LogLine[]; ino: number }> {
-        const { encoding = this.DEFAULT_ENCODING, readCompressed = false, isAllowedPath } = options;
+        const { encoding = this.DEFAULT_ENCODING, readCompressed = false, isAllowedPath, maxBytes = Infinity } = options;
         const sliding: LogLine[] = [];
+        let slidingChars = 0;
         let lineNumber = 0;
+        const dropOldest = (count: number): void => {
+            for (const dropped of sliding.splice(0, count)) slidingChars -= dropped.line.length;
+        };
 
         const fileInfo = await this.getFileInfo(filePath);
         if (!fileInfo.exists || !fileInfo.readable) return { lines: [], ino: 0 };
 
-        if (fileInfo.compressed && (!readCompressed || !filePath.toLowerCase().endsWith('.gz'))) return { lines: [], ino: 0 };
+        if (fileInfo.compressed && !this.canDecompress(filePath, readCompressed)) return { lines: [], ino: 0 };
         const { stream, destroy, ino } = await openLogStream(filePath, fileInfo.compressed === true, encoding, isAllowedPath);
         if (before && before.ino !== ino) {
             destroy();
@@ -452,15 +466,25 @@ export class LogReaderService {
             for await (const line of rl) {
                 lineNumber++;
                 if (before && lineNumber >= before.position) break;
-                sliding.push({ line, lineNumber, filePath });
+                const kept = line.length > MAX_LINE_BYTES ? line.slice(0, MAX_LINE_BYTES) : line;
+                sliding.push({ line: kept, lineNumber, filePath });
+                slidingChars += kept.length;
                 // Trim in batches: shift() per line is O(n) on large arrays
-                if (sliding.length >= maxLines * 2) sliding.splice(0, sliding.length - maxLines);
+                if (sliding.length >= maxLines * 2) dropOldest(sliding.length - maxLines);
+                if (slidingChars >= maxBytes * 2) dropOldest(this.linesOver(sliding, slidingChars - maxBytes));
             }
         } finally {
             rl.close();
             destroy();
         }
         return { lines: sliding.slice(-maxLines), ino };
+    }
+
+    /** How many of the oldest lines to drop to free this many characters, the last line always kept */
+    private linesOver(lines: LogLine[], excess: number): number {
+        let count = 0;
+        for (let freed = 0; freed < excess && count < lines.length - 1; count++) freed += lines[count].line.length;
+        return count;
     }
 
     /**
@@ -607,7 +631,7 @@ export class LogReaderService {
             if (follow) {
                 // For follow mode, we'll use a polling approach or file watching
                 // This is a simplified version - in production, use chokidar or similar
-                await this.followFile(filePath, callback, encoding, lineNumber, signal, isAllowedPath);
+                await this.followFile(filePath, callback, lineNumber, signal, isAllowedPath);
             } else {
                 // Read remaining lines
                 const remainingLines = await this.readLogFile(filePath, {
@@ -630,21 +654,18 @@ export class LogReaderService {
 
     /**
      * Follow file for new lines using fs.watch, with a polling fallback.
-     * Each call owns its watcher and timer; they are released when `signal`
+     * Each call owns its watcher, timers and open files; they are released when `signal`
      * aborts, which also resolves the returned promise. Without a signal the
      * follow never ends, so every caller must pass one.
      */
     private async followFile(
         filePath: string,
         callback: (line: LogLine) => unknown,
-        encoding: BufferEncoding,
         startLineNumber: number,
         signal?: AbortSignal,
         isAllowedPath?: PathCheck
     ): Promise<void> {
         if (signal?.aborted) return;
-        let lastSize = 0;
-        let currentLineNumber = startLineNumber;
         let errorCount = 0;
         const maxErrors = 5;
         const pollInterval = 1000;
@@ -654,8 +675,17 @@ export class LogReaderService {
         let pending = false;
         let stopped = false;
         let retry: NodeJS.Timeout | undefined;
-        let inode = 0;
+        let current: FollowedFile | null = null;
+        /** Renamed by a rotation, and maybe still written: the watcher no longer sees it */
+        let rotated: FollowedFile | null = null;
+        let rotatedTimer: NodeJS.Timeout | undefined;
         let refuse: (error: LogFileRefusedError) => void = () => { /* set once the follow runs */ };
+
+        const deliver: LineSink = async (line, lineNumber) => {
+            if (stopped) return false;
+            await callback({ line, lineNumber, filePath });
+            return !stopped;
+        };
 
         const startPolling = (): void => {
             watcher?.close();
@@ -663,34 +693,52 @@ export class LogReaderService {
             if (!timer && !stopped) timer = setInterval(() => { void readNewLines(); }, pollInterval);
         };
 
-        /** Read and deliver what was appended since lastSize (restart from the top after a truncation) */
-        const readPass = async (): Promise<void> => {
-            const { handle, stats } = await openLogFile(filePath, isAllowedPath);
-            let stream: Readable | undefined;
+        /** Last look at the renamed file: what it still holds comes before the lines of the new one */
+        const leave = async (file: FollowedFile): Promise<void> => {
             try {
-                if (stats.ino !== inode) {
-                    // The path now holds another file: read it from its first byte
-                    inode = stats.ino;
-                    lastSize = 0;
-                    currentLineNumber = 0;
-                }
-                if (stats.size < lastSize) {
-                    lastSize = 0;
-                    currentLineNumber = startLineNumber;
-                }
-                if (stats.size === lastSize) return;
-                stream = handle.createReadStream({ encoding, start: lastSize, end: stats.size - 1 });
-                for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
-                    if (stopped) return;
-                    currentLineNumber++;
-                    await callback({ line, lineNumber: currentLineNumber, filePath });
-                }
-                lastSize = stats.size;
-                errorCount = 0;
+                await file.readNew(deliver, true);
             } finally {
-                if (stream) stream.destroy(); // closes the handle too
-                else await handle.close();
+                await file.close();
             }
+        };
+
+        const readRotated = async (): Promise<void> => {
+            await rotated?.readNew(deliver);
+            if (!rotated?.quietFor(ROTATED_QUIET_MS)) return;
+            const file = rotated;
+            rotated = null;
+            clearInterval(rotatedTimer);
+            await leave(file);
+        };
+
+        /** The path now holds another file: it is read from its first byte */
+        const switchTo = async (next: FollowedFile): Promise<void> => {
+            const older = rotated;
+            if (current) rotated = current;
+            current = next;
+            clearInterval(rotatedTimer);
+            if (rotated && !stopped) rotatedTimer = setInterval(() => { void readNewLines(); }, pollInterval);
+            if (older && older !== rotated) await leave(older); // rotated twice in a short time
+        };
+
+        const readPass = async (): Promise<void> => {
+            try {
+                const { handle, stats } = await openLogFile(filePath, isAllowedPath);
+                if (current?.isSame(stats)) await handle.close();
+                else await switchTo(new FollowedFile(handle, stats));
+            } catch (error) {
+                await current?.readNew(deliver); // between the two steps of a rotation
+                if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+            }
+            await readRotated();
+            await current?.readNew(deliver);
+            errorCount = 0;
+        };
+
+        const closeFiles = (): void => {
+            for (const file of [current, rotated]) file?.close().catch(() => { /* already closed */ });
+            current = null;
+            rotated = null;
         };
 
         const readNewLines = async (): Promise<void> => {
@@ -715,17 +763,21 @@ export class LogReaderService {
                 }
             } finally {
                 reading = false;
+                if (stopped) closeFiles();
             }
         };
 
         try {
-            const stats = await fs.stat(filePath);
-            lastSize = stats.size;
-            inode = stats.ino;
-        } catch {
-            lastSize = 0; // File does not exist yet
+            const { handle, stats } = await openLogFile(filePath, isAllowedPath);
+            current = await FollowedFile.atEnd(handle, stats, startLineNumber);
+        } catch (error) {
+            if (error instanceof LogFileRefusedError) throw error;
+            // Not there yet, or not readable yet: read from its start once it is
         }
-        if (signal?.aborted) return;
+        if (signal?.aborted) {
+            closeFiles();
+            return;
+        }
 
         const attachWatcher = (): void => {
             watcher = fsSync.watch(filePath, (eventType) => {
@@ -771,6 +823,8 @@ export class LogReaderService {
                 if (timer) clearInterval(timer);
                 timer = null;
                 clearTimeout(retry);
+                clearInterval(rotatedTimer);
+                if (!reading) closeFiles(); // else once the read in progress ends
             };
             const stop = (): void => { release(); resolve(); };
             refuse = (error) => { release(); reject(error); };

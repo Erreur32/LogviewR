@@ -28,6 +28,14 @@ describe('reading .gz logs', () => {
         assert.deepEqual(lines.map((l) => l.line), ['two', 'three']);
     });
 
+    it('keeps the last lines that fit in the size asked', async () => {
+        const file = path.join(dir, 'long.log.gz');
+        fs.writeFileSync(file, zlib.gzipSync(Array.from({ length: 50 }, (_, i) => `${i} ${'x'.repeat(1000)}\n`).join('')));
+        const lines = await logReaderService.readLastLines(file, 1000, { readCompressed: true, maxBytes: 5000 });
+        assert.ok(lines.length >= 4 && lines.length <= 10, `${lines.length} lines kept`);
+        assert.ok(lines.at(-1)!.line.startsWith('49 '));
+    });
+
     it('releases the file when the content is not gzip', { skip: !fs.existsSync('/proc/self/fd') }, async () => {
         const file = path.join(dir, 'damaged.log.gz');
         fs.writeFileSync(file, 'plain text, not gzip\n'.repeat(5000));

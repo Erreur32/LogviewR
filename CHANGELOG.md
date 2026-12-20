@@ -15,6 +15,9 @@ Updating from an older version? Nothing to change in your `docker-compose.yml`, 
 - **Phone lost:** a recovery code replaces the app, once. An admin can remove two-factor from someone else's account (Settings, Security, Users), and a command on the server does it for a lone admin: see [Security](Docs/SECURITY.md#two-factor-sign-in).
 - **Login:** a wrong password, or a disabled account, is named as such. The screen said that the server could not be reached.
 - **Failed logins:** an account is locked from one address after 5 failures, an address after 20, an account from everywhere after 100. Someone failing with your name no longer locks you out. Wrong two-factor codes count too, a restart no longer lifts the locks, and the two settings of the Protection tab are kept.
+- **Password change:** a wrong current password counts as a failed login too, so a session left open is not enough to guess it.
+- **Live view during a log rotation:** the lines written while the web server still uses the renamed file are shown, they were lost. A line is shown once it is whole, no longer in two pieces.
+- **Logs of other machines:** past days are compressed two days later, so the same room keeps more of them. They are read and searched as before, whatever the setting for compressed files.
 - **Two-factor secrets are encrypted:** the key is a new file, `data/secret.key`. Back it up, apart from the database.
 - **`JWT_SECRET` not set:** the key of the sessions leaves the database for that same file. Everyone signs in again once after the update. Nothing changes when `JWT_SECRET` is set.
 - **Reverse proxy on another machine:** LogviewR must know its address, otherwise all the visitors share the one of the proxy, and its failed logins. New in Settings, Security, Network: it names the proxy you come through, one click trusts it, without a restart. `TRUSTED_PROXY_IPS` in `docker-compose.yml` still works, the two lists add up.
@@ -38,6 +41,9 @@ Updating from an older version? Nothing to change in your `docker-compose.yml`, 
 - New routes `GET` and `PUT /api/security/trusted-proxies` (admin). Ranges wider than /8 (IPv6: /16) are refused, and so is the removal of the proxy in use when `REQUIRE_HTTPS=true`.
 - `fieldEncryption.ts`: AES-256-GCM, bound to the account; secrets in clear are encrypted at startup. New error `TWO_FACTOR_KEY_LOST` (503).
 - Receiver: wrong codes from an address no longer keep a good installation code out.
+- `followedFile.ts`: a live tail keeps the renamed file open until nothing was added to it for 30 s.
+- `remoteLogStore.compressPastDays()`, run every hour by the receiver: `<day>.log` becomes `<day>.log.gz`, except today, yesterday and the newest day of each log. The references of the logs do not change.
+- `.dockerignore`: `mnt/` is left out, and the exceptions (`!`) are gone: with them Docker walks through every folder, so `docker build .` failed on the logs mounted there.
 - New columns in `users` and new table `recovery_codes`, added at startup. Turning two-factor on or off ends the older sessions of the account.
 
 ## [0.23.7] - 2026-12-19
