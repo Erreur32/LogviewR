@@ -4,7 +4,7 @@
 
 **Visualiseur de logs en temps réel et analyse de logs pour Apache, Nginx, Nginx Proxy Manager et les logs système,<br>avec une vue fail2ban en lecture seule via BanviewR.**
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.18.17-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.24.0-111827?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-111827?style=for-the-badge&logo=typescript&logoColor=60a5fa)
@@ -45,11 +45,13 @@ wget -O docker-compose.yml https://raw.githubusercontent.com/Erreur32/LogviewR/m
 docker compose up -d
 ```
 
-Ouvrir `http://votre-ip:7500`. Le conteneur utilise `network_mode: host` et écoute sur `7500` (`PORT` dans `.env` pour le changer) ; placez un [reverse proxy](#reverse-proxy) devant.
+Ouvrez tout de suite `http://votre-ip:7500` et créez le compte administrateur : il revient au premier inscrit. Le conteneur utilise `network_mode: host` et écoute sur `7500` (`PORT` dans `.env` pour le changer) ; placez un [reverse proxy](#reverse-proxy) devant.
 
 Rien d'autre à faire pour les logs Apache, Nginx, NPM et système. fail2ban est optionnel : connectez une instance [BanviewR](Docs/BANVIEWR.fr.md), rien à installer sur l'hôte.
 
 > **Mise à jour depuis v0.18.16 ou avant :** `docker-compose.fail2ban.yml` n'existe plus. Les anciennes lignes (`cap_add: NET_ADMIN`, montage du socket fail2ban, montages rw de `/etc/fail2ban`) démarrent encore mais ne servent plus : vous pouvez les retirer.
+>
+> **Mise à jour vers la v0.24.0 :** rien à changer dans le fichier compose. `data/secret.key` est nouveau, il chiffre les secrets de la double authentification : ajoutez-le à vos sauvegardes, à part de la base ([détails](Docs/SECURITY.fr.md#double-authentification)).
 >
 > **Votre fichier compose date d'avant la v0.20.0 ?** `docker compose pull` ne le change pas. Pour recevoir les logs d'autres machines, copiez dans le vôtre le service `logviewr-receiver` du [`docker-compose.yml`](docker-compose.yml) actuel.
 
@@ -112,7 +114,8 @@ LogviewR lit fail2ban depuis une instance [BanviewR](https://github.com/Erreur32
 
 | Variable | Description | Défaut |
 |----------|-------------|--------|
-| `JWT_SECRET` | **Obligatoire.** Secret de signature des jetons JWT | aucun |
+| `JWT_SECRET` | Conseillé, 32 caractères ou plus : signe les sessions. Absent : LogviewR crée sa propre clé, dans `data/secret.key` | aucun |
+| `TRUSTED_PROXY_IPS` | Reverse proxy sur une autre machine (voir [Reverse proxy](#reverse-proxy)) ; se règle aussi dans l'interface | aucun |
 | `PORT` | Port d'écoute sur l'hôte (`network_mode: host`) | `7500` (compose), `3000` (image) |
 | `DASHBOARD_PORT` | Port hôte, seulement avec un mappage `ports:` (mode bridge) | aucun |
 | `HOST_IP` | IP de la machine hôte | auto |
@@ -148,6 +151,8 @@ Pour changer de port : `PORT=8080` dans `.env`, puis pointer le reverse proxy de
 
 Avec `network_mode: host`, pas de mappage de port Docker : le proxy vise `127.0.0.1:7500` (ou votre `PORT`). Les en-têtes WebSocket sont nécessaires pour les logs en direct.
 
+**Proxy sur une autre machine, ou dans son propre réseau Docker ?** Faites-le viser l'IP de l'hôte de LogviewR au lieu de `127.0.0.1`, puis déclarez-le : *Paramètres > Sécurité > Réseau* le nomme et un clic suffit, sans redémarrage (ou `TRUSTED_PROXY_IPS` dans le fichier compose). Sinon, tous les visiteurs ont l'adresse du proxy et partagent ses échecs de connexion.
+
 <details>
 <summary><strong>Nginx Proxy Manager</strong></summary>
 
@@ -173,7 +178,6 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
@@ -284,7 +288,7 @@ Depuis v0.18.3, l'application tourne en uid / gid **65532**, un uid qu'aucun com
 | [Visualiseur de logs](Docs/LOG_VIEWER.fr.md) | Sources, filtres, suivi en direct, recherche globale, générateur de regex, résumé des erreurs |
 | [Log Analytics](Docs/LOG_ANALYTICS.fr.md) | Architecture et flux de données du tableau d'analyse |
 | [Logs d'autres machines](Docs/REMOTE_LOGS.fr.md) | Logs d'autres machines : réception, agent, limites |
-| [Sécurité](Docs/SECURITY.fr.md) | Blocage des connexions, journal d'audit, IP de confiance, reverse proxy, durcissement |
+| [Sécurité](Docs/SECURITY.fr.md) | Blocage des connexions, double authentification, journal d'audit, proxys de confiance, reverse proxy, durcissement |
 | [Exporteurs](Docs/EXPORTERS.fr.md) | Prometheus, InfluxDB, MQTT / Home Assistant |
 | [Base de données](Docs/DATABASE.fr.md) | Emplacement des données, vacuum, santé, sauvegardes |
 | [Favicons](Docs/FAVICONS.fr.md) | Icônes des domaines récupérées par le serveur, API et outil MCP |
