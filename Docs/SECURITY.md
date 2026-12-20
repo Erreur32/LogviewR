@@ -251,6 +251,7 @@ An old compose file with `cap_add: NET_ADMIN` or the fail2ban socket mount still
 | Lockout values back to 5 and 15 | They are not stored; a restart resets them. | Save them again in **Attack protection**. |
 | `POST /api/system/security` answers 400 | Attempts outside 3 to 10, or lockout outside 5 to 60 minutes. | Send values inside these bounds. |
 | HTTP 403 "This file is outside the log directories configured for this plugin" | The file is not under the plugin's base path, `/var/log`, a log source base path or a file listed in the plugin settings. | Add the directory or file in the plugin settings (admin). |
+| "Replaced by a link" on a logs folder or a file in the plugin settings | It leads elsewhere than when an admin chose it, so LogviewR refuses to read it. | If the change is yours: save another folder then this one again, or remove the file and add it back. Otherwise, find out who replaced it. |
 | HTTP 403 on a log source or regex write | Admin only since v0.17.8. | Use an admin account. |
 | **JWT_SECRET too short** | `JWT_SECRET` is set to fewer than 32 characters. | Replace it in `.env` (`openssl rand -base64 32`), recreate the container. |
 | Everyone logged out after an update | `JWT_SECRET` changed (or the database with the generated secret was reset). | Expected; log in again. Keep the same `JWT_SECRET`. See [JWT_SECRET_FIX.md](JWT_SECRET_FIX.md). |

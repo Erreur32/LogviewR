@@ -17,6 +17,8 @@ Updating from an older version? Nothing to change in your `docker-compose.yml`, 
 - **Footer:** the number of files and their size are shown on the log pages only, for the chosen machine, instead of every page for all the machines.
 - **Custom log formats:** without groups, a date without a year (`Dec 19 10:00:00`) is read with the right year instead of 2001.
 - **System logs:** dates written with a time zone (`2026-12-20T10:00:00Z`, `+02:00`) are no longer shifted when the server is not in UTC.
+- **Logs folder replaced by a link:** LogviewR refuses to read or list a logs folder that leads elsewhere than when it was chosen, and the plugin settings say so. If you moved the folder yourself, save another one, then this one again. A folder that was a link from the start works as before, and `/var/log` is not concerned.
+- **Plugin options:** the logs folder is saved when you leave the field, or press Enter: no scan of a half written path while typing.
 - **Administration:** a page opened by its address (`/settings/security`, a bookmark, a new tab) is no longer empty.
 
 ### Technical
@@ -24,6 +26,8 @@ Updating from an older version? Nothing to change in your `docker-compose.yml`, 
 - `POST /api/users/login` returns `{ challenge }` instead of a token for an account with two-factor; the code goes to the new `POST /api/users/login/code`. New routes `/api/two-factor/*`. Accounts have a `totp` field.
 - A wrong password answers 401 `INVALID_CREDENTIALS`, a disabled account 403 `ACCOUNT_DISABLED` (both were 500).
 - TOTP is written on `node:crypto` and checked against the RFC 6238 vectors; the QR code is drawn on the server (`uqr`, no dependency of its own). Same design as BanviewR.
+- `listedFileTargets.ts` also keeps the target of the plugin base path and of the log sources. `POST /api/plugins/path-status` takes an optional `pluginId` and has a new status, `replaced`. Listing a replaced folder answers 403.
+- `POST /api/log-viewer/sources` always failed (a boolean given to SQLite): fixed.
 - New columns in `users` and new table `recovery_codes`, added at startup. Turning two-factor on or off ends the older sessions of the account.
 
 ## [0.23.7] - 2026-12-19

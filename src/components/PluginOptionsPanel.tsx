@@ -214,6 +214,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
     // host-system default files are checked too, to grey out the ones missing on this host.
     const enabledLogFilePaths = logFiles.filter(f => f.enabled).map(f => f.path);
     const pathAccess = usePathAccess(
+        pluginId,
         isLogSourcePlugin ? [...new Set([...enabledLogFilePaths, ...defaultLogFiles.map(f => f.path)])] : [],
         isLogSourcePlugin && formData.basePath ? [String(formData.basePath).trim()] : [],
         isLogSourcePlugin
@@ -626,6 +627,8 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
     const editVersionRef = useRef(0);
     const savedBasePathRef = useRef<string>('');
     const saveNowRef = useRef<(() => Promise<boolean>) | null>(null);
+    // Logs folder being typed: saved once the field is left, never half written
+    const typedBasePathRef = useRef(false);
 
     // Refs hold the latest values so the debounced save never sends stale state
     const formDataRef = useRef(formData);
@@ -639,7 +642,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
 
     // Flush a pending save when the panel closes
     useEffect(() => () => {
-        if (autoSaveTimeoutRef.current) void saveNowRef.current?.();
+        if (autoSaveTimeoutRef.current || typedBasePathRef.current) void saveNowRef.current?.();
     }, []);
 
     const scheduleSave = (delay = 500) => {
@@ -806,6 +809,17 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         }
     };
 
+    const typeBasePath = (value: string) => {
+        // A save already waiting would send the folder half written
+        if (autoSaveTimeoutRef.current) clearTimeout(autoSaveTimeoutRef.current);
+        autoSaveTimeoutRef.current = null;
+        typedBasePathRef.current = true;
+        editVersionRef.current += 1;
+        setSaveStatus('pending');
+        setFormData(prev => ({ ...prev, basePath: value }));
+        setTestResult(null);
+    };
+
     const validateForm = (data: Record<string, string | number | boolean> = formData): { valid: boolean; error?: string } => {
         if (isLogSourcePlugin) {
             if (!data.basePath || typeof data.basePath !== 'string' || !data.basePath.trim()) {
@@ -854,6 +868,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
             clearTimeout(autoSaveTimeoutRef.current);
             autoSaveTimeoutRef.current = null;
         }
+        typedBasePathRef.current = false;
         const current = formDataRef.current;
         const validation = validateForm(current);
         if (!validation.valid) {
@@ -1340,7 +1355,9 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                         id={`base-path-${pluginId}`}
                                         type="text"
                                         value={String(formData.basePath || '')}
-                                        onChange={(e) => handleInputChange('basePath', e.target.value, e.currentTarget)}
+                                        onChange={(e) => typeBasePath(e.target.value)}
+                                        onBlur={() => { if (typedBasePathRef.current) void saveNow(); }}
+                                        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                                         placeholder={pluginId === 'host-system' ? '/var/log' : pluginId === 'npm' ? '/data/logs' : pluginId === 'nginx' ? '/var/log/nginx' : '/var/log/apache2'}
                                         className={pathInputClass}
                                         required

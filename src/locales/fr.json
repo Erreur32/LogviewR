@@ -2128,6 +2128,7 @@
     "notAFile": "Ce n'est pas un fichier (dossier, socket...).",
     "notAFolder": "Ce n'est pas un dossier.",
     "outside": "Chemin hors des dossiers autorisés (/home, /var, /opt, /srv, /data, /mnt).",
+    "replaced": "Remplacé par un lien depuis qu'il a été choisi : LogviewR refuse de le lire. Pour l'accepter, le retirer (ou enregistrer un autre dossier), puis le remettre.",
     "empty": "Fichier vide",
     "hint": "Correction : donner la lecture au groupe adm (ou une ACL), voir la section « Accès aux logs système » du README.",
     "bannerHelp": "Ces fichiers ne peuvent pas être ouverts. Cliquer sur « Voir » puis survoler le cadenas pour la cause.",
@@ -2142,6 +2143,7 @@
       "notAFile": "Pas un fichier",
       "notAFolder": "Pas un dossier",
       "outside": "Hors dossiers autorisés",
+      "replaced": "Remplacé par un lien",
       "ok": "Lisible"
     }
   },

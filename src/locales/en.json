@@ -2129,6 +2129,7 @@
     "notAFile": "Not a file (folder, socket...).",
     "notAFolder": "Not a folder.",
     "outside": "Path outside the allowed folders (/home, /var, /opt, /srv, /data, /mnt).",
+    "replaced": "Replaced by a link since it was chosen: LogviewR refuses to read it. To accept it, remove it (or save another folder), then put it back.",
     "empty": "Empty file",
     "hint": "Fix: give read access to the adm group (or an ACL), see the \"System Log Access\" section of the README.",
     "bannerHelp": "These files cannot be opened. Click \"Show\" then hover the lock for the cause.",
@@ -2143,6 +2144,7 @@
       "notAFile": "Not a file",
       "notAFolder": "Not a folder",
       "outside": "Outside allowed folders",
+      "replaced": "Replaced by a link",
       "ok": "Readable"
     }
   },

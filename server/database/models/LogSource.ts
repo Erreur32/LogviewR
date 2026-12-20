@@ -74,8 +74,8 @@ export class LogSourceRepository {
             input.type,
             input.basePath,
             JSON.stringify(input.filePatterns),
-            input.enabled ?? true,
-            input.follow ?? true,
+            input.enabled === false ? 0 : 1,
+            input.follow === false ? 0 : 1,
             input.maxLines ?? 0, // 0 = no limit (was 1000)
             input.filters ? JSON.stringify(input.filters) : null,
             input.timezone || null,

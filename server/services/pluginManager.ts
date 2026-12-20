@@ -160,7 +160,7 @@ export class PluginManager {
             enabled: newEnabled,
             settings: mergedSettings
         });
-        rememberListedTargets(pluginId, mergedSettings);
+        rememberListedTargets(pluginId, plugin, mergedSettings);
 
         // Create PluginConfig object for plugin initialization
         const newConfig: PluginConfig = {

@@ -181,7 +181,7 @@ export async function importConfigFromFile(filePath?: string): Promise<{
                 enabled: pluginConfig.enabled,
                 settings: mergedSettings
             });
-            rememberListedTargets(pluginId, mergedSettings);
+            rememberListedTargets(pluginId, plugin, mergedSettings);
             
             imported++;
             

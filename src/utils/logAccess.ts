@@ -5,7 +5,7 @@
 import type { TFunction } from 'i18next';
 
 export type LogAccessStatus =
-    | 'ok' | 'missing' | 'folder-blocked' | 'unreadable' | 'not-a-file' | 'not-a-folder' | 'outside';
+    | 'ok' | 'missing' | 'folder-blocked' | 'unreadable' | 'not-a-file' | 'not-a-folder' | 'outside' | 'replaced';
 
 const KEYS: Record<LogAccessStatus, string> = {
     'ok': 'logAccess.ok',
@@ -15,6 +15,7 @@ const KEYS: Record<LogAccessStatus, string> = {
     'not-a-file': 'logAccess.notAFile',
     'not-a-folder': 'logAccess.notAFolder',
     'outside': 'logAccess.outside',
+    'replaced': 'logAccess.replaced',
 };
 
 /** Cause of the problem, plus the fix hint when it is a permission matter. */
