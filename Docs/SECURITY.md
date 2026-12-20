@@ -91,7 +91,7 @@ Since v0.24.0, each account can ask for a 6 digit code after the password. It is
 docker exec -u node logviewr node_modules/.bin/tsx server/cli/disableTwoFactor.ts <username>
 ```
 
-The QR code is drawn by LogviewR: the secret is never sent to another service. It is kept encrypted in the database (AES-256-GCM). The key is a file of its own next to it, `data/secret.key`, made on the first use and readable by LogviewR only.
+The QR code is drawn by LogviewR: the secret is never sent to another service. It is kept encrypted in the database (AES-256-GCM). The key is a file of its own next to it, `data/secret.key`, made at the first start and readable by LogviewR only.
 
 - **Back up `secret.key`, apart from the database:** a copy of the database alone does not give the codes, a copy of the whole `data` folder does.
 - **Key lost:** the sign-in says so. Use a recovery code, turn two-factor off with another one, then turn it on again. Putting the file back works at once, without a restart.
@@ -118,7 +118,7 @@ On a fresh install the first account created becomes admin. Since v0.17.9 regist
 
 Login tokens are signed with `JWT_SECRET`.
 
-- **Not set, or set to a known placeholder** (`change-me-in-production-please-use-strong-secret`, `dev_secret_change_in_production`): LogviewR generates a random 48-byte secret, stores it in the database, and keeps using it across restarts. That secret is strong: since v0.17.11 no warning is shown for it.
+- **Not set, or set to a known placeholder** (`change-me-in-production-please-use-strong-secret`, `dev_secret_change_in_production`): LogviewR derives a strong secret from `data/secret.key`, the same across restarts. Before v0.24.0 a generated secret was in the database, where a copy of it was enough to open a session: the update ends those sessions once, and everyone signs in again.
 - **Set to your own value**: that value is used. Changing it later logs out every user (all existing tokens become invalid). If it is shorter than 32 characters, a warning is logged at startup, sent as a security notification, and shown as **JWT_SECRET too short** on the login screen and in the Security tab.
 
 Generate one and put it in the `.env` next to your compose file:

@@ -91,7 +91,7 @@ Depuis la v0.24.0, chaque compte peut demander un code à 6 chiffres après le m
 docker exec -u node logviewr node_modules/.bin/tsx server/cli/disableTwoFactor.ts <username>
 ```
 
-Le QR code est dessiné par LogviewR : le secret n'est jamais envoyé à un autre service. Il est gardé chiffré dans la base (AES-256-GCM). La clé est un fichier à part, à côté : `data/secret.key`, créé à la première utilisation et lisible par LogviewR seulement.
+Le QR code est dessiné par LogviewR : le secret n'est jamais envoyé à un autre service. Il est gardé chiffré dans la base (AES-256-GCM). La clé est un fichier à part, à côté : `data/secret.key`, créé au premier démarrage et lisible par LogviewR seulement.
 
 - **Sauvegardez `secret.key`, à part de la base :** une copie de la base seule ne donne pas les codes, une copie de tout le dossier `data` si.
 - **Clé perdue :** la connexion le dit. Utilisez un code de secours, désactivez la double authentification avec un autre, puis réactivez-la. Remettre le fichier en place marche tout de suite, sans redémarrage.
@@ -118,7 +118,7 @@ Sur une installation neuve, le premier compte créé devient admin. Depuis la v0
 
 Les jetons de connexion sont signés avec `JWT_SECRET`.
 
-- **Non défini, ou égal à une valeur d'exemple connue** (`change-me-in-production-please-use-strong-secret`, `dev_secret_change_in_production`) : LogviewR génère un secret aléatoire de 48 octets, le stocke en base et le réutilise d'un redémarrage à l'autre. Ce secret est solide : depuis la v0.17.11, aucun avertissement ne s'affiche pour lui.
+- **Non défini, ou égal à une valeur d'exemple connue** (`change-me-in-production-please-use-strong-secret`, `dev_secret_change_in_production`) : LogviewR dérive un secret solide de `data/secret.key`, le même d'un redémarrage à l'autre. Avant la v0.24.0, un secret généré était en base, où une copie suffisait pour ouvrir une session : la mise à jour ferme ces sessions une fois, et chacun se reconnecte.
 - **Défini avec votre propre valeur** : cette valeur est utilisée. La changer plus tard déconnecte tous les utilisateurs (tous les jetons existants deviennent invalides). Si elle fait moins de 32 caractères, un avertissement est écrit au démarrage, envoyé en notification de sécurité, et affiché comme **JWT_SECRET trop court** sur l'écran de connexion et dans l'onglet Sécurité.
 
 Générez-en un et placez-le dans le `.env` à côté de votre fichier compose :

@@ -14,7 +14,7 @@ Les fichiers de logs eux-mêmes ne sont **pas** stockés dans la base : LogviewR
 | Depuis les sources (`npm run dev` / `npm run start`) | `<racine du projet>/data/dashboard.db` |
 | Personnalisé | Définir `DATABASE_PATH` (voir [VARIABLES_ENVIRONNEMENT.fr.md](VARIABLES_ENVIRONNEMENT.fr.md)) |
 
-En mode WAL (le mode par défaut), SQLite écrit aussi `dashboard.db-wal` et `dashboard.db-shm` à côté du fichier principal. Gardez les trois fichiers ensemble. `secret.key`, dans le même dossier, chiffre les secrets de la double authentification : sauvegardez-le aussi, à part de la base (voir [Sécurité](SECURITY.fr.md#double-authentification)).
+En mode WAL (le mode par défaut), SQLite écrit aussi `dashboard.db-wal` et `dashboard.db-shm` à côté du fichier principal. Gardez les trois fichiers ensemble. `secret.key`, dans le même dossier, chiffre les secrets de la double authentification et signe les sessions quand `JWT_SECRET` n'est pas défini : sauvegardez-le aussi, à part de la base (voir [Sécurité](SECURITY.fr.md#double-authentification)).
 
 > La section **Sauvegardes** de l'onglet affiche `/data/logviewr.db` : ce libellé est faux, le vrai fichier est `dashboard.db` (chemins ci-dessus).
 

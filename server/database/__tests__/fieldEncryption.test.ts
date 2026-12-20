@@ -1,5 +1,5 @@
 /**
- * Key file of the two-factor secrets, their migration, and the command that turns two-factor off.
+ * Key file of the two-factor secrets and of the sessions, their migration, and the command that turns two-factor off.
  */
 
 import { after, describe, it } from 'node:test';
@@ -8,20 +8,24 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import jwt from 'jsonwebtoken';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lvr-secret-'));
 const dbPath = path.join(dir, 'test.db');
 const keyFile = path.join(dir, 'secret.key');
 process.env.DATABASE_PATH = dbPath;
 process.env.NODE_ENV = 'test';
+delete process.env.JWT_SECRET;
 
 const { closeDatabase, getDatabase, initializeDatabase } = await import('../connection.js');
-const { openSecret, SecretKeyError, sealSecret } = await import('../fieldEncryption.js');
-const { authService, sessionFingerprint } = await import('../../services/authService.js');
+const { openSecret, SecretKeyError, sealSecret, sessionKey } = await import('../fieldEncryption.js');
+const { AuthService, authService, sessionFingerprint } = await import('../../services/authService.js');
 const { UserRepository } = await import('../models/User.js');
 
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const stored = (id: number) => (getDatabase().prepare('SELECT totp_secret AS s FROM users WHERE id = ?').get(id) as { s: string | null }).s;
+
+const PW = 'made-up-pass-1';
 
 describe('two-factor secrets at rest', () => {
     after(() => {
@@ -31,8 +35,7 @@ describe('two-factor secrets at rest', () => {
 
     it('encrypts at the start the secrets written in clear, nothing of them stays in the files', async () => {
         initializeDatabase();
-        await authService.registerFirstAdmin({ username: 'alice', email: 'a@example.test', password: 'dummy-pass-1' });
-        assert.ok(!fs.existsSync(keyFile), 'no key without a secret');
+        await authService.registerFirstAdmin({ username: 'alice', email: 'a@example.test', password: PW });
         getDatabase().prepare('UPDATE users SET totp_secret = ?, totp_enabled_at = 1 WHERE id = 1').run(SECRET);
         assert.equal(openSecret(dbPath, 1, SECRET), SECRET, 'one in clear is still read');
         closeDatabase();
@@ -51,6 +54,21 @@ describe('two-factor secrets at rest', () => {
         const key = fs.readFileSync(keyFile, 'utf8').trim();
         assert.equal(Buffer.from(key, 'base64').length, 32);
         assert.ok(!fs.readFileSync(dbPath).includes(key));
+    });
+
+    it('signs the sessions with a key that is not in the database, the same after a restart', async () => {
+        const db = getDatabase();
+        // Left by an older version: a copy of that database must not open a session any more
+        const old = 'old-secret-of-the-database-old-secret-of-the-database';
+        db.prepare("INSERT INTO app_config (key, value) VALUES ('jwt_secret_generated', ?)").run(old);
+        const token = authService.issueToken(UserRepository.findById(1)!);
+        const restarted = new AuthService();
+        assert.equal((await restarted.verifyToken(token)).userId, 1);
+        assert.equal(db.prepare("SELECT COUNT(*) AS n FROM app_config WHERE key = 'jwt_secret_generated'").pluck().get(), 0);
+        await assert.rejects(restarted.verifyToken(jwt.sign({ userId: 1, username: 'alice', role: 'admin' }, old)));
+        closeDatabase();
+        for (const name of fs.readdirSync(dir)) assert.ok(!fs.readFileSync(path.join(dir, name)).includes(sessionKey(dbPath)), name);
+        initializeDatabase();
     });
 
     it('ties a secret to its account, and notices any change', () => {

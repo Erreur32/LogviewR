@@ -16,6 +16,7 @@ Updating from an older version? Nothing to change in your `docker-compose.yml`, 
 - **Login:** a wrong password, or a disabled account, is named as such. The screen said that the server could not be reached.
 - **Failed logins:** an account is locked from one address after 5 failures, an address after 20, an account from everywhere after 100. Someone failing with your name no longer locks you out. Wrong two-factor codes count too, a restart no longer lifts the locks, and the two settings of the Protection tab are kept.
 - **Two-factor secrets are encrypted:** the key is a new file, `data/secret.key`. Back it up, apart from the database.
+- **`JWT_SECRET` not set:** the key of the sessions leaves the database for that same file. Everyone signs in again once after the update. Nothing changes when `JWT_SECRET` is set.
 - **Reverse proxy on another machine:** check that `TRUSTED_PROXY_IPS` names it, otherwise all the visitors share one address, and its failed logins.
 - **Footer:** the number of files and their size are shown on the log pages only, for the chosen machine, instead of every page for all the machines.
 - **Custom log formats:** without groups, a date without a year (`Dec 19 10:00:00`) is read with the right year instead of 2001.

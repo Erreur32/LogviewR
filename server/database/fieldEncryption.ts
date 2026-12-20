@@ -1,10 +1,10 @@
 /**
- * Encryption of the two-factor secrets (AES-256-GCM). The key is a file next to the database, never
- * in it: a copy of the database alone does not give the codes.
+ * Encryption of the two-factor secrets (AES-256-GCM), and key of the sessions. Both come from a file
+ * next to the database, never in it: a copy of the database alone opens nothing.
  */
 
 import type Database from 'better-sqlite3';
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -35,7 +35,7 @@ function readKey(dbPath: string): Buffer {
     return key;
 }
 
-/** Made on the first secret. A file already there is never replaced, even when it is wrong. */
+/** Made on the first use. A file already there is never replaced, even when it is wrong. */
 function readOrCreateKey(dbPath: string): Buffer {
     const file = keyFileOf(dbPath);
     if (dbPath !== ':memory:' && !fs.existsSync(file)) {
@@ -51,6 +51,11 @@ function readOrCreateKey(dbPath: string): Buffer {
         }
     }
     return readKey(dbPath);
+}
+
+/** Signs the sessions when JWT_SECRET is not set. Derived: it says nothing of the key of the file. */
+export function sessionKey(dbPath: string): string {
+    return Buffer.from(hkdfSync('sha256', readOrCreateKey(dbPath), '', 'logviewr sessions', 48)).toString('base64');
 }
 
 /** Bound to its account: moved to another row, the text can no longer be read */

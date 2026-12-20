@@ -9,7 +9,8 @@ import bcrypt from 'bcrypt';
 import { UserRepository, type User, type CreateUserInput } from '../database/models/User.js';
 import { logger } from '../utils/logger.js';
 import crypto from 'node:crypto';
-import { getDatabase } from '../database/connection.js';
+import { databasePath, getDatabase } from '../database/connection.js';
+import { sessionKey } from '../database/fieldEncryption.js';
 import { createError } from '../middleware/errorHandler.js';
 import { sessionSalt } from './twoFactorService.js';
 
@@ -66,13 +67,9 @@ export class AuthService {
                 logger.warn('Auth', `JWT_SECRET is shorter than ${MIN_JWT_SECRET_LENGTH} characters: use \`openssl rand -base64 32\`.`);
             }
         } else {
-            // No env secret (or default placeholder) — persist a generated one in the DB
-            // so it survives container restarts without requiring env var configuration
-            this.jwtSecret = this.getOrCreatePersistedSecret();
-            if (!envSecret || defaultSecrets.includes(envSecret)) {
-                logger.warn('Auth', 'JWT_SECRET not set — using auto-generated secret persisted in database.');
-                logger.warn('Auth', 'Set JWT_SECRET in .env for full control over token invalidation.');
-            }
+            this.jwtSecret = this.ownSecret();
+            logger.warn('Auth', 'JWT_SECRET not set: sessions are signed with a key derived from data/secret.key.');
+            logger.warn('Auth', 'Set JWT_SECRET in .env for full control over token invalidation.');
         }
 
         // Load JWT expiration from database, fallback to environment variable, then default
@@ -86,27 +83,22 @@ export class AuthService {
         setInterval(() => this.cleanupRevokedTokens(), 10 * 60 * 1000).unref();
     }
 
-    /**
-     * Get persisted JWT secret from database, or generate and store a new one.
-     * This ensures the same secret is reused across container restarts.
-     */
-    private getOrCreatePersistedSecret(): string {
+    /** The same at each start. Until v0.24.0 it was in the database: that one no longer opens anything. */
+    private ownSecret(): string {
         try {
-            const db = getDatabase();
-            const row = db.prepare('SELECT value FROM app_config WHERE key = ?').get('jwt_secret_generated') as { value: string } | undefined;
-            if (row?.value) {
-                return row.value;
-            }
-            // First run — generate and persist
-            const generated = crypto.randomBytes(48).toString('base64');
-            db.prepare(`INSERT INTO app_config (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`)
-                .run('jwt_secret_generated', generated);
-            return generated;
-        } catch {
-            // DB not ready yet (startup race) — generate ephemeral secret; will be replaced on next call
+            const secret = sessionKey(databasePath());
+            this.forgetStoredSecret();
+            return secret;
+        } catch (error) {
+            logger.error('Auth', 'No key for the sessions, they will end at the next restart:', error);
             return crypto.randomBytes(48).toString('base64');
         }
+    }
+
+    private forgetStoredSecret(): void {
+        try {
+            getDatabase().prepare("DELETE FROM app_config WHERE key = 'jwt_secret_generated'").run();
+        } catch { /* new database: no table yet, and nothing to forget */ }
     }
 
     /**

@@ -134,7 +134,7 @@ router.get('/security-status', securityStatusLimit, asyncHandler(async (_req, re
       jwtSecretIsDefault,
       message: jwtSecretIsDefault
         ? 'JWT_SECRET is too short. Set a random one: openssl rand -base64 32'
-        : 'JWT secret is strong (from JWT_SECRET, or generated and stored in the database).'
+        : 'JWT secret is strong (from JWT_SECRET, or derived from data/secret.key).'
     }
   });
 }));
