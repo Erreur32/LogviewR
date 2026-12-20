@@ -58,7 +58,7 @@ L'agent lit ce que le groupe `adm` peut lire. L'installeur nomme les fichiers il
 | Place par machine, les jours les plus anciens partent d'abord | 2 Go | `RECEIVER_MAX_GB_PER_MACHINE` |
 | Disque libre sous lequel rien n'est reçu | 10 Go | `RECEIVER_MIN_FREE_GB` |
 | Par log et par jour, le reste arrive le lendemain | 200 Mo | |
-| Par machine et par jour, la suite arrive le lendemain | 512 Mo | le quart de `RECEIVER_MAX_GB_PER_MACHINE` |
+| Par machine et par jour, la suite arrive le lendemain | 512 Mo, dont 384 Mo au plus pour les logs web (le reste est gardé pour les logs système) | le quart de `RECEIVER_MAX_GB_PER_MACHINE` |
 | Première copie d'un fichier : sa fin | 50 Mo | |
 | Première copie du journal | 10 000 entrées | |
 

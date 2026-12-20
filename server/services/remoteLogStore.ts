@@ -98,6 +98,10 @@ function directoryOf(...ids: string[]): string {
     return path.join(remoteLogsDirectory(), ...ids);
 }
 
+/** Logs of the system itself, and the part of a machine's day the other ones may take */
+const SYSTEM_PLUGIN = 'host-system';
+const WEB_SHARE_OF_DAY = 0.75;
+
 class RemoteLogStore {
     createMachine(name: string): Machine {
         const id = newId();
@@ -134,7 +138,10 @@ class RemoteLogStore {
             const day = now.toISOString().slice(0, 10);
             const written = state.day === day ? state.dayBytes : 0;
             const { total } = db.prepare('SELECT COALESCE(SUM(day_bytes), 0) AS total FROM remote_streams WHERE machine_id = ? AND day = ?').get(log.machineId, day) as { total: number };
-            if (written + lines.length > dayLimits.log || total + lines.length > dayLimits.machine) return { position: state.position, refused: 'DAY_LIMIT' as const };
+            // Anyone can make the web logs grow: part of the day is kept for the system ones (sign-ins, journal)
+            const { web } = db.prepare('SELECT COALESCE(SUM(day_bytes), 0) AS web FROM remote_streams WHERE machine_id = ? AND day = ? AND plugin_id <> ?').get(log.machineId, day, SYSTEM_PLUGIN) as { web: number };
+            const isWebFull = log.pluginId !== SYSTEM_PLUGIN && web + lines.length > dayLimits.machine * WEB_SHARE_OF_DAY;
+            if (isWebFull || written + lines.length > dayLimits.log || total + lines.length > dayLimits.machine) return { position: state.position, refused: 'DAY_LIMIT' as const };
             this.append(state.id, day, lines, written);
             const next = position + lines.length;
             db.prepare('UPDATE remote_streams SET position = ?, day = ?, day_bytes = ? WHERE id = ?').run(next, day, written + lines.length, state.id);

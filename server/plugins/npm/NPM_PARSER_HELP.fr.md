@@ -22,7 +22,7 @@ Le parser NPM supporte plusieurs formats de logs Nginx Proxy Manager avec détec
 
 **Regex compatible fail2ban / grok / regex** :
 ```regex
-^\[(?<time>[^\]]+)\]\s+(?<cache>\S+)\s+(?<upstream_status>\S+)\s+(?<status>\d+)\s+-\s+(?<method>\S+)\s+(?<scheme>\S+)\s+(?<host>\S+)\s+"(?<uri>[^"]+)"\s+\[Client\s+(?<ip>[\d\.]+)\]\s+\[Length\s+(?<bytes>\d+)\]\s+\[Gzip\s+(?<gzip>[^\]]+)\]\s+\[Sent-to\s+(?<server>[^\]]+)\]\s+"(?<ua>[^"]*)"\s+"(?<ref>[^"]*)"
+^\[(?<time>[^\]]+)\]\s+(?<cache>\S+)\s+(?<upstream_status>\S+)\s+(?<status>\d+)\s+-\s+(?<method>\S+)\s+(?<scheme>\S+)\s+(?<host>\S+)\s+"(?<uri>[^"]+)"\s+\[Client\s+(?<ip>[\d\.]+)\]\s+\[Length\s+(?<bytes>\d+)\]\s+\[Gzip\s+(?<gzip>[^\]\s][^\]]*)\]\s+\[Sent-to\s+(?<server>[^\]\s][^\]]*)\]\s+"(?<ua>[^"]*)"\s+"(?<ref>[^"]*)"
 ```
 
 **Champs extraits** :
@@ -57,7 +57,7 @@ Le parser NPM supporte plusieurs formats de logs Nginx Proxy Manager avec détec
 
 **Regex** :
 ```regex
-^\[(?<time>[^\]]+)\]\s+(?<status>\d+)\s+-\s+(?<method>\S+)\s+(?<scheme>\S+)\s+(?<host>\S+)\s+"(?<uri>[^"]+)"\s+\[Client\s+(?<ip>[\d\.]+)\]\s+\[Length\s+(?<bytes>\d+)\]\s+\[Gzip\s+(?<gzip>[^\]]+)\]\s+"(?<ua>[^"]*)"\s+"(?<ref>[^"]*)"
+^\[(?<time>[^\]]+)\]\s+(?<status>\d+)\s+-\s+(?<method>\S+)\s+(?<scheme>\S+)\s+(?<host>\S+)\s+"(?<uri>[^"]+)"\s+\[Client\s+(?<ip>[\d\.]+)\]\s+\[Length\s+(?<bytes>\d+)\]\s+\[Gzip\s+(?<gzip>[^\]\s][^\]]*)\]\s+"(?<ua>[^"]*)"\s+"(?<ref>[^"]*)"
 ```
 
 **Champs extraits** :

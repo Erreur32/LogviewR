@@ -388,25 +388,30 @@ export class LogReaderService {
      * @returns Array of log lines (last maxLines)
      */
     async readLastLines(filePath: string, maxLines: number, options: ReadLogOptions = {}): Promise<LogLine[]> {
+        return (await this.readTail(filePath, maxLines, options)).lines;
+    }
+
+    /** Same, and whether a limit left older lines out */
+    async readTail(filePath: string, maxLines: number, options: ReadLogOptions = {}): Promise<{ lines: LogLine[]; cut: boolean }> {
         const { encoding = this.DEFAULT_ENCODING, isAllowedPath, maxBytes } = options;
-        if (maxLines <= 0) return [];
+        const nothing = { lines: [], cut: false };
+        if (maxLines <= 0) return nothing;
 
         try {
             const fileInfo = await this.getFileInfo(filePath);
-            if (!fileInfo.exists || !fileInfo.readable) {
-                return [];
-            }
+            if (!fileInfo.exists || !fileInfo.readable) return nothing;
 
             // Compressed files: no random access, must stream from start (keep original behavior)
             if (fileInfo.compressed) {
-                return (await this.readLastLinesStreaming(filePath, maxLines, options)).lines;
+                const { lines } = await this.readLastLinesStreaming(filePath, maxLines, options);
+                return { lines, cut: (lines[0]?.lineNumber ?? 1) > 1 };
             }
 
             // Uncompressed: read from end efficiently (O(chunk size) memory, not O(file size))
-            const { lines } = await this.readBackward(filePath, maxLines, encoding, isAllowedPath, undefined, maxBytes);
-            return lines.map((line, i) => ({ line, lineNumber: i + 1, filePath }));
+            const { lines, start } = await this.readBackward(filePath, maxLines, encoding, isAllowedPath, undefined, maxBytes);
+            return { lines: lines.map((line, i) => ({ line, lineNumber: i + 1, filePath })), cut: start > 0 };
         } catch (error) {
-            if (isUnreadableLog(error)) return [];
+            if (isUnreadableLog(error)) return nothing;
             throw error;
         }
     }

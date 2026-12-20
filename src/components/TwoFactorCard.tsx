@@ -11,7 +11,7 @@ import { useNotificationStore } from '../stores/notificationStore';
 import { useUserAuthStore } from '../stores/userAuthStore';
 import { FIELD_CLASS, SettingRow, SettingsCard } from './settings/SettingsUi';
 
-interface Status { enabled: boolean; recoveryCodesLeft: number }
+interface Status { enabled: boolean; recoveryCodesLeft: number; oldRecoveryCodes: boolean }
 interface Setup { secret: string; qrSvg: string }
 interface Changed { token?: string; recoveryCodes?: string[] }
 
@@ -50,6 +50,8 @@ export const TwoFactorCard: React.FC = () => {
             setPassword('');
             return response.result;
         }
+        // The setup expired: back to the password
+        if (response.error?.code === 'TWO_FACTOR_NOT_STARTED') setSetup(null);
         setError(response.error?.message ?? null);
         return null;
     };
@@ -161,6 +163,7 @@ export const TwoFactorCard: React.FC = () => {
                 <p className="py-3.5 text-xs text-gray-400">
                     {t('twoFactor.codesLeft', { count: status.recoveryCodesLeft })} {t('twoFactor.changeHelp')}
                 </p>
+                {status.oldRecoveryCodes && <p className="py-3.5 text-xs text-amber-300">{t('twoFactor.oldCodes')}</p>}
                 {passwordRow}
                 {codeRow(t('twoFactor.code'))}
                 <div className="flex flex-wrap justify-end gap-2 py-3.5">

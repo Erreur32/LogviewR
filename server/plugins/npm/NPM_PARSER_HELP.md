@@ -22,7 +22,7 @@ The NPM parser supports several Nginx Proxy Manager log formats with automatic d
 
 **fail2ban / grok / regex compatible regex**:
 ```regex
-^\[(?<time>[^\]]+)\]\s+(?<cache>\S+)\s+(?<upstream_status>\S+)\s+(?<status>\d+)\s+-\s+(?<method>\S+)\s+(?<scheme>\S+)\s+(?<host>\S+)\s+"(?<uri>[^"]+)"\s+\[Client\s+(?<ip>[\d\.]+)\]\s+\[Length\s+(?<bytes>\d+)\]\s+\[Gzip\s+(?<gzip>[^\]]+)\]\s+\[Sent-to\s+(?<server>[^\]]+)\]\s+"(?<ua>[^"]*)"\s+"(?<ref>[^"]*)"
+^\[(?<time>[^\]]+)\]\s+(?<cache>\S+)\s+(?<upstream_status>\S+)\s+(?<status>\d+)\s+-\s+(?<method>\S+)\s+(?<scheme>\S+)\s+(?<host>\S+)\s+"(?<uri>[^"]+)"\s+\[Client\s+(?<ip>[\d\.]+)\]\s+\[Length\s+(?<bytes>\d+)\]\s+\[Gzip\s+(?<gzip>[^\]\s][^\]]*)\]\s+\[Sent-to\s+(?<server>[^\]\s][^\]]*)\]\s+"(?<ua>[^"]*)"\s+"(?<ref>[^"]*)"
 ```
 
 **Extracted fields**:
@@ -57,7 +57,7 @@ The NPM parser supports several Nginx Proxy Manager log formats with automatic d
 
 **Regex**:
 ```regex
-^\[(?<time>[^\]]+)\]\s+(?<status>\d+)\s+-\s+(?<method>\S+)\s+(?<scheme>\S+)\s+(?<host>\S+)\s+"(?<uri>[^"]+)"\s+\[Client\s+(?<ip>[\d\.]+)\]\s+\[Length\s+(?<bytes>\d+)\]\s+\[Gzip\s+(?<gzip>[^\]]+)\]\s+"(?<ua>[^"]*)"\s+"(?<ref>[^"]*)"
+^\[(?<time>[^\]]+)\]\s+(?<status>\d+)\s+-\s+(?<method>\S+)\s+(?<scheme>\S+)\s+(?<host>\S+)\s+"(?<uri>[^"]+)"\s+\[Client\s+(?<ip>[\d\.]+)\]\s+\[Length\s+(?<bytes>\d+)\]\s+\[Gzip\s+(?<gzip>[^\]\s][^\]]*)\]\s+"(?<ua>[^"]*)"\s+"(?<ref>[^"]*)"
 ```
 
 **Extracted fields**:

@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import { pluginManager } from './pluginManager.js';
 import { logParserService } from './logParserService.js';
 import { logReaderService } from './logReaderService.js';
+import { fullRoom, SCAN_LIMITS, sharedScan, shareOf, takeRoom, type ScanRoom } from './scanLimits.js';
 import { locateListedLog, LogPathDeniedError } from './logPathGuard.js';
 import { LOCAL_MACHINE_ID, remoteLogStore, senderOf } from './remoteLogStore.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
@@ -26,17 +27,11 @@ export const LOG_SOURCE_PLUGINS = ['npm', 'apache'] as const;
 export const MAX_FILES_TOTAL = 100;
 export const MTIME_MARGIN_MS = 60 * 60_000;
 
-/**
- * Tail-cap per file scaled to the requested period. Keeps memory bounded on short windows
- * while allowing enough history for 7d/30d heatmaps to fill their grids.
- */
+/** Lines read from the end of each file, scaled to the period. scanLimits.ts bounds the memory. */
 export function tailCapForPeriod(dateFrom?: Date, dateTo?: Date): number {
     if (!dateFrom) return 10_000;
     const spanHours = ((dateTo?.getTime() ?? Date.now()) - dateFrom.getTime()) / 3_600_000;
-    if (spanHours <= 2) return 10_000;
-    if (spanHours <= 26) return 50_000;
-    if (spanHours <= 24 * 8) return 200_000;
-    return 500_000;
+    return Math.min(spanHours <= 2 ? 50_000 : 500_000, SCAN_LIMITS.entries);
 }
 
 /**
@@ -294,42 +289,84 @@ export async function fileHostFor(pluginId: string, file: NamedLog): Promise<str
     return vhost?.serverName ?? extractVhostFromLogPath(file.originPath ?? file.path);
 }
 
-/** Parses raw access-log lines of one file into entries within [dateFrom, dateTo]. */
-export function accessEntriesFromLines(
+/** Access entry of a raw line, or null when it is something else. */
+function accessEntryOf(pluginId: string, file: NamedLog, line: string, fileHost: string | undefined): ParsedAccessEntry | null {
+    const parsed = logParserService.parseLogLine(pluginId, line, 'access', file.originPath ?? file.path, senderOf(file.path));
+    if (!parsed) return null;
+    const p = parsed as ParsedAccessEntry;
+    if (!hasAccessFields(p)) return null;
+
+    const ext = p as { host?: string; vhost?: string; protocol?: string; responseTime?: number };
+    return {
+        ip: p.ip,
+        status: p.status,
+        size: typeof p.size === 'number' ? p.size : 0,
+        url: p.url,
+        userAgent: p.userAgent,
+        referer: p.referer,
+        method: p.method,
+        host: ext.host ?? ext.vhost ?? fileHost,
+        protocol: ext.protocol,
+        timestamp: p.timestamp,
+        responseTime: typeof ext.responseTime === 'number' ? ext.responseTime : undefined,
+        file: file.path
+    };
+}
+
+/** Lines parsed before the other requests get their turn */
+const LINES_PER_TURN = 5_000;
+/** Lines in a row from well before the period that end the reading: a long connection alone is dated from its start */
+const OLD_LINES_TO_STOP = 1_000;
+
+export interface ParsedLines {
+    /** Oldest first */
+    entries: ParsedAccessEntry[];
+    /** Characters of the lines these entries come from */
+    chars: number;
+    /** Set when older lines of the period were left out: only what comes after this time is complete */
+    cutAt?: Date;
+}
+
+/**
+ * Entries of one file within [dateFrom, dateTo), from its newest line until the room given is used.
+ * `isCut`: the lines are not the whole file, older ones were not read.
+ */
+export async function parseNewestLines(
     pluginId: string,
     file: NamedLog,
-    lines: Iterable<string>,
-    fileHost: string | undefined,
-    dateFrom?: Date,
-    dateTo?: Date
-): ParsedAccessEntry[] {
+    lines: string[],
+    period: { from?: Date; to?: Date },
+    room: ScanRoom,
+    isCut: boolean
+): Promise<ParsedLines> {
+    const fileHost = await fileHostFor(pluginId, file);
     const entries: ParsedAccessEntry[] = [];
-    for (const line of lines) {
-        const parsed = logParserService.parseLogLine(pluginId, line, 'access', file.originPath ?? file.path, senderOf(file.path));
-        if (!parsed) continue;
-        const p = parsed as ParsedAccessEntry;
-        if (!hasAccessFields(p)) continue;
-
-        const ts = toDate(p.timestamp);
-        if (!isWithinDateRange(ts, dateFrom, dateTo)) continue;
-
-        const ext = p as { host?: string; vhost?: string; protocol?: string; responseTime?: number };
-        entries.push({
-            ip: p.ip,
-            status: p.status,
-            size: typeof p.size === 'number' ? p.size : 0,
-            url: p.url,
-            userAgent: p.userAgent,
-            referer: p.referer,
-            method: p.method,
-            host: ext.host ?? ext.vhost ?? fileHost,
-            protocol: ext.protocol,
-            timestamp: p.timestamp,
-            responseTime: typeof ext.responseTime === 'number' ? ext.responseTime : undefined,
-            file: file.path
-        });
+    let chars = 0;
+    let oldest: Date | null = null;
+    let isFull = false;
+    let oldLines = 0;
+    for (let i = lines.length - 1; i >= 0; i--) {
+        if ((lines.length - i) % LINES_PER_TURN === 0) await new Promise((resolve) => setImmediate(resolve));
+        const entry = accessEntryOf(pluginId, file, lines[i], fileHost);
+        if (!entry) continue;
+        const ts = toDate(entry.timestamp);
+        oldest = ts ?? oldest;
+        // Logs are written in order: well before the period, the older lines hold nothing of it
+        const isOld = ts !== null && period.from !== undefined && ts.getTime() < period.from.getTime() - MTIME_MARGIN_MS;
+        oldLines = isOld ? oldLines + 1 : 0;
+        if (oldLines >= OLD_LINES_TO_STOP) break;
+        if (!isWithinDateRange(ts, period.from, period.to)) continue;
+        if (entries.length >= room.entries || chars + lines[i].length > room.chars) {
+            isFull = true;
+            break;
+        }
+        entries.push(entry);
+        chars += lines[i].length;
     }
-    return entries;
+    entries.reverse();
+    // Lines left out only matter when the period goes back further than those read
+    const isMissing = isFull || (isCut && (!oldest || !period.from || oldest >= period.from));
+    return { entries, chars, cutAt: isMissing ? (oldest ?? new Date()) : undefined };
 }
 
 /** Reads and parses a single planned file into access-log entries within [dateFrom, dateTo] (processing phase of collectParsedEntries). */
@@ -339,17 +376,28 @@ export async function parsePlannedFile(
     readCompressed: boolean,
     tailCap: number,
     dateFrom?: Date,
-    dateTo?: Date
-): Promise<ParsedAccessEntry[]> {
+    dateTo?: Date,
+    room: ScanRoom = fullRoom()
+): Promise<ParsedLines> {
     const located = locateListedLog(pluginId, file.path);
     if (!located) throw new LogPathDeniedError();
-    const fileHost = await fileHostFor(pluginId, file);
-    const lines = await logReaderService.readLastLines(located.path, tailCap, {
+    const { lines, cut } = await logReaderService.readTail(located.path, tailCap, {
         readCompressed: readCompressed && isCompressedFile(file.path),
-        isAllowedPath: located.isAllowedPath
+        isAllowedPath: located.isAllowedPath,
+        maxBytes: SCAN_LIMITS.fileBytes
     });
-    return accessEntriesFromLines(pluginId, file, lines.map((l) => l.line), fileHost, dateFrom, dateTo);
+    return parseNewestLines(pluginId, file, lines.map((l) => l.line), { from: dateFrom, to: dateTo }, room, cut);
 }
+
+export interface CollectedEntries {
+    entries: ParsedAccessEntry[];
+    filesAnalyzed: number;
+    /** Set when some logs were too large to be read entirely: complete only after this time */
+    completeAfter?: Date;
+}
+
+/** The later of two times, either may be missing */
+export const latest = (a: Date | undefined, b: Date | undefined): Date | undefined => (a && b ? (a > b ? a : b) : a ?? b);
 
 /**
  * Collect and parse access logs from plugin(s), then aggregate into analytics data.
@@ -362,9 +410,10 @@ export async function collectParsedEntries(
     dateFrom?: Date,
     dateTo?: Date,
     options?: { fileScope?: FileScopeOption; includeCompressed?: boolean; machineId?: string; onProgress?: (event: LogAnalyticsProgressEvent) => void }
-): Promise<{ entries: ParsedAccessEntry[]; filesAnalyzed: number }> {
+): Promise<CollectedEntries> {
     const allEntries: ParsedAccessEntry[] = [];
     let filesAnalyzed = 0;
+    let completeAfter: Date | undefined;
     const fileScope = options?.fileScope ?? 'all';
     const includeCompressed = options?.includeCompressed ?? false;
     const onProgress = options?.onProgress;
@@ -390,17 +439,19 @@ export async function collectParsedEntries(
     });
 
     const tailCap = tailCapForPeriod(dateFrom, dateTo);
+    const room = fullRoom();
+    const files = planned.slice(0, MAX_FILES_TOTAL);
 
-    for (const { pluginId, file, readCompressed } of planned) {
-        if (filesAnalyzed >= MAX_FILES_TOTAL) break;
-
+    for (const [index, { pluginId, file, readCompressed }] of files.entries()) {
         const fileName = path.basename(file.path);
         try {
             onProgress?.({ type: 'update', pluginId, fileName, status: 'reading' });
             // Tail from the end of the file: recent entries come first, which matches
             // how users think of "7d of logs" (the last 7 days, not the first 5000 lines).
-            const entries = await parsePlannedFile(pluginId, file, readCompressed, tailCap, dateFrom, dateTo);
-            allEntries.push(...entries);
+            const { entries, chars, cutAt } = await parsePlannedFile(pluginId, file, readCompressed, tailCap, dateFrom, dateTo, shareOf(room, files.length - index));
+            for (const entry of entries) allEntries.push(entry);
+            takeRoom(room, { entries: entries.length, chars });
+            completeAfter = latest(completeAfter, cutAt);
             filesAnalyzed++;
             onProgress?.({ type: 'update', pluginId, fileName, status: 'done' });
         } catch (err) {
@@ -409,7 +460,7 @@ export async function collectParsedEntries(
         }
     }
 
-    return { entries: allEntries, filesAnalyzed };
+    return { entries: allEntries, filesAnalyzed, completeAfter };
 }
 
 /** In-memory cache for analytics results to avoid re-scanning on every dashboard load/revisit. */
@@ -1110,6 +1161,8 @@ export function computeResponseTimeDistribution(entries: ParsedAccessEntry[]): A
 
 /** Return shape of {@link getAllAnalytics}, named so the cache slot can be typed cleanly. */
 export interface AnalyticsResult {
+    /** Logs too large to be counted entirely over this period */
+    partial: boolean;
     overview: AnalyticsOverview;
     timeseries: { buckets: AnalyticsTimeseriesBucket[] };
     /** 24-number array: count per hour-of-day aggregated over the selected period (independent of main bucket). */
@@ -1178,7 +1231,7 @@ export async function getAllAnalytics(
     const effectiveIncludeCompressed =
         (options?.includeCompressed ?? false) || shouldAutoIncludeCompressed(fromDate, toDate);
 
-    const { entries, filesAnalyzed } = await collectParsedEntries(
+    const { entries, filesAnalyzed, completeAfter } = await collectParsedEntries(
         pluginIds,
         fromDate,
         toDate,
@@ -1193,6 +1246,7 @@ export async function getAllAnalytics(
     const topLimit = Math.min(options?.topLimit ?? 10, 50);
 
     return {
+        partial: completeAfter !== undefined,
         overview: computeOverview(entries, filesAnalyzed),
         timeseries: {
             buckets: computeTimeseries(entries, bucket)
@@ -1258,21 +1312,26 @@ export async function getAllAnalyticsWithMeta(params: AnalyticsQueryParams): Pro
     cacheAgeMs: number;
 }> {
     const key = buildAnalyticsCacheKey(params);
-    const now = Date.now();
-    if (!params.force && analyticsCache && analyticsCache.key === key && (now - analyticsCache.timestamp) < ANALYTICS_CACHE_TTL_MS) {
-        return { result: analyticsCache.result, fromCache: true, cacheAgeMs: now - analyticsCache.timestamp };
-    }
-
-    const scanToken = clearLogAnalyticsProgress();
-    const result = await getAllAnalytics(params.pluginId, params.fromDate, params.toDate, {
-        bucket: params.bucket,
-        topLimit: params.topLimit,
-        fileScope: params.fileScope,
-        includeCompressed: params.includeCompressed,
-        machineId: params.machineId,
-        onProgress: (event) => handleLogAnalyticsProgressEvent(scanToken, event)
+    const cached = () => {
+        const age = Date.now() - (analyticsCache?.timestamp ?? 0);
+        if (params.force || analyticsCache?.key !== key || age >= ANALYTICS_CACHE_TTL_MS) return null;
+        return { result: analyticsCache.result, fromCache: true, cacheAgeMs: age };
+    };
+    return cached() ?? sharedScan({ analytics: key, force: params.force === true }, async () => {
+        // The scan that ran meanwhile may have given the answer
+        const ready = cached();
+        if (ready) return ready;
+        const scanToken = clearLogAnalyticsProgress();
+        const result = await getAllAnalytics(params.pluginId, params.fromDate, params.toDate, {
+            bucket: params.bucket,
+            topLimit: params.topLimit,
+            fileScope: params.fileScope,
+            includeCompressed: params.includeCompressed,
+            machineId: params.machineId,
+            onProgress: (event) => handleLogAnalyticsProgressEvent(scanToken, event)
+        });
+        handleLogAnalyticsProgressEvent(scanToken, { type: 'aggregating' });
+        analyticsCache = { key, result, timestamp: Date.now() };
+        return { result, fromCache: false, cacheAgeMs: 0 };
     });
-    handleLogAnalyticsProgressEvent(scanToken, { type: 'aggregating' });
-    analyticsCache = { key, result, timestamp: now };
-    return { result, fromCache: false, cacheAgeMs: 0 };
 }

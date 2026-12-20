@@ -22,10 +22,11 @@ export class NpmParser {
             return null;
         }
 
-        // Try formats in order of specificity (most specific first)
+        // Try formats in order of specificity (most specific first). A field never starts with a space:
+        // \s+ followed by [^\]]+ would try every split of a long run of spaces.
 
         // 1. NPM standard format with cache and upstream
-        const npmWithCacheRegex = /^\[([^\]]+)\]\s+(\S+)\s+(\S+)\s+(\d+)\s+-\s+(\S+)\s+(\S+)\s+(\S+)\s+"([^"]+)"\s+\[Client\s+([\d\.]+)\]\s+\[Length\s+(\d+)\]\s+\[Gzip\s+([^\]]+)\]\s+\[Sent-to\s+([^\]]+)\]\s+"([^"]*)"\s+"([^"]*)"/;
+        const npmWithCacheRegex = /^\[([^\]]+)\]\s+(\S+)\s+(\S+)\s+(\d+)\s+-\s+(\S+)\s+(\S+)\s+(\S+)\s+"([^"]+)"\s+\[Client\s+([\d\.]+)\]\s+\[Length\s+(\d+)\]\s+\[Gzip\s+([^\]\s][^\]]*)\]\s+\[Sent-to\s+([^\]\s][^\]]*)\]\s+"([^"]*)"\s+"([^"]*)"/;
         const npmWithCacheMatch = npmWithCacheRegex.exec(line);
         if (npmWithCacheMatch) {
             const [, time, cache, upstreamStatus, status, method, scheme, host, uri, ip, bytes, gzip, server, ua, ref] = npmWithCacheMatch;
@@ -52,7 +53,7 @@ export class NpmParser {
         }
 
         // 2. NPM standard format without cache
-        const npmStandardRegex = /^\[([^\]]+)\]\s+(\d+)\s+-\s+(\S+)\s+(\S+)\s+(\S+)\s+"([^"]+)"\s+\[Client\s+([\d\.]+)\]\s+\[Length\s+(\d+)\]\s+\[Gzip\s+([^\]]+)\]\s+"([^"]*)"\s+"([^"]*)"/;
+        const npmStandardRegex = /^\[([^\]]+)\]\s+(\d+)\s+-\s+(\S+)\s+(\S+)\s+(\S+)\s+"([^"]+)"\s+\[Client\s+([\d\.]+)\]\s+\[Length\s+(\d+)\]\s+\[Gzip\s+([^\]\s][^\]]*)\]\s+"([^"]*)"\s+"([^"]*)"/;
         const npmStandardMatch = npmStandardRegex.exec(line);
         if (npmStandardMatch) {
             const [, time, status, method, scheme, host, uri, ip, bytes, gzip, ua, ref] = npmStandardMatch;

@@ -59,6 +59,8 @@ export interface DailyStatsAggregate {
     topUserAgents: AnalyticsTopItem[];
     /** Requests per UTC hour (24 numbers) */
     hourCounts: number[];
+    /** The logs of that day were too large to be counted entirely */
+    partial: boolean;
 }
 
 export interface DailyStatsRow extends Omit<DailyStatsAggregate, 'hourCounts'> {
@@ -84,12 +86,12 @@ function statusBucket(status: number | undefined): StatusBucket {
     return 'statusOther';
 }
 
-export function aggregateEntries(entries: ParsedAccessEntry[]): DailyStatsAggregate {
+export function aggregateEntries(entries: ParsedAccessEntry[], partial = false): DailyStatsAggregate {
     const agg: DailyStatsAggregate = {
         count: 0, uniqueIps: 0, totalBytes: 0,
         status2xx: 0, status3xx: 0, status4xx: 0, status404: 0, status5xx: 0, statusOther: 0,
         staticFiles: 0,
-        topUrls: [], topIps: [], topReferers: [], topUserAgents: [], hourCounts: []
+        topUrls: [], topIps: [], topReferers: [], topUserAgents: [], hourCounts: [], partial
     };
     const ips = new Set<string>();
     const timestamps: Date[] = [];
@@ -187,23 +189,34 @@ export class LogAnalyticsRollupService {
     private async rollupDay(pluginId: string, daysAgo: number, machineId: string): Promise<void> {
         const { start, end, label } = dayBounds(daysAgo);
         try {
-            const entries = await this.reader.collect(pluginId, start, end, label, machineId);
-            const agg = aggregateEntries(entries);
-            // Part of an older day may have been removed since it was counted
-            if (daysAgo > 1 && (this.storedDay(label, pluginId, machineId)?.count ?? 0) > agg.count) return;
+            const { entries, completeAfter } = await this.reader.collect(pluginId, start, end, label, machineId);
+            const agg = aggregateEntries(entries, completeAfter !== undefined);
+            // Part of an older day may have been removed since it was counted, and a day too large
+            // to be read again after a restart had a better count before
+            if ((daysAgo > 1 || agg.partial) && (this.storedDay(label, pluginId, machineId)?.count ?? 0) > agg.count) {
+                this.markChecked(label, pluginId, machineId, agg.partial);
+                return;
+            }
             this.upsert(label, pluginId, agg, machineId);
         } catch (e) {
             logger.warn('LogAnalyticsRollup', `Rollup failed for ${pluginId} on ${label}: ${e instanceof Error ? e.message : String(e)}`);
         }
     }
 
+    /** Keeps the totals of a day, checked again now */
+    private markChecked(date: string, pluginId: string, machineId: string, partial: boolean): void {
+        getDatabase()
+            .prepare("UPDATE log_daily_stats SET updated_at = strftime('%s','now'), partial = MAX(partial, ?) WHERE date = ? AND plugin_id = ? AND machine_id = ?")
+            .run(Number(partial), date, pluginId, machineId);
+    }
+
     private upsert(date: string, pluginId: string, agg: DailyStatsAggregate, machineId: string = LOCAL_MACHINE_ID): void {
         getDatabase().prepare(`
             INSERT INTO log_daily_stats
                 (date, plugin_id, machine_id, count, unique_ips, total_bytes, status_2xx, status_3xx, status_4xx, status_404, status_5xx, status_other,
-                 static_files, top_urls, top_ips, top_referers, top_user_agents, hour_counts, updated_at)
+                 static_files, top_urls, top_ips, top_referers, top_user_agents, hour_counts, partial, updated_at)
             VALUES (@date, @pluginId, @machineId, @count, @uniqueIps, @totalBytes, @status2xx, @status3xx, @status4xx, @status404, @status5xx, @statusOther,
-                 @staticFiles, @topUrls, @topIps, @topReferers, @topUserAgents, @hourCounts, strftime('%s','now'))
+                 @staticFiles, @topUrls, @topIps, @topReferers, @topUserAgents, @hourCounts, @partial, strftime('%s','now'))
             ON CONFLICT(date, plugin_id, machine_id) DO UPDATE SET
                 count = excluded.count,
                 unique_ips = excluded.unique_ips,
@@ -220,6 +233,7 @@ export class LogAnalyticsRollupService {
                 top_referers = excluded.top_referers,
                 top_user_agents = excluded.top_user_agents,
                 hour_counts = excluded.hour_counts,
+                partial = excluded.partial,
                 updated_at = excluded.updated_at
         `).run({
             date, pluginId, machineId,
@@ -228,7 +242,8 @@ export class LogAnalyticsRollupService {
             status5xx: agg.status5xx, statusOther: agg.statusOther, staticFiles: agg.staticFiles,
             topUrls: JSON.stringify(agg.topUrls), topIps: JSON.stringify(agg.topIps),
             topReferers: JSON.stringify(agg.topReferers), topUserAgents: JSON.stringify(agg.topUserAgents),
-            hourCounts: JSON.stringify(agg.hourCounts)
+            hourCounts: JSON.stringify(agg.hourCounts),
+            partial: Number(agg.partial)
         });
     }
 
@@ -239,18 +254,18 @@ export class LogAnalyticsRollupService {
      * - row written before v0.18.8 (hour_counts NULL): only its hourly counts, '[]' when the
      *   raw logs of that day are gone, so the row's own totals are never overwritten.
      */
-    backfillDay(date: string, pluginId: string, entries: ParsedAccessEntry[], machineId: string = LOCAL_MACHINE_ID): void {
+    backfillDay(date: string, pluginId: string, entries: ParsedAccessEntry[], machineId: string = LOCAL_MACHINE_ID, partial = false): void {
         const db = getDatabase();
         const existing = db.prepare('SELECT hour_counts FROM log_daily_stats WHERE date = ? AND plugin_id = ? AND machine_id = ?')
             .get(date, pluginId, machineId) as { hour_counts: string | null } | undefined;
         if (!existing) {
-            this.upsert(date, pluginId, aggregateEntries(entries), machineId);
+            this.upsert(date, pluginId, aggregateEntries(entries, partial), machineId);
             return;
         }
         if (existing.hour_counts !== null) return;
         const hours = entries.length > 0 ? JSON.stringify(aggregateEntries(entries).hourCounts) : '[]';
-        db.prepare('UPDATE log_daily_stats SET hour_counts = ? WHERE date = ? AND plugin_id = ? AND machine_id = ? AND hour_counts IS NULL')
-            .run(hours, date, pluginId, machineId);
+        db.prepare('UPDATE log_daily_stats SET hour_counts = ?, partial = MAX(partial, ?) WHERE date = ? AND plugin_id = ? AND machine_id = ? AND hour_counts IS NULL')
+            .run(hours, Number(partial), date, pluginId, machineId);
     }
 
     /** Rows the calendar needs (count, unique IPs, hourly counts) for some plugins over an inclusive date range. */
@@ -258,15 +273,16 @@ export class LogAnalyticsRollupService {
         if (pluginIds.length === 0) return [];
         const placeholders = pluginIds.map(() => '?').join(', ');
         const rows = getDatabase().prepare(`
-            SELECT date, plugin_id, count, unique_ips, hour_counts FROM log_daily_stats
+            SELECT date, plugin_id, count, unique_ips, hour_counts, partial FROM log_daily_stats
             WHERE machine_id = ? AND plugin_id IN (${placeholders}) AND date >= ? AND date <= ?
-        `).all(machineId, ...pluginIds, fromDate, toDate) as { date: string; plugin_id: string; count: number; unique_ips: number; hour_counts: string | null }[];
+        `).all(machineId, ...pluginIds, fromDate, toDate) as { date: string; plugin_id: string; count: number; unique_ips: number; hour_counts: string | null; partial: number }[];
         return rows.map((r) => ({
             date: r.date,
             pluginId: r.plugin_id,
             count: r.count,
             uniqueIps: r.unique_ips,
-            hourCounts: parseHourCounts(r.hour_counts)
+            hourCounts: parseHourCounts(r.hour_counts),
+            partial: r.partial === 1
         }));
     }
 
@@ -277,18 +293,18 @@ export class LogAnalyticsRollupService {
             pluginId && pluginId !== 'all'
                 ? db.prepare(`
                     SELECT date, plugin_id, count, unique_ips, total_bytes, status_2xx, status_3xx, status_4xx, status_404, status_5xx, status_other,
-                           static_files, top_urls, top_ips, top_referers, top_user_agents
+                           static_files, top_urls, top_ips, top_referers, top_user_agents, partial
                     FROM log_daily_stats WHERE machine_id = ? AND plugin_id = ? AND date >= ? AND date <= ? ORDER BY date ASC
                 `).all(machineId, pluginId, fromDate, toDate)
                 : db.prepare(`
                     SELECT date, plugin_id, count, unique_ips, total_bytes, status_2xx, status_3xx, status_4xx, status_404, status_5xx, status_other,
-                           static_files, top_urls, top_ips, top_referers, top_user_agents
+                           static_files, top_urls, top_ips, top_referers, top_user_agents, partial
                     FROM log_daily_stats WHERE machine_id = ? AND date >= ? AND date <= ? ORDER BY date ASC
                 `).all(machineId, fromDate, toDate)
         ) as {
             date: string; plugin_id: string; count: number; unique_ips: number; total_bytes: number;
             status_2xx: number; status_3xx: number; status_4xx: number; status_404: number; status_5xx: number; status_other: number;
-            static_files: number; top_urls: string; top_ips: string; top_referers: string; top_user_agents: string;
+            static_files: number; top_urls: string; top_ips: string; top_referers: string; top_user_agents: string; partial: number;
         }[];
 
         const parseTop = (json: string): AnalyticsTopItem[] => {
@@ -303,7 +319,7 @@ export class LogAnalyticsRollupService {
             status2xx: r.status_2xx, status3xx: r.status_3xx, status4xx: r.status_4xx, status404: r.status_404,
             status5xx: r.status_5xx, statusOther: r.status_other, staticFiles: r.static_files,
             topUrls: parseTop(r.top_urls), topIps: parseTop(r.top_ips),
-            topReferers: parseTop(r.top_referers), topUserAgents: parseTop(r.top_user_agents)
+            topReferers: parseTop(r.top_referers), topUserAgents: parseTop(r.top_user_agents), partial: r.partial === 1
         }));
     }
 }

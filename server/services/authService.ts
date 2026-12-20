@@ -241,10 +241,16 @@ export class AuthService {
             throw createError('Invalid credentials', 401, 'INVALID_CREDENTIALS');
         }
 
-        if (!user.enabled) {
+        // Read again: during the check of the password, the account may have turned two-factor on,
+        // and the session would carry the state after that without its code ever being asked
+        const current = UserRepository.findById(user.id);
+        if (current?.passwordHash !== user.passwordHash) {
+            throw createError('Invalid credentials', 401, 'INVALID_CREDENTIALS');
+        }
+        if (!current.enabled) {
             throw createError('User account is disabled', 403, 'ACCOUNT_DISABLED');
         }
-        return user;
+        return current;
     }
 
     /** Password alone: refused for an account with two-factor, which needs its code too */

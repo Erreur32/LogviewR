@@ -82,12 +82,15 @@ export function otpauthUri(account: string, secret: string) {
 // Drawn here, so the secret never leaves LogviewR for a QR code service
 export const qrSvg = (text: string) => renderSVG(text, { border: 2 });
 
-// Ten codes like "k7m2-x3qd-4f" (50 bits each)
+// Ten codes like "k7m2-x3qd-4fzp-9rtw": 80 bits each, out of reach of someone who would try them all
+// against a copy of the database. Those made before v0.24.1 had 10 characters.
+export const RECOVERY_CODE_CHARS = 16;
+export const OLD_RECOVERY_CODE_CHARS = 10;
 export const RECOVERY_CODES = 10;
 export function newRecoveryCodes() {
     return Array.from({ length: RECOVERY_CODES }, () => {
-        const raw = base32Encode(randomBytes(7)).slice(0, 10).toLowerCase();
-        return `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8)}`;
+        const raw = base32Encode(randomBytes((RECOVERY_CODE_CHARS * 5) / 8)).toLowerCase();
+        return raw.match(/.{4}/g)!.join('-');
     });
 }
 

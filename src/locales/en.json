@@ -19,6 +19,7 @@
     "codesSaved": "Written down",
     "codesLeft_one": "{{count}} recovery code left.",
     "codesLeft_other": "{{count}} recovery codes left.",
+    "oldCodes": "Your recovery codes come from an older version: they still work, but new ones are longer and safer. Make some with \"New recovery codes\".",
     "changeHelp": "To change anything, type your password and a code.",
     "code": "Code from the app, or recovery code",
     "newCodes": "New recovery codes",
@@ -953,6 +954,8 @@
     "openIssues": "Open issues"
   },
   "logAnalytics": {
+    "partial": "Partial result",
+    "partialHelp": "The logs of this period are too large to be counted entirely: the newest lines of each file are counted, some of the oldest are missing. Choose a shorter period for complete figures.",
     "title": "Log Stats",
     "subtitle": "Charts and statistics generated from web server logs",
     "back": "Back",
@@ -2353,6 +2356,7 @@
     "TWO_FACTOR_NOT_STARTED": "Start the setup again from the beginning",
     "TWO_FACTOR_OWN": "Turn off your own two-factor sign-in from your profile",
     "USERNAME_TOO_SHORT": "Username must be at least 3 characters",
+    "TOO_MANY_SCANS": "Too many statistics are being computed, try again in a moment",
     "USERNAME_TOO_LONG": "Username cannot exceed 30 characters",
     "INVALID_USERNAME": "Username can only contain letters, digits, _, . and -",
     "EMAIL_REQUIRED": "Email is required",

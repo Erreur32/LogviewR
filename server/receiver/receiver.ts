@@ -6,8 +6,10 @@
  * Runs on its own, with access to the received logs only (see remoteDatabase.ts).
  */
 
+import { randomInt } from 'node:crypto';
 import { statfs } from 'node:fs/promises';
 import type { IncomingMessage, RequestListener, Server, ServerResponse } from 'node:http';
+import type { Socket } from 'node:net';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
 import { remoteLogsDirectory } from '../database/remoteDatabase.js';
@@ -23,7 +25,9 @@ export const RECEIVER_LIMITS = {
     failuresPerMinute: 10,
     connections: 200,
     connectionsPerAddress: 20,
-    requestMs: 60_000
+    requestMs: 60_000,
+    /** An enrollment is a few bytes, and holds a connection without any secret */
+    enrollMs: 10_000
 };
 
 const PLUGINS = new Set(['host-system', 'apache', 'npm', 'nginx']);
@@ -91,11 +95,14 @@ function declaredLog(req: IncomingMessage): { pluginId: string; logType: string;
 
 async function enroll(req: IncomingMessage, address: string, failures: Failures): Promise<object> {
     let code: unknown;
+    const timer = setTimeout(() => req.destroy(), RECEIVER_LIMITS.enrollMs);
     try {
         code = (JSON.parse((await readBody(req, 1024)).toString('utf8')) as { code?: unknown } | null)?.code;
     } catch (error) {
         if (error instanceof Refused) throw error;
         throw new Refused(400, 'BAD_REQUEST');
+    } finally {
+        clearTimeout(timer);
     }
     const enrolled = typeof code === 'string' && code !== '' ? remoteAgents.enroll(code) : null;
     // After the code, as for the secrets: wrong ones from the same address must not keep a good one out
@@ -110,13 +117,14 @@ async function enroll(req: IncomingMessage, address: string, failures: Failures)
 /** Machines whose block is being received. One at a time, as the agent does: each takes memory. */
 const receiving = new Set<string>();
 
-async function append(req: IncomingMessage, address: string, failures: Failures): Promise<object> {
+async function append(req: IncomingMessage, address: string, failures: Failures, connections: Connections): Promise<object> {
     const [, machineId = '', secret = ''] = /^Bearer ([0-9a-f]{16})\.([0-9a-f]{64})$/.exec(req.headers.authorization ?? '') ?? [];
     // The secret first: wrong requests from the same address must not keep a known machine out
     if (!remoteAgents.isAllowed(machineId, secret)) {
         failures.check(address);
         failures.refuse(address);
     }
+    connections.sign(req.socket);
     if (receiving.has(machineId)) throw new Refused(429, 'BUSY');
     receiving.add(machineId);
     try {
@@ -142,9 +150,9 @@ async function receiveBlock(req: IncomingMessage, machineId: string, secret: str
     return { position: result.position };
 }
 
-async function route(req: IncomingMessage, address: string, failures: Failures): Promise<object> {
+async function route(req: IncomingMessage, address: string, failures: Failures, connections: Connections): Promise<object> {
     if (req.method === 'POST' && req.url === '/v1/enroll') return enroll(req, address, failures);
-    if (req.method === 'POST' && req.url === '/v1/append') return append(req, address, failures);
+    if (req.method === 'POST' && req.url === '/v1/append') return append(req, address, failures, connections);
     throw new Refused(404, 'NOT_FOUND');
 }
 
@@ -155,32 +163,47 @@ function answer(req: IncomingMessage, res: ServerResponse, status: number, body:
     res.end(JSON.stringify(body));
 }
 
-/** One address cannot hold all the connections: those beyond its share are closed. */
-function shareConnections(server: Server): void {
-    const open = new Map<string, number>();
-    server.maxConnections = RECEIVER_LIMITS.connections;
-    server.on('connection', (socket) => {
-        const address = socket.remoteAddress ?? '';
-        const count = (open.get(address) ?? 0) + 1;
-        if (count > RECEIVER_LIMITS.connectionsPerAddress) {
-            socket.destroy();
-            return;
-        }
-        open.set(address, count);
+/**
+ * Connections of each address. One address cannot hold them all, and an agent shares its address
+ * with every user of its machine: over the share, a connection that has not signed in is closed,
+ * picked at random (the oldest could be the agent's, still opening), never a signed one.
+ */
+class Connections {
+    private readonly open = new Map<string, Map<string, Socket>>();
+    private readonly signed = new WeakSet<Socket>();
+
+    add(socket: Socket): void {
+        const { address, port } = endOf(socket);
+        const same = this.open.get(address) ?? new Map<string, Socket>();
+        this.open.set(address, same.set(port, socket));
         socket.once('close', () => {
-            const left = (open.get(address) ?? 1) - 1;
-            if (left > 0) open.set(address, left);
-            else open.delete(address);
+            if (same.get(port) === socket) same.delete(port);
+            if (same.size === 0 && this.open.get(address) === same) this.open.delete(address);
         });
-    });
+        if (same.size <= RECEIVER_LIMITS.connectionsPerAddress) return;
+        const strangers = [...same.values()].filter((other) => !this.signed.has(other));
+        const closed = strangers[randomInt(strangers.length)];
+        same.delete(endOf(closed).port);
+        closed.destroy();
+    }
+
+    /** The secret was right. Over TLS the request has another socket object: same address and port. */
+    sign(socket: Socket): void {
+        const { address, port } = endOf(socket);
+        const connection = this.open.get(address)?.get(port);
+        if (connection) this.signed.add(connection);
+    }
 }
+
+const endOf = (socket: Socket): { address: string; port: string } => ({ address: socket.remoteAddress ?? '', port: String(socket.remotePort ?? '') });
 
 export function createReceiver<S extends Server>(createServer: (handler: RequestListener) => S): S {
     const failures = new Failures();
+    const connections = new Connections();
     const server = createServer((req, res) => {
         // The address of the connection: X-Forwarded-* headers are never read here
         const address = req.socket.remoteAddress ?? '';
-        route(req, address, failures)
+        route(req, address, failures, connections)
             .then((body) => answer(req, res, 200, body))
             .catch((error: unknown) => {
                 if (res.headersSent || res.destroyed) return;
@@ -194,6 +217,7 @@ export function createReceiver<S extends Server>(createServer: (handler: Request
     });
     server.requestTimeout = RECEIVER_LIMITS.requestMs;
     server.headersTimeout = 10_000;
-    shareConnections(server);
+    server.maxConnections = RECEIVER_LIMITS.connections;
+    server.on('connection', (socket) => connections.add(socket));
     return server;
 }

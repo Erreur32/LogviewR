@@ -7,6 +7,7 @@
 
 import { pluginManager } from './pluginManager.js';
 import { logReaderService } from './logReaderService.js';
+import { SCAN_LIMITS, withSearchRead } from './scanLimits.js';
 import { locateListedLog } from './logPathGuard.js';
 import { LOCAL_MACHINE_ID, remoteLogStore, type Machine } from './remoteLogStore.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
@@ -274,7 +275,8 @@ async function searchOneFile(
     try {
         const lines = await logReaderService.readLastLines(located.path, ctx.maxLinesPerFile, {
             readCompressed: readCompressed && isCompressedFile(file.path),
-            isAllowedPath: located.isAllowedPath
+            isAllowedPath: located.isAllowedPath,
+            maxBytes: SCAN_LIMITS.searchFileBytes
         });
         const hits = await ctx.matchLines(lines.map((l) => l.line));
         for (let i = 0; i < lines.length; i++) {
@@ -326,7 +328,7 @@ async function searchLogSourcePlugin(
     let filesSearched = 0;
     for (const file of files) {
         if (acc.matches.length >= ctx.maxResults) break;
-        const searched = await searchOneFile(pluginId, plugin, file, readCompressed, ctx, acc);
+        const searched = await withSearchRead(() => searchOneFile(pluginId, plugin, file, readCompressed, ctx, acc));
         if (searched) filesSearched++;
     }
     return { matches: acc.matches, filesSearched, matchCountByFile: acc.matchCountByFile };

@@ -16,6 +16,8 @@ export interface CalendarRollupRow {
     count: number;
     uniqueIps: number;
     hourCounts: number[] | null;
+    /** The logs of that day were too large to be counted entirely */
+    partial?: boolean;
 }
 
 /** Raw log line reduced to what the calendar uses. */

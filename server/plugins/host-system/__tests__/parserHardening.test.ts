@@ -9,6 +9,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseJournaldJson } from '../JournaldJsonParser.js';
 import { ApacheParser } from '../../apache/ApacheParser.js';
+import { NpmParser } from '../../npm/NpmParser.js';
 
 describe('journald JSON with non-string fields', () => {
     it('ignores object PRIORITY, _PID and __REALTIME_TIMESTAMP instead of throwing', () => {
@@ -54,5 +55,32 @@ describe('Apache access IP pattern', () => {
         const t0 = performance.now();
         for (const line of lines) ApacheParser.parseAccessLine(line);
         assert.ok(performance.now() - t0 < 50, `took ${performance.now() - t0} ms`);
+    });
+});
+
+// Full audit of v0.24.0: one line of spaces held the server for seconds (4 KB) or far more (64 KB)
+describe('bracketed fields without a closing bracket', () => {
+    const npm = '[20/Dec/2026:12:00:00 +0000] - 200 200 - GET https example.com "/" [Client 192.0.2.1] [Length 1] ';
+    const spaces = (n: number) => ' '.repeat(n);
+    const stamp = '[Sat Dec 20 12:00:00.123456 2026]';
+
+    it('are refused quickly', () => {
+        const started = performance.now();
+        NpmParser.parseAccessLine(`${npm}[Gzip${spaces(60_000)}`);
+        NpmParser.parseAccessLine(`${npm}[Gzip${spaces(1_300)}1] [Sent-to${spaces(2_600)}`);
+        NpmParser.parseAccessLine(`${npm.replace('- 200 200', '200')}[Gzip${spaces(60_000)}`);
+        ApacheParser.parseErrorLine(`${stamp} [core:error] [client${spaces(60_000)}`);
+        ApacheParser.parseErrorLine(`${stamp} [error] [client${spaces(60_000)}`);
+        ApacheParser.parseErrorLine(`PHP Warning: ${'[client x'.repeat(6_000)}`);
+        assert.ok(performance.now() - started < 500, `${performance.now() - started} ms`);
+    });
+
+    it('keep the values of ordinary lines', () => {
+        const entry = NpmParser.parseAccessLine(`${npm}[Gzip 2.5] [Sent-to 10.0.0.1] "Agent/1.0" "https://example.com/"`);
+        assert.deepEqual([entry?.gzip, entry?.upstream, entry?.status, entry?.userAgent], ['2.5', '10.0.0.1', 200, 'Agent/1.0']);
+        const plain = NpmParser.parseAccessLine(`${npm.replace('- 200 200', '200')}[Gzip -] "Agent/1.0" "-"`);
+        assert.deepEqual([plain?.gzip, plain?.status], ['-', 200]);
+        const error = ApacheParser.parseErrorLine(`${stamp} [authz_core:error] [pid 12:tid 34] [client 192.0.2.1:555] AH01630: denied`);
+        assert.equal(error?.ip ?? (error as { clientIp?: string } | null)?.clientIp, '192.0.2.1');
     });
 });

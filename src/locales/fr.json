@@ -19,6 +19,7 @@
     "codesSaved": "C'est noté",
     "codesLeft_one": "{{count}} code de secours restant.",
     "codesLeft_other": "{{count}} codes de secours restants.",
+    "oldCodes": "Vos codes de secours datent d'une ancienne version : ils marchent encore, mais les nouveaux sont plus longs et plus sûrs. Créez-en avec « Nouveaux codes de secours ».",
     "changeHelp": "Pour changer quelque chose, tapez votre mot de passe et un code.",
     "code": "Code de l'application ou code de secours",
     "newCodes": "Nouveaux codes de secours",
@@ -953,6 +954,8 @@
     "openIssues": "Tickets ouverts"
   },
   "logAnalytics": {
+    "partial": "Résultat partiel",
+    "partialHelp": "Les logs de cette période sont trop volumineux pour être comptés en entier : les lignes les plus récentes de chaque fichier sont comptées, une partie des plus anciennes manque. Choisissez une période plus courte pour des chiffres complets.",
     "title": "Stats Logs",
     "subtitle": "Graphiques et statistiques générés à partir des logs des serveurs web",
     "back": "Retour",
@@ -2352,6 +2355,7 @@
     "TWO_FACTOR_NOT_STARTED": "Recommencez l'activation depuis le début",
     "TWO_FACTOR_OWN": "Désactivez votre propre double authentification depuis votre profil",
     "USERNAME_TOO_SHORT": "Le nom d'utilisateur doit contenir au moins 3 caractères",
+    "TOO_MANY_SCANS": "Trop de statistiques en cours de calcul, réessayez dans un instant",
     "USERNAME_TOO_LONG": "Le nom d'utilisateur ne peut pas dépasser 30 caractères",
     "INVALID_USERNAME": "Le nom d'utilisateur ne peut contenir que des lettres, chiffres, _, . et -",
     "EMAIL_REQUIRED": "L'email est requis",

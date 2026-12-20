@@ -37,7 +37,7 @@ export const loginLockKey = (username: string, ip: string): string => `login:${c
 export const ipLockKey = (ip: string): string => `ip:${clientNetwork(ip)}`;
 export const userLockKey = (username: string): string => `user:${username}`;
 /**
- * Wrong two-factor codes: only someone who has the password can add to it, so nobody is exempt.
+ * Wrong two-factor codes: only someone who has the password or an open session can add to it, so nobody is exempt.
  * By account number: a new username must not start a new count.
  */
 export const codeLockKey = (userId: number): string => `code:${userId}`;
