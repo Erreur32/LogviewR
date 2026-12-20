@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { Shield, ShieldAlert, Ban, Lock, AlertTriangle, Save, Loader2, CheckCircle, Info, Trash2, RefreshCw, Plus, Globe, ListChecks } from 'lucide-react';
 import { Section } from './SettingsSection';
 import { SettingsCard, SettingRow, SettingBlock, NumberField, MasterBar, Switch, FIELD_CLASS } from './settings/SettingsUi';
+import { TrustedProxiesCard } from './settings/TrustedProxiesCard';
 import { api } from '../api/client';
 import { useUserAuthStore } from '../stores/userAuthStore';
 
@@ -548,6 +549,8 @@ export const SecuritySection: React.FC<{ view?: 'protection' | 'auth' | 'network
                     </div>
                 </SettingsCard>
             )}
+
+            {(!view || view === 'network') && user?.role === 'admin' && <TrustedProxiesCard />}
 
             {/* CORS */}
             {(!view || view === 'network') && (() => {

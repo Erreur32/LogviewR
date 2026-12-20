@@ -39,7 +39,7 @@ Chaque échec de connexion, mauvais mot de passe ou mauvais code de double authe
 
 Les compteurs et les blocages sont gardés **en base** : un redémarrage ne lève rien.
 
-Derrière un proxy inverse placé sur une autre machine, déclarez-le dans `TRUSTED_PROXY_IPS` : sinon tous les visiteurs ont l'adresse du proxy et partagent son compteur.
+Derrière un proxy inverse placé sur une autre machine, déclarez-le ([comment](#ip-du-client-et-trusted_proxy_ips)) : sinon tous les visiteurs ont l'adresse du proxy et partagent son compteur.
 
 Depuis la v0.17.11 :
 
@@ -201,9 +201,14 @@ Depuis la v0.17.8, ces endroits appliquent la même règle (`clientIpFromChain` 
 2. S'il est un proxy de confiance, `X-Forwarded-For` est lu **de droite à gauche**. Les proxys comme Nginx et NPM ajoutent l'adresse qu'ils ont vue (`$proxy_add_x_forwarded_for`), donc les entrées les plus à droite ont été écrites par vos proxys.
 3. Chaque entrée qui est un proxy de confiance est sautée ; la première qui ne l'est pas est l'IP du client. La partie gauche de l'en-tête, que le client peut écrire, n'est jamais atteinte.
 
-Les proxys de confiance sont la boucle locale (`127.0.0.1`, `::1`) plus `TRUSTED_PROXY_IPS` (pour `/mcp` : `MCP_TRUSTED_PROXY_IPS`), en IP ou en plages CIDR. `X-Real-IP` n'est plus lu.
+Les proxys de confiance sont la boucle locale (`127.0.0.1`, `::1`) plus les deux listes ci-dessous (pour `/mcp` : `MCP_TRUSTED_PROXY_IPS` seulement), en IP ou en plages CIDR. `X-Real-IP` n'est plus lu.
 
-Ne définissez `TRUSTED_PROXY_IPS` que si le reverse proxy tourne sur une autre machine (par exemple `TRUSTED_PROXY_IPS=10.0.0.5`). Voir [VARIABLES_ENVIRONNEMENT.fr.md](VARIABLES_ENVIRONNEMENT.fr.md).
+Seul un reverse proxy qui tourne sur une autre machine est à déclarer, à un endroit ou à l'autre (les listes s'ajoutent) :
+
+- **Dans l'interface** (depuis la v0.24.0) : **Paramètres → Sécurité → Réseau → Proxy inverse de confiance**. La carte montre l'adresse que LogviewR voit pour vous. Si vous passez par un proxy qui n'est pas encore de confiance, elle le nomme et un bouton l'ajoute. Pris en compte tout de suite, sans redémarrage.
+- **Dans `docker-compose.yml`** : `TRUSTED_PROXY_IPS: 10.0.0.5`, puis recréez le conteneur. L'interface montre ces adresses mais ne peut pas les retirer. Voir [VARIABLES_ENVIRONNEMENT.fr.md](VARIABLES_ENVIRONNEMENT.fr.md).
+
+L'interface refuse une plage plus large que /8 (IPv6 : /16) : les clients pourraient choisir leur adresse. Avec `REQUIRE_HTTPS=true`, elle refuse aussi de retirer le proxy par lequel vous passez, car plus personne ne pourrait ouvrir LogviewR. Dans ce cas, ou si le proxy n'a jamais été déclaré, passez par `docker-compose.yml`.
 
 Les deux styles de proxy fonctionnent : `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` (le fichier d'exemple) ou `proxy_set_header X-Forwarded-For $remote_addr;`. Un `X-Forwarded-For` falsifié envoyé par un client ne permet pas de choisir l'IP que compte le blocage des connexions.
 
@@ -244,11 +249,10 @@ Un ancien fichier compose avec `cap_add: NET_ADMIN` ou le montage du socket fail
 - [ ] Placer LogviewR derrière un reverse proxy en HTTPS ; ne pas publier le port 7500 sur Internet.
 - [ ] Filtrer le port 7500 (`PORT`) au pare-feu pour que seul le proxy (ou localhost) l'atteigne, puisque `network_mode: host` écoute sur toutes les interfaces.
 - [ ] Faire renseigner `X-Forwarded-For` par le proxy (`$proxy_add_x_forwarded_for` ou `$remote_addr`) ; il est lu de droite à gauche, à travers les seuls proxys de confiance.
-- [ ] Définir `TRUSTED_PROXY_IPS` (et `MCP_TRUSTED_PROXY_IPS` si vous utilisez `/mcp`) seulement si le proxy est sur une autre machine.
+- [ ] Proxy sur une autre machine : le déclarer dans **Paramètres → Sécurité → Réseau** ou dans `TRUSTED_PROXY_IPS` (et dans `MCP_TRUSTED_PROXY_IPS` si vous utilisez `/mcp`).
 - [ ] Prometheus : laisser l'export désactivé si vous ne l'utilisez pas (`404`) ; sinon ajouter le jeton de collecte à chaque job de scrape (obligatoire depuis la v0.17.8) et le régénérer s'il a fuité.
 - [ ] Laisser **Paramètres → Sécurité → Réseau → Configuration CORS** vide sauf si un frontend séparé en a besoin ; ne jamais utiliser `*`. Les changements CORS demandent un redémarrage.
 - [ ] Réduire le **Délai d'expiration de session** si l'application est joignable depuis l'extérieur de votre réseau local.
-- [ ] Si vous avez changé les valeurs de blocage (3 à 10 tentatives, 5 à 60 minutes), les enregistrer de nouveau après chaque redémarrage.
 - [ ] Ne donner le rôle admin qu'aux personnes qui doivent modifier les sources, les regex ou les réglages de mise à jour ; les simples utilisateurs ne lisent les logs que sous les répertoires de logs configurés.
 - [ ] Surveiller `logviewr_auth_login_blocked_total` et `logviewr_security_blocked_ips_count`, ou `docker logs logviewr | grep Security`.
 - [ ] Mise à jour depuis la v0.18.16 ou avant : retirer de votre fichier compose `cap_add: NET_ADMIN`, le montage du socket fail2ban et les montages rw `/etc/fail2ban` / `/var/lib/fail2ban`, et ajouter `security_opt: no-new-privileges:true`. Utiliser BanviewR ([BANVIEWR.fr.md](BANVIEWR.fr.md)) pour fail2ban.
@@ -257,11 +261,10 @@ Un ancien fichier compose avec `cap_add: NET_ADMIN` ou le montage du socket fail
 
 | Symptôme | Cause | Solution |
 |---|---|---|
-| Connexion refusée avec « Too many failed login attempts » | Le nom d'utilisateur est bloqué. | Attendre la durée de blocage, ou demander à un autre admin de cliquer sur **Débloquer**. Si vous êtes le seul admin, redémarrer LogviewR lève tous les blocages. |
-| « IP address blocked due to too many failed attempts » | Votre IP est bloquée (peut-être par quelqu'un d'autre derrière le même NAT ou proxy). | **Débloquer** la ligne de l'IP, ou redémarrer. |
-| Tous les utilisateurs bloqués d'un coup, la liste montre l'IP du proxy | Le proxy n'envoie pas `X-Forwarded-For`, ou il tourne sur une autre machine absente de `TRUSTED_PROXY_IPS`, et toutes les connexions partagent son adresse. | Ajouter l'en-tête dans le proxy, ou ajouter l'IP du proxy à `TRUSTED_PROXY_IPS` (voir plus haut). |
+| Connexion refusée avec « Too many failed login attempts » | Le nom d'utilisateur est bloqué. | Attendre la durée de blocage, ou demander à un autre admin de cliquer sur **Débloquer**. Si vous êtes le seul admin, connectez-vous depuis une autre adresse. Un redémarrage ne lève plus les blocages (depuis la v0.24.0). |
+| « IP address blocked due to too many failed attempts » | Votre IP est bloquée (peut-être par quelqu'un d'autre derrière le même NAT ou proxy). | **Débloquer** la ligne de l'IP, ou attendre la durée de blocage. |
+| Tous les utilisateurs bloqués d'un coup, la liste montre l'IP du proxy | Le proxy n'envoie pas `X-Forwarded-For`, ou il tourne sur une autre machine absente de `TRUSTED_PROXY_IPS`, et toutes les connexions partagent son adresse. | Ajouter l'en-tête dans le proxy, ou déclarer le proxy dans Paramètres → Sécurité → Réseau, ou dans `TRUSTED_PROXY_IPS` (voir plus haut). |
 | « Too many requests, please try again later » à la connexion | Plus de 10 requêtes de connexion par minute depuis une IP. | Attendre une minute. |
-| Valeurs de blocage revenues à 5 et 15 | Elles ne sont pas stockées ; un redémarrage les remet à zéro. | Les enregistrer de nouveau dans **Protection contre les attaques**. |
 | `POST /api/system/security` répond 400 | Tentatives hors de 3 à 10, ou blocage hors de 5 à 60 minutes. | Envoyer des valeurs dans ces bornes. |
 | HTTP 403 « This file is outside the log directories configured for this plugin » | Le fichier n'est ni sous le chemin de base du plugin, ni sous `/var/log`, ni sous le chemin de base d'une source de logs, ni listé dans les réglages du plugin. | Ajouter le répertoire ou le fichier dans les réglages du plugin (admin). |
 | « Remplacé par un lien » sur un dossier de logs ou un fichier dans les réglages du plugin | Il ne mène plus au même endroit que lorsqu'un admin l'a choisi : LogviewR refuse de le lire. | Si le changement vient de vous : enregistrer un autre dossier puis remettre celui-ci, ou retirer le fichier et le rajouter. Sinon, chercher qui l'a remplacé. |

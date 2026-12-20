@@ -18,7 +18,7 @@ LogviewR lit ses variables d'environnement dans le processus (`process.env`) au 
 | `VITE_PORT` | `5175` | Port du serveur de dev Vite (`vite.config.ts`), aussi affiché dans le bandeau npm dev. |
 | `HOST_IP` | aucune | IP de l'hôte affichée dans le bandeau de démarrage sous Docker. Sans elle, LogviewR la devine depuis `/host/proc/net/route`, ce qui peut renvoyer la passerelle Docker. |
 | `CORS_ORIGIN` | aucune (même origine seulement) | Production seulement : une origine supplémentaire autorisée par CORS, pour un frontend servi depuis un autre hôte. Ignorée en dev. |
-| `TRUSTED_PROXY_IPS` | aucune (boucle locale `127.0.0.1`, `::1` toujours de confiance) | IP ou CIDR, séparés par des virgules, des reverse proxies dont le `X-Forwarded-For` est cru pour trouver l'IP du client (limites de débit, listes d'autorisation hors `/mcp`). |
+| `TRUSTED_PROXY_IPS` | aucune (boucle locale `127.0.0.1`, `::1` toujours de confiance) | IP ou CIDR, séparés par des virgules, des reverse proxies dont le `X-Forwarded-For` est cru pour trouver l'IP du client (limites de débit, listes d'autorisation hors `/mcp`). S'ajoute à la liste de **Paramètres → Sécurité → Réseau**. |
 | `GITHUB_TOKEN` | aucune | Jeton facultatif pour l'API GitHub du vérificateur de mises à jour (`server/routes/updates.ts`), relève la limite de requêtes. `scripts/check-docker-build.js` accepte aussi `GH_TOKEN`. |
 | `BANVIEWR_URL` | aucune | URL de base de BanviewR pour la vue fail2ban en lecture seule. L'emporte sur la valeur saisie dans Administration > BanviewR. Voir [BANVIEWR.fr.md](./BANVIEWR.fr.md). |
 | `BANVIEWR_TOKEN` | aucune | Jeton BanviewR avec la portée `read`. L'emporte sur la valeur saisie dans Administration. |

@@ -2,8 +2,8 @@
  * Resolves the real client IP, the same way for the limits, the logs and the WebSockets. Reads the
  * raw TCP peer directly from the socket (unspoofable), and only honors X-Forwarded-For when
  * that direct peer is itself a trusted reverse proxy. Loopback is always trusted, matching the
- * documented single-machine reverse-proxy topology (network_mode: host); TRUSTED_PROXY_IPS env
- * var extends this for a proxy running elsewhere.
+ * documented single-machine reverse-proxy topology (network_mode: host); the TRUSTED_PROXY_IPS
+ * env var and the list of the settings (services/trustedProxies.ts) add the proxies running elsewhere.
  *
  * Generalized from server/mcp/httpAuth.ts's resolveClientIp() for use by any IP-keyed rate
  * limiter or allowlist outside the MCP transport (e.g. server/routes/log-viewer.ts).
@@ -16,11 +16,17 @@ function normalizeIp(ip: string): string {
     return ip.replace(/^::ffff:/, '');
 }
 
-export function getTrustedProxyIps(): string[] {
-    const fromEnv = process.env.TRUSTED_PROXY_IPS;
-    const extra = fromEnv ? fromEnv.split(',').map((s) => s.trim()).filter(Boolean) : [];
-    return [...new Set(['127.0.0.1', '::1', ...extra])];
+let saved: string[] = [];
+export const savedProxyIps = (): string[] => saved;
+export function setSavedProxyIps(ips: string[]): void {
+    saved = ips;
 }
+
+export const envProxyIps = (): string[] => (process.env.TRUSTED_PROXY_IPS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+
+export const trustedProxiesWith = (ips: string[]): string[] => [...new Set(['127.0.0.1', '::1', ...envProxyIps(), ...ips])];
+
+export const getTrustedProxyIps = (): string[] => trustedProxiesWith(saved);
 
 /**
  * Client IP from the socket peer and X-Forwarded-For. Proxies such as nginx and NPM append

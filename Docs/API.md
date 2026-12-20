@@ -363,6 +363,8 @@ Auth: admin.
 | GET | `/notifications` | Security notifications |
 | GET | `/blocked` | Blocked users/IPs (brute force protection) |
 | POST | `/blocked/:identifier/unblock` | Unblock a user or IP |
+| GET | `/trusted-proxies` | Trusted reverse proxies: `{ saved, fromEnv, clientIp, detected }` |
+| PUT | `/trusted-proxies` | Replace the saved ones, body `{ "ips": [...] }` (400 `INVALID_PROXY`, `PROXY_IN_USE`) |
 
 ## IP lookup: `/api/ip`
 

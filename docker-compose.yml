@@ -60,7 +60,8 @@ services:
       # MCP_HTTP_ALLOWED_ORIGINS: https://agent.example.lan  # only for browser-based MCP
       #   clients: any request carrying an Origin not listed here is rejected (DNS rebinding).
       # TRUSTED_PROXY_IPS: 10.0.0.5  # reverse proxy on another machine: without it, every visitor
-      # has the address of the proxy and shares its failed logins
+      # has the address of the proxy and shares its failed logins.
+      # Also in the interface, without a restart: Settings, Security, Network
       # MCP_TRUSTED_PROXY_IPS: 10.0.0.5  # only needed if your reverse proxy for /mcp runs
       #   on a DIFFERENT machine than this container (loopback is trusted by default,
       #   which covers the common case of a proxy on the same host / network_mode: host).

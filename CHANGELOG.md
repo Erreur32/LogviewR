@@ -17,7 +17,7 @@ Updating from an older version? Nothing to change in your `docker-compose.yml`, 
 - **Failed logins:** an account is locked from one address after 5 failures, an address after 20, an account from everywhere after 100. Someone failing with your name no longer locks you out. Wrong two-factor codes count too, a restart no longer lifts the locks, and the two settings of the Protection tab are kept.
 - **Two-factor secrets are encrypted:** the key is a new file, `data/secret.key`. Back it up, apart from the database.
 - **`JWT_SECRET` not set:** the key of the sessions leaves the database for that same file. Everyone signs in again once after the update. Nothing changes when `JWT_SECRET` is set.
-- **Reverse proxy on another machine:** check that `TRUSTED_PROXY_IPS` names it, otherwise all the visitors share one address, and its failed logins.
+- **Reverse proxy on another machine:** LogviewR must know its address, otherwise all the visitors share the one of the proxy, and its failed logins. New in Settings, Security, Network: it names the proxy you come through, one click trusts it, without a restart. `TRUSTED_PROXY_IPS` in `docker-compose.yml` still works, the two lists add up.
 - **Footer:** the number of files and their size are shown on the log pages only, for the chosen machine, instead of every page for all the machines.
 - **Custom log formats:** without groups, a date without a year (`Dec 19 10:00:00`) is read with the right year instead of 2001.
 - **System logs:** dates written with a time zone (`2026-12-20T10:00:00Z`, `+02:00`) are no longer shifted when the server is not in UTC.
@@ -34,6 +34,7 @@ Updating from an older version? Nothing to change in your `docker-compose.yml`, 
 - `POST /api/log-viewer/sources` always failed (a boolean given to SQLite): fixed.
 - `loginGuard.ts`, `bruteForceProtection.ts`: attempts counted before they are checked, in the new table `login_failures`; IPv6 by /64. Keys of `GET /api/security/blocked`: `login:`, `ip:`, `user:`, `code:`.
 - Express `trust proxy` is the declared list instead of `true`; the WebSocket logs show the real client address.
+- New routes `GET` and `PUT /api/security/trusted-proxies` (admin). Ranges wider than /8 (IPv6: /16) are refused, and so is the removal of the proxy in use when `REQUIRE_HTTPS=true`.
 - `fieldEncryption.ts`: AES-256-GCM, bound to the account; secrets in clear are encrypted at startup. New error `TWO_FACTOR_KEY_LOST` (503).
 - Receiver: wrong codes from an address no longer keep a good installation code out.
 - New columns in `users` and new table `recovery_codes`, added at startup. Turning two-factor on or off ends the older sessions of the account.

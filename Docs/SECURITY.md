@@ -39,7 +39,7 @@ Every failed login, wrong password or wrong two-factor code, adds one to each of
 
 Counters and locks are kept **in the database**: a restart lifts nothing.
 
-Behind a reverse proxy on another machine, declare it in `TRUSTED_PROXY_IPS`: otherwise every visitor has the address of the proxy, and shares its counter.
+Behind a reverse proxy on another machine, declare it ([how](#client-ip-and-trusted_proxy_ips)): otherwise every visitor has the address of the proxy, and shares its counter.
 
 Since v0.17.11:
 
@@ -201,9 +201,14 @@ Since v0.17.8 these places use the same rule (`clientIpFromChain` in `server/uti
 2. If it is a trusted proxy, read `X-Forwarded-For` **from right to left**. Proxies such as Nginx and NPM append the address they saw (`$proxy_add_x_forwarded_for`), so the rightmost entries were written by your proxies.
 3. Skip every entry that is a trusted proxy; the first one that is not is the client IP. The left part of the header, which the client can write, is never reached.
 
-Trusted proxies are loopback (`127.0.0.1`, `::1`) plus `TRUSTED_PROXY_IPS` (for `/mcp`: `MCP_TRUSTED_PROXY_IPS`), as IPs or CIDR ranges. `X-Real-IP` is no longer read.
+Trusted proxies are loopback (`127.0.0.1`, `::1`) plus the two lists below (for `/mcp`: `MCP_TRUSTED_PROXY_IPS` only), as IPs or CIDR ranges. `X-Real-IP` is no longer read.
 
-Set `TRUSTED_PROXY_IPS` only when the reverse proxy runs on another machine (for example `TRUSTED_PROXY_IPS=10.0.0.5`). See [VARIABLES_ENVIRONNEMENT.md](VARIABLES_ENVIRONNEMENT.md).
+Only a reverse proxy that runs on another machine has to be declared, in one place or the other (the lists add up):
+
+- **In the interface** (since v0.24.0): **Settings → Security → Network → Trusted reverse proxy**. The card shows the address LogviewR sees for you. When you come through a proxy that is not trusted yet, it names it and one button adds it. Used at once, no restart.
+- **In `docker-compose.yml`**: `TRUSTED_PROXY_IPS: 10.0.0.5`, then recreate the container. The interface shows these addresses but cannot remove them. See [VARIABLES_ENVIRONNEMENT.md](VARIABLES_ENVIRONNEMENT.md).
+
+The interface refuses a range wider than /8 (IPv6: /16): it would let clients choose their own address. With `REQUIRE_HTTPS=true` it also refuses to remove the proxy you come through, as nobody could open LogviewR any more. In that case, or if the proxy was never declared, use `docker-compose.yml`.
 
 Both proxy styles work: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` (the example file) or `proxy_set_header X-Forwarded-For $remote_addr;`. A forged `X-Forwarded-For` sent by a client cannot choose the IP that the login lockout counts.
 
@@ -246,11 +251,10 @@ An old compose file with `cap_add: NET_ADMIN` or the fail2ban socket mount still
 - [ ] Put LogviewR behind a reverse proxy with HTTPS; do not publish port 7500 on the Internet.
 - [ ] Firewall port 7500 (`PORT`) so that only the proxy (or localhost) can reach it, since `network_mode: host` binds every interface.
 - [ ] Make the proxy set `X-Forwarded-For` (`$proxy_add_x_forwarded_for` or `$remote_addr`); it is read right to left, through trusted proxies only.
-- [ ] Set `TRUSTED_PROXY_IPS` (and `MCP_TRUSTED_PROXY_IPS` if you use `/mcp`) only if the proxy is on another machine.
+- [ ] Proxy on another machine: declare it in **Settings → Security → Network** or in `TRUSTED_PROXY_IPS` (and in `MCP_TRUSTED_PROXY_IPS` if you use `/mcp`).
 - [ ] Prometheus: leave the export off if you do not use it (`404`); otherwise add the scrape token to every scrape job (required since v0.17.8) and regenerate it if it leaks.
 - [ ] Leave **Settings → Security → Network → CORS configuration** empty unless a separate frontend needs it; never use `*`. CORS changes need a restart.
 - [ ] Lower **Session expiration delay** if the app is reachable from outside your LAN.
-- [ ] If you changed the lockout values (3 to 10 attempts, 5 to 60 minutes), save them again after each restart.
 - [ ] Give the admin role only to people who must change sources, regexes or update settings; plain users can read logs only under the configured log directories.
 - [ ] Watch `logviewr_auth_login_blocked_total` and `logviewr_security_blocked_ips_count`, or `docker logs logviewr | grep Security`.
 - [ ] Upgrading from v0.18.16 or older: remove `cap_add: NET_ADMIN`, the fail2ban socket mount and the rw `/etc/fail2ban` / `/var/lib/fail2ban` mounts from your compose file, and add `security_opt: no-new-privileges:true`. Use BanviewR ([BANVIEWR.md](BANVIEWR.md)) for fail2ban.
@@ -259,11 +263,10 @@ An old compose file with `cap_add: NET_ADMIN` or the fail2ban socket mount still
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Login refused with "Too many failed login attempts" | The username is locked. | Wait the lockout time, or have another admin click **Unblock**. If you are the only admin, restarting LogviewR clears all locks. |
-| "IP address blocked due to too many failed attempts" | Your IP is locked (maybe by someone else behind the same NAT or proxy). | **Unblock** the IP line, or restart. |
-| Every user is locked at once, the list shows the proxy IP | The proxy does not send `X-Forwarded-For`, or it runs on another machine that is not in `TRUSTED_PROXY_IPS`, so all logins share its address. | Add the header in the proxy, or add the proxy IP to `TRUSTED_PROXY_IPS` (see above). |
+| Login refused with "Too many failed login attempts" | The username is locked. | Wait the lockout time, or have another admin click **Unblock**. If you are the only admin, sign in from another address. A restart no longer clears the locks (since v0.24.0). |
+| "IP address blocked due to too many failed attempts" | Your IP is locked (maybe by someone else behind the same NAT or proxy). | **Unblock** the IP line, or wait the lockout time. |
+| Every user is locked at once, the list shows the proxy IP | The proxy does not send `X-Forwarded-For`, or it runs on another machine that is not in `TRUSTED_PROXY_IPS`, so all logins share its address. | Add the header in the proxy, or declare the proxy in Settings → Security → Network, or in `TRUSTED_PROXY_IPS` (see above). |
 | "Too many requests, please try again later" on login | More than 10 login requests per minute from one IP. | Wait one minute. |
-| Lockout values back to 5 and 15 | They are not stored; a restart resets them. | Save them again in **Attack protection**. |
 | `POST /api/system/security` answers 400 | Attempts outside 3 to 10, or lockout outside 5 to 60 minutes. | Send values inside these bounds. |
 | HTTP 403 "This file is outside the log directories configured for this plugin" | The file is not under the plugin's base path, `/var/log`, a log source base path or a file listed in the plugin settings. | Add the directory or file in the plugin settings (admin). |
 | "Replaced by a link" on a logs folder or a file in the plugin settings | It leads elsewhere than when an admin chose it, so LogviewR refuses to read it. | If the change is yours: save another folder then this one again, or remove the file and add it back. Otherwise, find out who replaced it. |

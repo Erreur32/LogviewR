@@ -18,7 +18,7 @@ LogviewR reads its environment variables from the process (`process.env`) at sta
 | `VITE_PORT` | `5175` | Port of the Vite dev server (`vite.config.ts`), also shown in the npm dev banner. |
 | `HOST_IP` | none | Host IP shown in the startup banner when running in Docker. Without it, LogviewR guesses from `/host/proc/net/route`, which may return the Docker gateway. |
 | `CORS_ORIGIN` | none (same-origin only) | Production only: an extra origin allowed by CORS, for a frontend served from another host. Ignored in dev. |
-| `TRUSTED_PROXY_IPS` | none (loopback `127.0.0.1`, `::1` always trusted) | Comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is trusted when resolving the client IP (rate limits, allowlists outside `/mcp`). |
+| `TRUSTED_PROXY_IPS` | none (loopback `127.0.0.1`, `::1` always trusted) | Comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is trusted when resolving the client IP (rate limits, allowlists outside `/mcp`). Adds up with the list of **Settings → Security → Network**. |
 | `GITHUB_TOKEN` | none | Optional token for the GitHub API in the update checker (`server/routes/updates.ts`), raises the rate limit. `scripts/check-docker-build.js` also accepts `GH_TOKEN`. |
 | `BANVIEWR_URL` | none | BanviewR base URL for the read-only fail2ban view. Wins over the value set in Administration > BanviewR. See [BANVIEWR.md](./BANVIEWR.md). |
 | `BANVIEWR_TOKEN` | none | BanviewR token with the `read` scope. Wins over the value set in Administration. |

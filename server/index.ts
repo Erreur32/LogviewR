@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { isTrustedProxy } from './utils/clientIp.js';
+import { loadTrustedProxies } from './services/trustedProxies.js';
 import { responseCompression } from './middleware/responseCompression.js';
 import { routeWebSocketUpgrades } from './utils/wsUpgrade.js';
 import { compileSafeRegex } from './utils/safeRegex.js';
@@ -55,6 +56,7 @@ initializeDatabase();
 // Initialize database performance configuration (after schema is ready)
 import { initializeDatabaseConfig } from './database/dbConfig.js';
 initializeDatabaseConfig();
+loadTrustedProxies();
 
 
 // Reload logger config after database is initialized
@@ -88,7 +90,7 @@ initializePlugins();
 
 const app = express();
 
-// X-Forwarded-* headers count only when they come from a declared proxy (TRUSTED_PROXY_IPS, loopback)
+// X-Forwarded-* headers count only when they come from a declared proxy (TRUSTED_PROXY_IPS, settings, loopback)
 app.set('trust proxy', isTrustedProxy);
 
 // Middleware - CORS Configuration

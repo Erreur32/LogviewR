@@ -11,6 +11,8 @@ import { securityAuditService } from '../services/securityAuditService.js';
 import { bruteForceProtection } from '../services/bruteForceProtection.js';
 import { securityNotificationService } from '../services/securityNotificationService.js';
 import { autoLog } from '../middleware/loggingMiddleware.js';
+import { describeTrustedProxies, MAX_PROXIES, parseProxy, saveTrustedProxies, wouldShutOut } from '../services/trustedProxies.js';
+import { rateLimit } from '../utils/routeRateLimit.js';
 
 const router = Router();
 
@@ -117,6 +119,29 @@ router.post('/blocked/:identifier/unblock', requireAuth, requireAdmin, asyncHand
         }
     });
 }), autoLog('security.blocked.unblock', 'security', (req) => req.params.identifier));
+
+// GET /api/security/trusted-proxies - Proxies whose X-Forwarded-For is believed, and what this request shows of them
+router.get('/trusted-proxies', rateLimit('trustedProxiesRead', 60, 60_000), requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
+    res.json({ success: true, result: describeTrustedProxies(req) });
+}));
+
+// PUT /api/security/trusted-proxies - Replace the ones chosen here (TRUSTED_PROXY_IPS stays), used at once
+router.put('/trusted-proxies', rateLimit('trustedProxiesWrite', 20, 60_000), requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const given: unknown = req.body?.ips;
+    const parsed = Array.isArray(given) && given.length <= MAX_PROXIES
+        ? given.map((ip) => typeof ip === 'string' ? parseProxy(ip) : null)
+        : [null];
+    const ips = [...new Set(parsed.filter((ip) => ip !== null))];
+    if (parsed.includes(null)) {
+        throw createError('Give IP addresses or CIDR ranges, not wider than /8 (IPv6: /16)', 400, 'INVALID_PROXY');
+    }
+    if (wouldShutOut(req, ips)) {
+        throw createError('HTTPS is required and you come through this proxy: without it, nobody could open LogviewR', 400, 'PROXY_IN_USE');
+    }
+    if (!saveTrustedProxies(ips)) throw createError('The list could not be saved', 500, 'SAVE_FAILED');
+    await securityNotificationService.notifySecuritySettingsChanged(req.user!.userId, req.user!.username, { trustedProxies: ips });
+    res.json({ success: true, result: describeTrustedProxies(req) });
+}));
 
 export default router;
 

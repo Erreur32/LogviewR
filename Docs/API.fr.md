@@ -363,6 +363,8 @@ Accès : admin.
 | GET | `/notifications` | Notifications de sécurité |
 | GET | `/blocked` | Utilisateurs et IP bloqués (protection anti force brute) |
 | POST | `/blocked/:identifier/unblock` | Débloquer un utilisateur ou une IP |
+| GET | `/trusted-proxies` | Proxys inverses de confiance : `{ saved, fromEnv, clientIp, detected }` |
+| PUT | `/trusted-proxies` | Remplacer ceux enregistrés, corps `{ "ips": [...] }` (400 `INVALID_PROXY`, `PROXY_IN_USE`) |
 
 ## Recherche d'IP : `/api/ip`
 
