@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { NotificationZone } from './components/layout/NotificationZone';
 import './i18n';
 import './index.css';
 import './styles/themes.css';
@@ -77,6 +78,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <BrowserRouter>
       <ErrorBoundary>
         <App />
+        <NotificationZone />
       </ErrorBoundary>
     </BrowserRouter>
   </React.StrictMode>

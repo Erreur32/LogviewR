@@ -58,7 +58,7 @@ export const TrustedProxiesCard: React.FC = () => {
             </SettingRow>
             {detected && (
                 <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
-                    <p className="flex items-start gap-2 text-xs text-amber-300 min-w-0 flex-1">
+                    <p className="flex items-start gap-2 text-xs text-amber-300 grow basis-60">
                         <AlertTriangle size={14} className="text-amber-400 mt-0.5 shrink-0" />
                         {t('security.proxies.detected', { ip: detected })}
                     </p>

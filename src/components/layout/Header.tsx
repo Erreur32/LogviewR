@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
-import { FileText, RefreshCw, Code, ChevronDown, History, Play, Square, Download, X as XIcon, CheckCircle, AlertTriangle } from 'lucide-react';
+import { FileText, RefreshCw, Code, ChevronDown, History, Play, Square, Download, X as XIcon } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import logviewrLogo from '../../icons/logviewr.svg';
@@ -7,8 +7,6 @@ import { UserMenu, Clock } from '../ui';
 import { HeaderLogo } from './HeaderLogo';
 import { ActivePluginIcons } from './ActivePluginIcons';
 import { useFavicon } from '../../hooks/useFavicon';
-import { useNotificationStore } from '../../stores/notificationStore';
-import type { AppNotification } from '../../stores/notificationStore';
 import { usePluginStore } from '../../stores/pluginStore';
 import { LogFileSelectorModal } from '../modals/LogFileSelectorModal';
 import { LogFileHistoryModal, type LogFileHistoryEntry, LOGFILE_HISTORY_KEY } from '../modals/LogFileHistoryModal';
@@ -28,88 +26,6 @@ const LOGFILE_HISTORY_MAX = 50;
 
 /** Pages showing the active-plugin icons (fail2ban = the BanviewR page URL) */
 const PLUGIN_ICON_PAGES = new Set(['dashboard', 'log-analytics', 'fail2ban', 'banviewr']);
-
-// ── Notification zone ─────────────────────────────────────────────────────────
-
-interface NotifFrameProps {
-  stripeColor: string;
-  borderColor: string;
-  minWidth?: number;
-  onDismiss: () => void;
-  closeTitle: string;
-  children: React.ReactNode;
-}
-
-const NotifFrame: React.FC<NotifFrameProps> = ({ stripeColor, borderColor, minWidth = 280, onDismiss, closeTitle, children }) => (
-  <div style={{
-    display: 'flex', alignItems: 'stretch',
-    background: '#161b22', border: `1px solid ${borderColor}`,
-    borderRadius: 8, overflow: 'hidden',
-    boxShadow: '0 2px 12px rgba(0,0,0,.5)',
-    animation: 'notif-slide-in .18s ease-out',
-    flexShrink: 0, minWidth, maxWidth: 480,
-  }}>
-    <div style={{ width: 3, flexShrink: 0, background: stripeColor }} />
-    {children}
-    <button onClick={onDismiss} title={closeTitle}
-      style={{ background: 'none', border: 'none', borderLeft: '1px solid #21262d', color: '#555d69', cursor: 'pointer', padding: '0 .5rem', flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-      <XIcon size={11} />
-    </button>
-  </div>
-);
-
-const NotifCard: React.FC<{ n: AppNotification; onDismiss: () => void }> = ({ n, onDismiss }) => {
-  const { t } = useTranslation();
-  const closeTitle = t('common.hide');
-
-  const okColor = n.ok ? '#3fb950' : '#e86a65';
-  const okBord  = n.ok ? 'rgba(63,185,80,.45)' : 'rgba(232,106,101,.45)';
-  return (
-    <NotifFrame stripeColor={okColor} borderColor={okBord} onDismiss={onDismiss} closeTitle={closeTitle}>
-      <div style={{ flex: 1, padding: '.45rem .65rem', display: 'flex', alignItems: 'center', gap: '.45rem', minWidth: 0 }}>
-        {n.ok
-          ? <CheckCircle style={{ width: 12, height: 12, color: okColor, flexShrink: 0 }} />
-          : <AlertTriangle style={{ width: 12, height: 12, color: okColor, flexShrink: 0 }} />}
-        <span style={{ fontSize: '.78rem', color: okColor, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n.message}</span>
-      </div>
-    </NotifFrame>
-  );
-};
-
-const NotificationZone: React.FC = () => {
-  const { t } = useTranslation();
-  const { notifications, dismiss, dismissAll } = useNotificationStore();
-  if (notifications.length === 0) return null;
-  return (
-    <div style={{
-      position: 'fixed', top: 60, right: 16,
-      display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6,
-      maxWidth: 'min(92vw, 520px)',
-      zIndex: 60,
-      pointerEvents: 'none',
-    }}>
-      {notifications.length >= 2 && (
-        <button onClick={dismissAll} title={t('common.hide')}
-          style={{
-            pointerEvents: 'auto',
-            background: '#161b22', border: '1px solid #30363d',
-            borderRadius: 6, padding: '.15rem .45rem',
-            color: '#8b949e', fontSize: '.7rem', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', gap: 4,
-            boxShadow: '0 2px 8px rgba(0,0,0,.5)',
-          }}>
-          <XIcon size={10} />
-          <span>×{notifications.length}</span>
-        </button>
-      )}
-      {notifications.map(n => (
-        <div key={n.id} style={{ pointerEvents: 'auto' }}>
-          <NotifCard n={n} onDismiss={() => dismiss(n.id)} />
-        </div>
-      ))}
-    </div>
-  );
-};
 
 interface HeaderProps {
   pageType?: PageType;
@@ -669,9 +585,7 @@ export const Header: React.FC<HeaderProps> = ({
         )}
       </div>
 
-      {/* Fixed top-right notification stack — vertical column, solid backgrounds, no overlap */}
-      <NotificationZone />
-      <style>{`@keyframes notif-slide-in { from { opacity:0; transform:translateX(12px) scale(.96); } to { opacity:1; transform:translateX(0) scale(1); } } @keyframes logo-blink { 0%,100% { opacity:1; } 50% { opacity:.35; } } .logo-update-blink { animation: logo-blink 2.8s ease-in-out infinite; }`}</style>
+      <style>{`@keyframes logo-blink { 0%,100% { opacity:1; } 50% { opacity:.35; } } .logo-update-blink { animation: logo-blink 2.8s ease-in-out infinite; }`}</style>
     </header>
     {updateBanner?.show && (
       <div style={{
