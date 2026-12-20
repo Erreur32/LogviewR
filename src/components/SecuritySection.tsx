@@ -35,14 +35,17 @@ const inOrder = (list?: string[]): string => JSON.stringify(list?.slice().sort((
 
 const sameList = (a?: string[], b?: string[]): boolean => inOrder(a) === inOrder(b);
 
-const sameLogin = (a: LoginSettings, b: LoginSettings): boolean => a.maxLoginAttempts === b.maxLoginAttempts
-    && a.lockoutDuration === b.lockoutDuration
-    && a.sessionTimeoutHours === b.sessionTimeoutHours;
+/** `saved` is null until it is loaded: nothing to save yet */
+const loginChanged = (current: LoginSettings, saved: LoginSettings | null): boolean => saved !== null
+    && !(current.maxLoginAttempts === saved.maxLoginAttempts
+        && current.lockoutDuration === saved.lockoutDuration
+        && current.sessionTimeoutHours === saved.sessionTimeoutHours);
 
-const sameCors = (a: CorsConfig, b: CorsConfig): boolean => a.allowCredentials === b.allowCredentials
-    && sameList(a.allowedOrigins, b.allowedOrigins)
-    && sameList(a.allowedMethods, b.allowedMethods)
-    && sameList(a.allowedHeaders, b.allowedHeaders);
+const corsChanged = (current: CorsConfig | null, saved: CorsConfig | null): boolean => current !== null && saved !== null
+    && !(current.allowCredentials === saved.allowCredentials
+        && sameList(current.allowedOrigins, saved.allowedOrigins)
+        && sameList(current.allowedMethods, saved.allowedMethods)
+        && sameList(current.allowedHeaders, saved.allowedHeaders));
 
 export const SecuritySection: React.FC<{ view?: 'protection' | 'auth' | 'network' }> = ({ view }) => {
     const { t } = useTranslation();
@@ -78,10 +81,9 @@ export const SecuritySection: React.FC<{ view?: 'protection' | 'auth' | 'network
     const [initialCorsConfig, setInitialCorsConfig] = useState<CorsConfig | null>(null);
 
     // Check if there are unsaved changes
-    const hasUnsavedSecurityChanges = initialSecuritySettings
-        && !sameLogin({ maxLoginAttempts, lockoutDuration, sessionTimeoutHours }, initialSecuritySettings);
+    const hasUnsavedSecurityChanges = loginChanged({ maxLoginAttempts, lockoutDuration, sessionTimeoutHours }, initialSecuritySettings);
 
-    const hasUnsavedCorsChanges = initialCorsConfig && corsConfig && !sameCors(corsConfig, initialCorsConfig);
+    const hasUnsavedCorsChanges = corsChanged(corsConfig, initialCorsConfig);
 
     const hasUnsavedChanges = hasUnsavedSecurityChanges || hasUnsavedCorsChanges;
 
