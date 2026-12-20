@@ -6,7 +6,10 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { getDatabase } from '../database/connection.js';
+import { databasePath, getDatabase } from '../database/connection.js';
+import { openSecret, SecretKeyError, sealSecret } from '../database/fieldEncryption.js';
+import { createError } from '../middleware/errorHandler.js';
+import { logger } from '../utils/logger.js';
 import { newRecoveryCodes, newTotpSecret, normalizeRecoveryCode, verifyTotp } from '../utils/totp.js';
 
 /** Time to type the code after the password, and wrong codes allowed on one challenge */
@@ -22,6 +25,17 @@ function totpRow(userId: number): TotpRow | undefined {
     return getDatabase()
         .prepare('SELECT totp_secret AS secret, totp_enabled_at AS enabledAt, totp_last_step AS lastStep FROM users WHERE id = ?')
         .get(userId) as TotpRow | undefined;
+}
+
+/** Throws when the key file is lost: says what to do, the recovery codes do not need it */
+function readSecret(userId: number, stored: string): string {
+    try {
+        return openSecret(databasePath(), userId, stored);
+    } catch (error) {
+        if (!(error instanceof SecretKeyError)) throw error;
+        logger.error('TwoFactor', `${error.message}. Put this file back from a backup, or sign in with a recovery code and set two-factor up again`);
+        throw createError('The server lost the key that reads the codes of the app: use a recovery code', 503, 'TWO_FACTOR_KEY_LOST');
+    }
 }
 
 export function hasTwoFactor(userId: number): boolean {
@@ -40,7 +54,7 @@ const newSalt = () => randomBytes(16).toString('hex');
 /** Step 1: a new secret. It only counts once a first code proves the app has it. */
 export function startSetup(userId: number): string {
     const secret = newTotpSecret();
-    getDatabase().prepare('UPDATE users SET totp_secret = ?, totp_last_step = NULL WHERE id = ? AND totp_enabled_at IS NULL').run(secret, userId);
+    getDatabase().prepare('UPDATE users SET totp_secret = ?, totp_last_step = NULL WHERE id = ? AND totp_enabled_at IS NULL').run(sealSecret(databasePath(), userId, secret), userId);
     return secret;
 }
 
@@ -48,7 +62,7 @@ export function startSetup(userId: number): string {
 export function enableTwoFactor(userId: number, code: string): string[] | null {
     const row = totpRow(userId);
     if (!row?.secret || row.enabledAt) return null;
-    const step = verifyTotp(row.secret, code, null);
+    const step = verifyTotp(readSecret(userId, row.secret), code, null);
     if (step === null) return null;
     return getDatabase().transaction(() => {
         getDatabase().prepare('UPDATE users SET totp_enabled_at = ?, totp_last_step = ?, session_salt = ? WHERE id = ?').run(Date.now(), step, newSalt(), userId);
@@ -66,13 +80,13 @@ export function setupPending(userId: number): boolean {
 export function checkSecondFactor(userId: number, typed: string): 'totp' | 'recovery' | null {
     const row = totpRow(userId);
     if (!row?.secret || !row.enabledAt) return null;
-    const step = verifyTotp(row.secret, typed, row.lastStep);
-    if (step !== null) {
+    const code = normalizeRecoveryCode(typed);
+    if (code.length !== 10) {
+        const step = verifyTotp(readSecret(userId, row.secret), typed, row.lastStep);
+        if (step === null) return null;
         getDatabase().prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(step, userId);
         return 'totp';
     }
-    const code = normalizeRecoveryCode(typed);
-    if (code.length !== 10) return null;
     const used = getDatabase().prepare('DELETE FROM recovery_codes WHERE user_id = ? AND code_hash = ?').run(userId, sha256(code));
     return used.changes > 0 ? 'recovery' : null;
 }

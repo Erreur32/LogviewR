@@ -33,7 +33,7 @@ const mcpRateLimit = expressRateLimit({
     max: 30,
     standardHeaders: true,
     legacyHeaders: false,
-    // Spoof-resistant key, the default req.ip trusts any X-Forwarded-For under the app-wide `trust proxy`.
+    // Same address as everywhere else, see clientIp.ts
     keyGenerator: (req) => resolveClientIp(req),
     validate: { trustProxy: false },
     message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests' } },

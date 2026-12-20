@@ -18,8 +18,8 @@ import { asyncHandler, createError } from '../middleware/errorHandler.js';
 import { UserRepository, type User } from '../database/models/User.js';
 import { authService } from '../services/authService.js';
 import { loggingService } from '../services/loggingService.js';
-import { assertCodeUnlocked, clearCodeFailures, recordCodeFailure } from '../services/loginGuard.js';
-import { checkSecondFactor, enableTwoFactor, recoveryCodesLeft, removeTwoFactor, replaceRecoveryCodes, setupPending, startSetup } from '../services/twoFactorService.js';
+import { beginCode, proveCode, type Attempt } from '../services/loginGuard.js';
+import { enableTwoFactor, recoveryCodesLeft, removeTwoFactor, replaceRecoveryCodes, setupPending, startSetup } from '../services/twoFactorService.js';
 import { getClientIp } from '../utils/getClientIp.js';
 import { CODE_MAX_LENGTH, textField } from '../utils/loginInput.js';
 import { rateLimit } from '../utils/routeRateLimit.js';
@@ -44,27 +44,29 @@ function assertState(user: User, on: boolean): void {
 
 const wrongCode = () => createError('Wrong or expired code', 400, 'INVALID_CODE');
 
-async function provePassword(req: AuthenticatedRequest, user: User): Promise<void> {
-    const clientIp = getClientIp(req);
-    await assertCodeUnlocked(user, clientIp);
+async function checkPassword(req: AuthenticatedRequest, user: User, attempt: Attempt): Promise<void> {
     const password = textField(req.body, 'password', 72);
     if (!password || !(await authService.verifyPassword(password, user.passwordHash))) {
-        await recordCodeFailure(user, clientIp);
+        await attempt.failed();
         throw createError('Wrong password', 400, 'INVALID_PASSWORD');
     }
 }
 
+async function provePassword(req: AuthenticatedRequest, user: User): Promise<void> {
+    const attempt = await beginCode(user, getClientIp(req));
+    await checkPassword(req, user, attempt);
+    attempt.passed();
+}
+
 async function proveBoth(req: AuthenticatedRequest, user: User): Promise<void> {
-    await provePassword(req, user);
-    // Again after the slow password check: parallel requests all passed the first one
-    const clientIp = getClientIp(req);
-    await assertCodeUnlocked(user, clientIp);
+    const attempt = await beginCode(user, getClientIp(req));
+    await checkPassword(req, user, attempt);
     const code = textField(req.body, 'code', CODE_MAX_LENGTH);
-    if (!code || !checkSecondFactor(user.id, code)) {
-        await recordCodeFailure(user, clientIp);
+    if (!code || !proveCode(user.id, code, attempt)) {
+        await attempt.failed();
         throw wrongCode();
     }
-    clearCodeFailures(user);
+    attempt.signedIn();
 }
 
 const audit = (req: AuthenticatedRequest, action: string, resourceId: number) =>

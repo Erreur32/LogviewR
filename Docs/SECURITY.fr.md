@@ -22,19 +22,28 @@ L'onglet Sécurité demande un compte admin pour modifier quoi que ce soit. Cliq
 
 ### Fonctionnement
 
-Chaque échec de connexion sur `POST /api/users/login` est compté deux fois : une fois pour le **nom d'utilisateur** et une fois pour l'**IP du client**. Les deux compteurs sont indépendants.
+Chaque échec de connexion, mauvais mot de passe ou mauvais code de double authentification, ajoute un à chacun de ces trois compteurs (depuis la v0.24.0) :
 
-1. Un compteur démarre au premier échec et vit pendant la **fenêtre de suivi** (30 minutes à partir du premier échec). Une fois la fenêtre passée, l'échec suivant repart à 1.
-2. Quand un compteur atteint **Tentatives de connexion maximum** dans la fenêtre, ce nom d'utilisateur ou cette IP est bloqué pendant **Durée de blocage** minutes.
-3. Pendant le blocage, toute connexion pour ce nom d'utilisateur, ou depuis cette IP, est refusée en HTTP 429 avant même la vérification du mot de passe : `ACCOUNT_LOCKED` (« Too many failed login attempts. Please try again in N minutes. ») ou `IP_BLOCKED` (« IP address blocked due to too many failed attempts... »).
-4. Une connexion réussie remet à zéro les deux compteurs (nom d'utilisateur et IP).
-5. En plus, la route de connexion accepte au plus 10 requêtes par minute et par IP (HTTP 429 `RATE_LIMITED`, « Too many requests, please try again later »). L'inscription est limitée à 5 par minute.
+| Compteur | Blocage après | Ce qui est refusé | Nom dans la liste |
+|---|---|---|---|
+| Un compte depuis une adresse | 5 échecs (**Tentatives de connexion maximum**) | ce compte depuis cette adresse | `login:<adresse> <nom d'utilisateur>` |
+| Une adresse, tous comptes confondus | 20 échecs | toute connexion depuis cette adresse | `ip:<adresse>` |
+| Un compte depuis partout | 100 échecs | ce compte | `user:<nom d'utilisateur>` |
 
-Les compteurs et les blocages sont gardés **en mémoire** : un redémarrage de LogviewR lève tous les blocages.
+1. Un compteur vit pendant la **fenêtre de suivi** : 30 minutes à partir de son premier échec. Un blocage dure **Durée de blocage** minutes, puis le compte repart de zéro.
+2. Pendant le blocage, la connexion est refusée en HTTP 429 avant même la vérification du mot de passe : `ACCOUNT_LOCKED` ou `IP_BLOCKED`.
+3. Une tentative est comptée avant d'être vérifiée, et retirée si elle était juste : des requêtes envoyées ensemble ne passent pas sous la limite.
+4. Une connexion complète efface les compteurs du compte, jamais celui de l'adresse. Avec la double authentification, le bon mot de passe seul n'efface rien.
+5. Un client IPv6 est compté par son réseau /64.
+6. En plus, la route de connexion accepte au plus 10 requêtes par minute et par IP (HTTP 429 `RATE_LIMITED`). L'inscription est limitée à 5 par minute.
+
+Les compteurs et les blocages sont gardés **en base** : un redémarrage ne lève rien.
+
+Derrière un proxy inverse placé sur une autre machine, déclarez-le dans `TRUSTED_PROXY_IPS` : sinon tous les visiteurs ont l'adresse du proxy et partagent son compteur.
 
 Depuis la v0.17.11 :
 
-- Le blocage d'un **nom d'utilisateur** ne retient pas l'adresse depuis laquelle ce compte s'est connecté la dernière fois (cette adresse reste soumise à son propre blocage par IP). Avant, n'importe qui pouvait garder l'admin bloqué en ratant des connexions avec son nom.
+- Le blocage d'un **compte** entier ne retient pas l'adresse depuis laquelle il s'est connecté la dernière fois (cette adresse garde ses deux limites). Avant, n'importe qui pouvait garder l'admin bloqué en ratant des connexions avec son nom.
 - Un nom inconnu et un mauvais mot de passe reçoivent la même réponse (`Invalid credentials`) dans le même temps ; « compte désactivé » n'est dit que si le mot de passe est juste. Le formulaire de connexion ne révèle plus quels noms existent.
 
 ### Réglages
@@ -43,29 +52,30 @@ Depuis la v0.17.11 :
 
 | Réglage | Défaut | Effet |
 |---|---|---|
-| **Tentatives de connexion maximum** | 5 | Échecs permis (par nom d'utilisateur et par IP) avant le blocage. Le champ accepte de 3 à 10. |
-| **Durée de blocage** | 15 minutes | Durée pendant laquelle le nom d'utilisateur ou l'IP reste bloqué. Le champ accepte de 5 à 60. |
+| **Tentatives de connexion maximum** | 5 | Échecs permis pour un compte depuis une adresse, et codes faux d'un compte. Le champ accepte de 3 à 10. Les limites de 20 par adresse et 100 par compte ne changent pas. |
+| **Durée de blocage** | 15 minutes | Durée d'un blocage. Le champ accepte de 5 à 60. |
 | **Fenêtre de suivi** | 30 minutes | Période sur laquelle les échecs sont comptés. Affichée **(lecture seule)** : non modifiable. |
 
 L'encadré vert **Protection active** résume les valeurs en vigueur.
 
-Important : ces deux valeurs ne sont gardées qu'en mémoire. Après un redémarrage ou une mise à jour du conteneur, elles reviennent à **5** et **15**, quoi que vous ayez enregistré. Enregistrez-les de nouveau après chaque redémarrage si vous utilisez d'autres valeurs.
+Ces deux valeurs sont gardées en base (depuis la v0.24.0 ; avant, un redémarrage les remettait à 5 et 15).
 
 Le serveur vérifie les mêmes bornes que les champs : `POST /api/system/security` avec moins de 3 ou plus de 10 tentatives, ou un blocage hors de 5 à 60 minutes, est refusé en HTTP 400 (« Login attempts must be 3 to 10 and lockout duration 5 to 60 minutes ») et rien n'est modifié.
 
 ### IPs et comptes bloqués
 
-**Paramètres → Sécurité → Protection → IPs et comptes bloqués** liste chaque nom d'utilisateur et chaque IP bloqués en ce moment, avec le nombre d'échecs et le temps restant (**Bloqué pendant encore :**). Cliquez sur **Actualiser** pour recharger la liste.
+**Paramètres → Sécurité → Protection → IPs et comptes bloqués** liste les blocages en cours, nommés comme dans le tableau ci-dessus, avec le nombre d'échecs et le temps restant (**Bloqué pendant encore :**). Cliquez sur **Actualiser** pour recharger la liste.
 
-Pour lever un blocage, cliquez sur **Débloquer** sur sa ligne. Le compteur est effacé, l'échec suivant repart donc de 1. Si le nom d'utilisateur et l'IP sont tous deux bloqués, débloquez les deux lignes.
+Pour lever un blocage, cliquez sur **Débloquer** sur sa ligne. Le compteur est effacé, l'échec suivant repart donc de 1. Quand plusieurs lignes concernent la même personne, débloquez chacune.
 
 ### Exemple
 
 Avec les valeurs par défaut, quelqu'un essaie 5 mauvais mots de passe pour `admin` depuis `203.0.113.7` en moins de 30 minutes :
 
-- la liste affiche deux lignes, `admin` et `203.0.113.7`, chacune avec 5 tentatives et environ 15 minutes restantes ;
-- pendant 15 minutes, `admin` ne peut se connecter depuis nulle part, et personne ne peut se connecter depuis `203.0.113.7` ;
-- un admin déjà connecté peut cliquer sur **Débloquer** sur les deux lignes pour y mettre fin plus tôt.
+- la liste affiche une ligne, `login:203.0.113.7 admin`, avec 5 tentatives et environ 15 minutes restantes ;
+- pendant 15 minutes, `admin` ne peut pas se connecter depuis `203.0.113.7`, mais le peut d'ailleurs ;
+- avec d'autres noms, `203.0.113.7` est bloquée entièrement à 20 échecs ;
+- un admin déjà connecté peut cliquer sur **Débloquer** pour y mettre fin plus tôt.
 
 ## Double authentification
 
@@ -74,14 +84,19 @@ Depuis la v0.24.0, chaque compte peut demander un code à 6 chiffres après le m
 **L'activer :** page de profil, **Double authentification**. Tapez le mot de passe, scannez le QR code avec une application (Aegis, Google Authenticator, Bitwarden...), tapez le code affiché, puis notez les dix codes de secours, montrés une seule fois. Les autres sessions du compte sont fermées.
 
 - **Codes de secours :** chacun remplace une fois un code de l'application. En obtenir de nouveaux, ou désactiver la double authentification, demande le mot de passe et un code.
-- **Codes faux :** comptés par compte, avec les mêmes limites que les mauvais mots de passe. Le blocage (`code:<numéro du compte>` dans la liste des comptes bloqués) vaut depuis toutes les adresses, et retaper le bon mot de passe ne remet pas le compteur à zéro. Un code ne sert qu'une fois.
+- **Codes faux :** comptés comme de mauvais mots de passe, et en plus par compte, quelle que soit l'adresse, avec **Tentatives de connexion maximum**. Ce blocage (`code:<numéro du compte>` dans la liste des comptes bloqués) vaut depuis toutes les adresses, et retaper le bon mot de passe ne remet pas le compteur à zéro. Un code ne sert qu'une fois.
 - **Téléphone et codes de secours perdus :** un admin la retire depuis **Paramètres → Sécurité → Utilisateurs**. Si vous êtes le seul admin, lancez ceci sur le serveur ; le mot de passe reste le même :
 
 ```bash
 docker exec -u node logviewr node_modules/.bin/tsx server/cli/disableTwoFactor.ts <username>
 ```
 
-Le QR code est dessiné par LogviewR : le secret n'est jamais envoyé à un autre service. Il est gardé dans la base, protégez donc ses sauvegardes. Les jetons MCP et Prometheus ne l'utilisent pas.
+Le QR code est dessiné par LogviewR : le secret n'est jamais envoyé à un autre service. Il est gardé chiffré dans la base (AES-256-GCM). La clé est un fichier à part, à côté : `data/secret.key`, créé à la première utilisation et lisible par LogviewR seulement.
+
+- **Sauvegardez `secret.key`, à part de la base :** une copie de la base seule ne donne pas les codes, une copie de tout le dossier `data` si.
+- **Clé perdue :** la connexion le dit. Utilisez un code de secours, désactivez la double authentification avec un autre, puis réactivez-la. Remettre le fichier en place marche tout de suite, sans redémarrage.
+
+ Les jetons MCP et Prometheus ne l'utilisent pas.
 
 ## Durée des sessions
 

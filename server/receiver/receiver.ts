@@ -90,7 +90,6 @@ function declaredLog(req: IncomingMessage): { pluginId: string; logType: string;
 }
 
 async function enroll(req: IncomingMessage, address: string, failures: Failures): Promise<object> {
-    failures.check(address);
     let code: unknown;
     try {
         code = (JSON.parse((await readBody(req, 1024)).toString('utf8')) as { code?: unknown } | null)?.code;
@@ -99,7 +98,11 @@ async function enroll(req: IncomingMessage, address: string, failures: Failures)
         throw new Refused(400, 'BAD_REQUEST');
     }
     const enrolled = typeof code === 'string' && code !== '' ? remoteAgents.enroll(code) : null;
-    if (!enrolled) return failures.refuse(address);
+    // After the code, as for the secrets: wrong ones from the same address must not keep a good one out
+    if (!enrolled) {
+        failures.check(address);
+        return failures.refuse(address);
+    }
     console.log(`[Receiver] Machine ${enrolled.machineId} enrolled from ${address}`);
     return enrolled;
 }

@@ -1,283 +1,162 @@
 /**
- * Brute Force Protection Service
- * 
- * Protects against brute force attacks by tracking failed login attempts
- * and temporarily blocking IPs or usernames after too many failures
+ * Failed sign-ins and the locks they cause, kept in the database: a restart clears nothing.
+ *
+ * An attempt is counted before it is checked, then taken back when it was right: requests sent
+ * together cannot slip under the limit. better-sqlite3 is synchronous, so a check and its count are
+ * one step.
  */
 
+import { getDatabase } from '../database/connection.js';
+import { AppConfigRepository } from '../database/models/AppConfig.js';
+import { clientNetwork } from '../mcp/ipAllowlist.js';
 import { logger } from '../utils/logger.js';
 
-interface FailedAttempt {
-    count: number;
-    firstAttempt: number;
-    lastAttempt: number;
-    blockedUntil?: number;
+const CONFIG_KEY = 'login_lockout';
+const MINUTE_MS = 60_000;
+
+/** Failures of one address, all accounts together, and of one account from everywhere */
+export const MAX_PER_ADDRESS = 20;
+export const MAX_PER_ACCOUNT = 100;
+
+interface LockoutConfig {
+    /** Failures of one account from one address, and wrong codes of an account */
+    maxAttempts: number;
+    /** In minutes */
+    lockoutDuration: number;
+    /** In minutes, from the first failure */
+    trackingWindow: number;
 }
 
-interface BruteForceConfig {
-    maxAttempts: number;        // Maximum failed attempts before blocking (default: 5)
-    lockoutDuration: number;    // Lockout duration in minutes (default: 15)
-    trackingWindow: number;     // Time window in minutes to track attempts (default: 30)
-}
+const DEFAULTS: LockoutConfig = { maxAttempts: 5, lockoutDuration: 15, trackingWindow: 30 };
 
 /**
- * Tracking keys. Usernames and client addresses share one Map, so each kind gets its own
- * prefix: a failed login with the username '192.0.2.10' must not lock that address.
- * The prefixed key is also what getBlockedIdentifiers() lists and unblock() accepts.
+ * Keys, also listed to the administrator. Each kind has its prefix: a username that looks like an
+ * address must not lock that address. An IPv6 client counts by its /64.
  */
+export const loginLockKey = (username: string, ip: string): string => `login:${clientNetwork(ip)} ${username}`;
+export const ipLockKey = (ip: string): string => `ip:${clientNetwork(ip)}`;
 export const userLockKey = (username: string): string => `user:${username}`;
-export const ipLockKey = (ip: string): string => `ip:${ip}`;
 /**
  * Wrong two-factor codes: only someone who has the password can add to it, so nobody is exempt.
  * By account number: a new username must not start a new count.
  */
 export const codeLockKey = (userId: number): string => `code:${userId}`;
 
+export interface BlockedIdentifier {
+    identifier: string;
+    count: number;
+    blockedUntil: number;
+    /** In seconds */
+    remainingTime: number;
+}
+
+interface Row { count: number; first_at: number; blocked_until: number | null }
+
 class BruteForceProtectionService {
-    private attempts: Map<string, FailedAttempt> = new Map();
-    private config: BruteForceConfig;
+    private limitOf(key: string): number {
+        if (key.startsWith('ip:')) return MAX_PER_ADDRESS;
+        return key.startsWith('user:') ? MAX_PER_ACCOUNT : this.getConfig().maxAttempts;
+    }
 
-    constructor() {
-        // Default configuration - can be overridden via setConfig
-        this.config = {
-            maxAttempts: 5,
-            lockoutDuration: 15,
-            trackingWindow: 30
-        };
+    getConfig(): LockoutConfig {
+        try {
+            const { maxAttempts, lockoutDuration } = { ...DEFAULTS, ...JSON.parse(AppConfigRepository.get(CONFIG_KEY) ?? '{}') as Partial<LockoutConfig> };
+            return { ...DEFAULTS, maxAttempts, lockoutDuration };
+        } catch {
+            return { ...DEFAULTS };
+        }
+    }
+
+    /** Bounds are checked by the route */
+    setConfig({ maxAttempts, lockoutDuration }: Pick<LockoutConfig, 'maxAttempts' | 'lockoutDuration'>): void {
+        AppConfigRepository.set(CONFIG_KEY, JSON.stringify({ maxAttempts, lockoutDuration }));
+        logger.info('BruteForce', `Configuration updated: maxAttempts=${maxAttempts}, lockoutDuration=${lockoutDuration}min`);
+    }
+
+    /** Row still worth something: a lock lasts to its end, a count for the tracking window */
+    private live(key: string, now: number): Row | undefined {
+        const row = getDatabase().prepare('SELECT count, first_at, blocked_until FROM login_failures WHERE key = ?').get(key) as Row | undefined;
+        if (!row) return undefined;
+        const end = row.blocked_until ?? row.first_at + DEFAULTS.trackingWindow * MINUTE_MS;
+        return end > now ? row : undefined;
     }
 
     /**
-     * Update brute force protection configuration
+     * Counts one attempt on every key, unless one of them is locked: that key is returned and nothing
+     * is counted. A lock on `exempt` does not stop the attempt.
      */
-    setConfig(config: Partial<BruteForceConfig>): void {
-        this.config = { ...this.config, ...config };
-        logger.info('BruteForce', `Configuration updated: maxAttempts=${this.config.maxAttempts}, lockoutDuration=${this.config.lockoutDuration}min`);
-    }
-
-    /**
-     * Get current configuration
-     */
-    getConfig(): BruteForceConfig {
-        return { ...this.config };
-    }
-
-    /**
-     * Check if an IP or username is currently blocked
-     */
-    isBlocked(identifier: string): boolean {
-        const attempt = this.attempts.get(identifier);
-        if (!attempt) {
-            return false;
-        }
-
-        // Clean up expired entries
-        const now = Date.now();
-        const windowMs = this.config.trackingWindow * 60 * 1000;
-        
-        // If outside tracking window, reset
-        if (now - attempt.firstAttempt > windowMs) {
-            this.attempts.delete(identifier);
-            return false;
-        }
-
-        // Check if currently blocked
-        if (attempt.blockedUntil && now < attempt.blockedUntil) {
-            return true;
-        }
-
-        // If block expired but still in tracking window, reset block but keep tracking
-        if (attempt.blockedUntil && now >= attempt.blockedUntil) {
-            attempt.blockedUntil = undefined;
-            // Reset count if block expired
-            if (now - attempt.lastAttempt > this.config.lockoutDuration * 60 * 1000) {
-                attempt.count = 0;
+    reserve(keys: string[], exempt?: string, now = Date.now()): string | null {
+        const db = getDatabase();
+        return db.transaction(() => {
+            const locked = keys.find((key) => key !== exempt && this.live(key, now)?.blocked_until);
+            if (locked) return locked;
+            const { lockoutDuration } = this.getConfig();
+            for (const key of keys) {
+                const row = this.live(key, now);
+                const count = (row?.count ?? 0) + 1;
+                const blockedUntil = row?.blocked_until ?? (count >= this.limitOf(key) ? now + lockoutDuration * MINUTE_MS : null);
+                db.prepare('INSERT OR REPLACE INTO login_failures (key, count, first_at, blocked_until) VALUES (?, ?, ?, ?)')
+                    .run(key, count, row?.first_at ?? now, blockedUntil);
             }
-        }
-
-        return false;
+            return null;
+        }).immediate();
     }
 
-    /**
-     * Get remaining lockout time in seconds (0 if not blocked)
-     */
-    getRemainingLockoutTime(identifier: string): number {
-        const attempt = this.attempts.get(identifier);
-        if (!attempt || !attempt.blockedUntil) {
-            return 0;
-        }
-
-        const now = Date.now();
-        const remaining = Math.max(0, Math.ceil((attempt.blockedUntil - now) / 1000));
-        return remaining;
-    }
-
-    /**
-     * Record a failed login attempt
-     * Returns true if the identifier should now be blocked
-     */
-    recordFailedAttempt(identifier: string, ipAddress?: string): boolean {
-        const now = Date.now();
-        const windowMs = this.config.trackingWindow * 60 * 1000;
-
-        let attempt = this.attempts.get(identifier);
-        
-        if (!attempt) {
-            // First failed attempt
-            attempt = {
-                count: 1,
-                firstAttempt: now,
-                lastAttempt: now
-            };
-            this.attempts.set(identifier, attempt);
-            logger.warn('BruteForce', `Failed login attempt #1 for ${identifier}${ipAddress ? ` from ${ipAddress}` : ''}`);
-            return false;
-        }
-
-        // Check if outside tracking window
-        if (now - attempt.firstAttempt > windowMs) {
-            // Reset tracking
-            attempt.count = 1;
-            attempt.firstAttempt = now;
-            attempt.lastAttempt = now;
-            attempt.blockedUntil = undefined;
-            logger.warn('BruteForce', `Failed login attempt #1 for ${identifier}${ipAddress ? ` from ${ipAddress}` : ''} (window reset)`);
-            return false;
-        }
-
-        // Increment count
-        attempt.count++;
-        attempt.lastAttempt = now;
-
-        logger.warn('BruteForce', `Failed login attempt #${attempt.count} for ${identifier}${ipAddress ? ` from ${ipAddress}` : ''}`);
-
-        // Check if we should block
-        if (attempt.count >= this.config.maxAttempts) {
-            const lockoutMs = this.config.lockoutDuration * 60 * 1000;
-            attempt.blockedUntil = now + lockoutMs;
-            
-            logger.error('BruteForce', `BLOCKED ${identifier}${ipAddress ? ` from ${ipAddress}` : ''} for ${this.config.lockoutDuration} minutes after ${attempt.count} failed attempts`);
-            return true;
-        }
-
-        return false;
-    }
-
-    /**
-     * Record a successful login attempt (reset counter)
-     */
-    recordSuccessfulAttempt(identifier: string): void {
-        const attempt = this.attempts.get(identifier);
-        if (attempt && attempt.count > 0) {
-            logger.info('BruteForce', `Successful login for ${identifier}, resetting failed attempt counter`);
-            this.attempts.delete(identifier);
-        }
-    }
-
-    /**
-     * Get statistics for an identifier
-     */
-    getStats(identifier: string): {
-        count: number;
-        isBlocked: boolean;
-        remainingLockoutTime: number;
-        firstAttempt: number | null;
-        lastAttempt: number | null;
-    } {
-        const attempt = this.attempts.get(identifier);
-        if (!attempt) {
-            return {
-                count: 0,
-                isBlocked: false,
-                remainingLockoutTime: 0,
-                firstAttempt: null,
-                lastAttempt: null
-            };
-        }
-
-        return {
-            count: attempt.count,
-            isBlocked: this.isBlocked(identifier),
-            remainingLockoutTime: this.getRemainingLockoutTime(identifier),
-            firstAttempt: attempt.firstAttempt,
-            lastAttempt: attempt.lastAttempt
-        };
-    }
-
-    /**
-     * Manually unblock an identifier (admin function)
-     */
-    unblock(identifier: string): boolean {
-        const attempt = this.attempts.get(identifier);
-        if (!attempt) {
-            return false;
-        }
-
-        logger.info('BruteForce', `Manually unblocked ${identifier}`);
-        this.attempts.delete(identifier);
-        return true;
-    }
-
-    /**
-     * Get all blocked identifiers
-     */
-    getBlockedIdentifiers(): Array<{
-        identifier: string;
-        count: number;
-        blockedUntil: number;
-        remainingTime: number;
-    }> {
-        const now = Date.now();
-        const blocked: Array<{
-            identifier: string;
-            count: number;
-            blockedUntil: number;
-            remainingTime: number;
-        }> = [];
-
-        for (const [identifier, attempt] of this.attempts.entries()) {
-            if (attempt.blockedUntil && now < attempt.blockedUntil) {
-                blocked.push({
-                    identifier,
-                    count: attempt.count,
-                    blockedUntil: attempt.blockedUntil,
-                    remainingTime: Math.ceil((attempt.blockedUntil - now) / 1000)
-                });
+    /** Takes back an attempt that was right: the failures before it stay, so does a lock they caused */
+    release(keys: string[]): void {
+        const db = getDatabase();
+        db.transaction(() => {
+            for (const key of keys) {
+                db.prepare('UPDATE login_failures SET count = count - 1, blocked_until = CASE WHEN count - 1 < ? THEN NULL ELSE blocked_until END WHERE key = ?')
+                    .run(this.limitOf(key), key);
+                db.prepare('DELETE FROM login_failures WHERE key = ? AND count <= 0').run(key);
             }
-        }
-
-        return blocked;
+        }).immediate();
     }
 
-    /**
-     * Clean up old entries (should be called periodically)
-     */
-    cleanup(): void {
-        const now = Date.now();
-        const windowMs = this.config.trackingWindow * 60 * 1000;
-        let cleaned = 0;
+    clear(keys: string[]): void {
+        for (const key of keys) getDatabase().prepare('DELETE FROM login_failures WHERE key = ?').run(key);
+    }
 
-        for (const [identifier, attempt] of this.attempts.entries()) {
-            // Remove if outside tracking window and not blocked
-            if (now - attempt.firstAttempt > windowMs) {
-                if (!attempt.blockedUntil || now >= attempt.blockedUntil) {
-                    this.attempts.delete(identifier);
-                    cleaned++;
-                }
-            }
-        }
+    isBlocked(key: string, now = Date.now()): boolean {
+        return Boolean(this.live(key, now)?.blocked_until);
+    }
 
-        if (cleaned > 0) {
-            logger.debug('BruteForce', `Cleaned up ${cleaned} expired attempt records`);
-        }
+    failuresOf(key: string, now = Date.now()): number {
+        return this.live(key, now)?.count ?? 0;
+    }
+
+    /** In seconds, 0 when not locked */
+    getRemainingLockoutTime(key: string, now = Date.now()): number {
+        return Math.max(0, Math.ceil(((this.live(key, now)?.blocked_until ?? now) - now) / 1000));
+    }
+
+    /** Unlocked by an administrator */
+    unblock(key: string): boolean {
+        const { changes } = getDatabase().prepare('DELETE FROM login_failures WHERE key = ?').run(key);
+        if (changes > 0) logger.info('BruteForce', `Manually unblocked ${key}`);
+        return changes > 0;
+    }
+
+    getBlockedIdentifiers(now = Date.now()): BlockedIdentifier[] {
+        return (getDatabase().prepare('SELECT key, count, blocked_until AS blockedUntil FROM login_failures WHERE blocked_until > ? ORDER BY blocked_until DESC')
+            .all(now) as { key: string; count: number; blockedUntil: number }[])
+            .map(({ key, count, blockedUntil }) => ({ identifier: key, count, blockedUntil, remainingTime: Math.ceil((blockedUntil - now) / 1000) }));
+    }
+
+    /** Removes what no longer counts */
+    cleanup(now = Date.now()): void {
+        getDatabase().prepare('DELETE FROM login_failures WHERE COALESCE(blocked_until, first_at + ?) <= ?').run(DEFAULTS.trackingWindow * MINUTE_MS, now);
     }
 }
 
-// Export singleton instance
 export const bruteForceProtection = new BruteForceProtectionService();
 
-// Cleanup every 5 minutes
 // unref: never keeps the process alive on its own (tests, shutdown)
 setInterval(() => {
-    bruteForceProtection.cleanup();
-}, 5 * 60 * 1000).unref();
-
+    try {
+        bruteForceProtection.cleanup();
+    } catch (error) {
+        logger.error('BruteForce', 'Cleanup failed:', error);
+    }
+}, 5 * MINUTE_MS).unref();

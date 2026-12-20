@@ -93,9 +93,7 @@ const logViewerRateLimit = expressRateLimit({
     max: 150,
     standardHeaders: true,
     legacyHeaders: false,
-    // Keyed on resolveClientIp (proxy-aware, spoof-resistant), not the default req.ip, which
-    // inherits the app-wide permissive `trust proxy: true` setting (server/index.ts) — without
-    // this, a caller could evade their own rate limit by sending a fake X-Forwarded-For header.
+    // Same address as everywhere else, see clientIp.ts
     // Same pattern as server/mcp/httpAuth.ts's mcpHttpRateLimit.
     keyGenerator: (req) => resolveClientIp(req),
     validate: { trustProxy: false },

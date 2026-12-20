@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import { isTrustedProxy } from './utils/clientIp.js';
 import { responseCompression } from './middleware/responseCompression.js';
 import { routeWebSocketUpgrades } from './utils/wsUpgrade.js';
 import { compileSafeRegex } from './utils/safeRegex.js';
@@ -87,9 +88,8 @@ initializePlugins();
 
 const app = express();
 
-// Trust proxy - Required for correct IP detection in Docker/reverse proxy environments
-// This allows Express to use X-Forwarded-For and X-Real-IP headers
-app.set('trust proxy', true);
+// X-Forwarded-* headers count only when they come from a declared proxy (TRUSTED_PROXY_IPS, loopback)
+app.set('trust proxy', isTrustedProxy);
 
 // Middleware - CORS Configuration
 // Get CORS config from database, fallback to defaults

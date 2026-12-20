@@ -11,6 +11,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { logger } from '../utils/logger.js';
 import { initializeDatabaseConfig } from './dbConfig.js';
+import { encryptClearSecrets } from './fieldEncryption.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,6 +46,9 @@ function getDatabasePath(): string {
 }
 
 const dbPath = getDatabasePath();
+
+/** Where the database is, the key file of its secrets is next to it */
+export const databasePath = (): string => dbPath;
 
 // Create database instance
 let db: Database.Database | null = null;
@@ -200,9 +204,9 @@ function initializeLogDailyStatsTable(database: Database.Database): void {
     addMachineToDailyStats(database);
 }
 
-/** Two-factor sign-in (v0.24.0), also added to the databases made before it */
-function addTwoFactorSchema(database: Database.Database): void {
-    // totp_secret: NULL = never set up. It only counts once
+/** Sign-in protection (v0.24.0): two-factor and failed attempts, also added to older databases */
+function addSignInSchema(database: Database.Database): void {
+    // totp_secret: NULL = never set up, else encrypted (fieldEncryption.ts). It only counts once
     // totp_enabled_at is set, after a first code. session_salt: see twoFactorService.ts.
     const userColumns = new Set((database.pragma('table_info(users)') as { name: string }[]).map((c) => c.name));
     const twoFactorColumns = { totp_secret: 'TEXT', totp_enabled_at: 'INTEGER', totp_last_step: 'INTEGER', session_salt: 'TEXT' };
@@ -217,7 +221,14 @@ function addTwoFactorSchema(database: Database.Database): void {
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         );
         CREATE INDEX IF NOT EXISTS idx_recovery_codes_user_id ON recovery_codes(user_id);
+        CREATE TABLE IF NOT EXISTS login_failures (
+            key TEXT PRIMARY KEY,
+            count INTEGER NOT NULL,
+            first_at INTEGER NOT NULL,
+            blocked_until INTEGER
+        );
     `);
+    encryptClearSecrets(database, dbPath);
 }
 
 /**
@@ -265,7 +276,7 @@ export function initializeDatabase(): void {
         }
     }
 
-    addTwoFactorSchema(database);
+    addSignInSchema(database);
 
     // Plugin configurations table
     database.exec(`

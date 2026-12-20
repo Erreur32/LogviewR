@@ -14,7 +14,7 @@ Log files themselves are **not** stored in the database: LogviewR reads them fro
 | From source (`npm run dev` / `npm run start`) | `<project root>/data/dashboard.db` |
 | Custom | Set `DATABASE_PATH` (see [VARIABLES_ENVIRONNEMENT.md](VARIABLES_ENVIRONNEMENT.md)) |
 
-In WAL mode (the default) SQLite also writes `dashboard.db-wal` and `dashboard.db-shm` next to the main file. Keep the three files together.
+In WAL mode (the default) SQLite also writes `dashboard.db-wal` and `dashboard.db-shm` next to the main file. Keep the three files together. `secret.key`, in the same folder, encrypts the two-factor secrets: back it up too, apart from the database (see [Security](SECURITY.md#two-factor-sign-in)).
 
 > The **Backups** section of the tab shows `/data/logviewr.db`: that label is wrong, the real file is `dashboard.db` (paths above).
 

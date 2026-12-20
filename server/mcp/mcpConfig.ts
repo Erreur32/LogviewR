@@ -81,10 +81,8 @@ export function setMcpHttpAllowedIps(ips: string[]): boolean {
 }
 
 /**
- * IPs/CIDRs of reverse proxies trusted to set X-Forwarded-For for /mcp. The app-wide
- * `trust proxy` setting in server/index.ts accepts that header from anyone, which would let a
- * remote attacker spoof their way past the /mcp IP allowlist above by sending their own
- * X-Forwarded-For — so for this one route the header is only honored when the direct TCP peer
+ * IPs/CIDRs of reverse proxies trusted to set X-Forwarded-For for /mcp, apart from
+ * TRUSTED_PROXY_IPS: here the address opens the allowlist above. Honored only when the direct TCP peer
  * (req.socket.remoteAddress, unspoofable) is itself in this list. Loopback is always trusted,
  * since network_mode: host means a reverse proxy on the same machine is the documented setup;
  * MCP_TRUSTED_PROXY_IPS env var extends this for a proxy running elsewhere.

@@ -35,9 +35,7 @@ function jsonRpcError(res: Response, status: number, code: number, message: stri
 }
 
 /**
- * Resolves the real client IP for /mcp without trusting the app-wide `trust proxy: true`
- * setting (server/index.ts), which lets any caller set X-Forwarded-For to whatever it wants.
- * Instead: read the raw TCP peer directly from the socket (unspoofable), and only honor
+ * Resolves the real client IP for /mcp, which has its own list of proxies: read the raw TCP peer directly from the socket (unspoofable), and only honor
  * X-Forwarded-For when that direct peer is itself a trusted reverse proxy
  * (getMcpTrustedProxyIps). A caller that isn't behind a trusted proxy gets its own socket
  * address checked against the allowlist, spoofing the header buys it nothing.
@@ -62,8 +60,6 @@ export const mcpHttpRateLimit = expressRateLimit({
     max: 60,
     standardHeaders: true,
     legacyHeaders: false,
-    // Keyed on resolveClientIp (proxy-aware, spoof-resistant), not the default req.ip, which
-    // inherits the app-wide permissive `trust proxy: true` setting.
     keyGenerator: (req) => resolveClientIp(req),
     validate: { trustProxy: false },
     message: { jsonrpc: '2.0', error: { code: -32000, message: 'Too many requests' }, id: null },

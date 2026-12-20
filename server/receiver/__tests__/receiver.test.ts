@@ -233,5 +233,6 @@ describe('reception of the logs of other machines', () => {
         for (let i = 0; i <= RECEIVER_LIMITS.failuresPerMinute; i++) ({ status } = await enroll('wrong'));
         assert.equal(status, 429);
         assert.equal((await append(0, 'one\n')).status, 200, 'a known machine at the same address is not kept out');
+        assert.equal((await enroll(remoteAgents.createEnrollCode('newcomer').code)).status, 200, 'nor is a good code');
     });
 });

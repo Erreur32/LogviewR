@@ -14,6 +14,9 @@ Updating from an older version? Nothing to change in your `docker-compose.yml`, 
 - **Two-factor sign-in:** each account can ask for a 6 digit code after the password. Profile page, **Two-factor sign-in**: type your password, scan the QR code with an authenticator app (Aegis, Google Authenticator, Bitwarden...), type the code, and write down the ten recovery codes, shown once. Off by default: nothing changes until you turn it on.
 - **Phone lost:** a recovery code replaces the app, once. An admin can remove two-factor from someone else's account (Settings, Security, Users), and a command on the server does it for a lone admin: see [Security](Docs/SECURITY.md#two-factor-sign-in).
 - **Login:** a wrong password, or a disabled account, is named as such. The screen said that the server could not be reached.
+- **Failed logins:** an account is locked from one address after 5 failures, an address after 20, an account from everywhere after 100. Someone failing with your name no longer locks you out. Wrong two-factor codes count too, a restart no longer lifts the locks, and the two settings of the Protection tab are kept.
+- **Two-factor secrets are encrypted:** the key is a new file, `data/secret.key`. Back it up, apart from the database.
+- **Reverse proxy on another machine:** check that `TRUSTED_PROXY_IPS` names it, otherwise all the visitors share one address, and its failed logins.
 - **Footer:** the number of files and their size are shown on the log pages only, for the chosen machine, instead of every page for all the machines.
 - **Custom log formats:** without groups, a date without a year (`Dec 19 10:00:00`) is read with the right year instead of 2001.
 - **System logs:** dates written with a time zone (`2026-12-20T10:00:00Z`, `+02:00`) are no longer shifted when the server is not in UTC.
@@ -28,6 +31,10 @@ Updating from an older version? Nothing to change in your `docker-compose.yml`, 
 - TOTP is written on `node:crypto` and checked against the RFC 6238 vectors; the QR code is drawn on the server (`uqr`, no dependency of its own). Same design as BanviewR.
 - `listedFileTargets.ts` also keeps the target of the plugin base path and of the log sources. `POST /api/plugins/path-status` takes an optional `pluginId` and has a new status, `replaced`. Listing a replaced folder answers 403.
 - `POST /api/log-viewer/sources` always failed (a boolean given to SQLite): fixed.
+- `loginGuard.ts`, `bruteForceProtection.ts`: attempts counted before they are checked, in the new table `login_failures`; IPv6 by /64. Keys of `GET /api/security/blocked`: `login:`, `ip:`, `user:`, `code:`.
+- Express `trust proxy` is the declared list instead of `true`; the WebSocket logs show the real client address.
+- `fieldEncryption.ts`: AES-256-GCM, bound to the account; secrets in clear are encrypted at startup. New error `TWO_FACTOR_KEY_LOST` (503).
+- Receiver: wrong codes from an address no longer keep a good installation code out.
 - New columns in `users` and new table `recovery_codes`, added at startup. Turning two-factor on or off ends the older sessions of the account.
 
 ## [0.23.7] - 2026-12-19

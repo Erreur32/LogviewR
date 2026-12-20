@@ -1,6 +1,5 @@
 /**
- * Resolves the real client IP without trusting the app-wide `trust proxy: true` setting
- * (server/index.ts), which lets any caller set X-Forwarded-For to whatever it wants. Reads the
+ * Resolves the real client IP, the same way for the limits, the logs and the WebSockets. Reads the
  * raw TCP peer directly from the socket (unspoofable), and only honors X-Forwarded-For when
  * that direct peer is itself a trusted reverse proxy. Loopback is always trusted, matching the
  * documented single-machine reverse-proxy topology (network_mode: host); TRUSTED_PROXY_IPS env
@@ -10,7 +9,7 @@
  * limiter or allowlist outside the MCP transport (e.g. server/routes/log-viewer.ts).
  */
 
-import type { Request } from 'express';
+import type { IncomingMessage } from 'node:http';
 import { isIpAllowed } from '../mcp/ipAllowlist.js';
 
 function normalizeIp(ip: string): string {
@@ -41,6 +40,9 @@ export function clientIpFromChain(directPeer: string, forwardedFor: string | str
     return current;
 }
 
-export function resolveClientIp(req: Request): string {
+/** For Express (`trust proxy`): req.ip and req.protocol follow the headers of a declared proxy only */
+export const isTrustedProxy = (address: string): boolean => isIpAllowed(address, getTrustedProxyIps());
+
+export function resolveClientIp(req: IncomingMessage): string {
     return clientIpFromChain(req.socket.remoteAddress ?? 'unknown', req.headers['x-forwarded-for'], getTrustedProxyIps());
 }

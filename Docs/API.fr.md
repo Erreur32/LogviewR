@@ -285,7 +285,7 @@ Deux routeurs partagent ce point de montage (`system.ts` puis `systemServer.ts`)
 | GET | `/environment` | auth | 30/min | Environnement d'exécution (npm, Docker dev, Docker prod) |
 | GET | `/security-status` | aucun | 10/min | Indique si `JWT_SECRET` est trop court (public depuis la v0.17.11 : l'écran de connexion l'appelle) |
 | GET | `/security` | auth | | Réglages de sécurité |
-| POST | `/security` | admin | | Enregistrer les réglages de sécurité (tentatives 3 à 10, blocage 5 à 60 minutes, sinon 400 ; gardés en mémoire seulement) |
+| POST | `/security` | admin | | Enregistrer les réglages de sécurité (tentatives 3 à 10, blocage 5 à 60 minutes, sinon 400 ; gardés en base) |
 | GET | `/general` | admin | | Réglages généraux |
 | PUT | `/general` | admin | | Enregistrer les réglages généraux |
 | GET | `/server` | auth | | CPU, mémoire, disques et uptime de l'hôte |

@@ -11,6 +11,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { handleUpgradeWith, WS_MAX_PAYLOAD_BYTES } from '../utils/wsUpgrade.js';
 import { clientReady, sendBounded } from '../utils/wsBackpressure.js';
+import { resolveClientIp } from '../utils/clientIp.js';
 import { logger } from '../utils/logger.js';
 import { logParserService } from './logParserService.js';
 import { logReaderService, STREAM_BACKLOG_MAX_LINES, type PathCheck } from './logReaderService.js';
@@ -159,7 +160,7 @@ class LogViewerWebSocketService {
                 return;
             }
 
-            logger.info('LogViewerWS', `Authenticated client connected from: ${req.socket.remoteAddress}`);
+            logger.info('LogViewerWS', `Authenticated client connected from: ${resolveClientIp(req)}`);
             ws.isAlive = true;
             ws.subscriptions = new Map();
 
@@ -171,7 +172,7 @@ class LogViewerWebSocketService {
 
             ws.on('message', async (data: Buffer) => {
                 if (overRateLimit(ws, Date.now())) {
-                    logger.warn('LogViewerWS', `Rate limit exceeded for ${req.socket.remoteAddress}`);
+                    logger.warn('LogViewerWS', `Rate limit exceeded for ${resolveClientIp(req)}`);
                     closeSocket(ws, 4429, 'Too many messages');
                     return;
                 }

@@ -285,7 +285,7 @@ Two routers share this mount (`system.ts` then `systemServer.ts`); their paths d
 | GET | `/environment` | auth | 30/min | Runtime environment (npm, Docker dev, Docker prod) |
 | GET | `/security-status` | none | 10/min | Whether `JWT_SECRET` is too short (public since v0.17.11: the login screen calls it) |
 | GET | `/security` | auth | | Security settings |
-| POST | `/security` | admin | | Save security settings (attempts 3 to 10, lockout 5 to 60 minutes, else 400; kept in memory only) |
+| POST | `/security` | admin | | Save security settings (attempts 3 to 10, lockout 5 to 60 minutes, else 400; kept in the database) |
 | GET | `/general` | admin | | General settings |
 | PUT | `/general` | admin | | Save general settings |
 | GET | `/server` | auth | | Host CPU, memory, disks, uptime |

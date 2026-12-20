@@ -13,7 +13,7 @@ process.env.NODE_ENV = 'test';
 
 const { initializeDatabase, closeDatabase, getDatabase } = await import('../../database/connection.js');
 const { authService } = await import('../../services/authService.js');
-const { bruteForceProtection } = await import('../../services/bruteForceProtection.js');
+const { bruteForceProtection, ipLockKey, loginLockKey, userLockKey } = await import('../../services/bruteForceProtection.js');
 const { errorHandler } = await import('../../middleware/errorHandler.js');
 const { stepAt, totpCode } = await import('../../utils/totp.js');
 const { default: usersRoutes } = await import('../users.js');
@@ -80,8 +80,6 @@ describe('two-factor sign-in', () => {
         closeDatabase();
         initializeDatabase();
         address += 1;
-        for (const { identifier } of bruteForceProtection.getBlockedIdentifiers()) bruteForceProtection.unblock(identifier);
-        for (const key of ['user:alice', 'code:1', 'code:2']) bruteForceProtection.unblock(key);
         await authService.registerFirstAdmin({ username: 'alice', email: 'a@example.test', password: PW });
         token = (await authService.login('alice', PW)).token;
     });
@@ -157,6 +155,40 @@ describe('two-factor sign-in', () => {
         await call('PUT', '/users/1', { username: 'alice2' });
         assert.equal((await login(PW, 'alice2')).code, 'ACCOUNT_LOCKED');
         address -= 100;
+    });
+
+    it('counts a wrong code like a wrong password, and the right password clears nothing', async () => {
+        const { secret } = await enable();
+        const here = `203.0.113.${address}`;
+        const counts = () => [loginLockKey('alice', here), ipLockKey(here), userLockKey('alice')].map((key) => bruteForceProtection.failuresOf(key));
+        await login('wrong-pass-1');
+        const challenge = await challengeOf();
+        assert.deepEqual(counts(), [1, 1, 1], 'the right password is neither a failure nor a pardon');
+        await sendCode(challenge, '000000');
+        assert.deepEqual(counts(), [2, 2, 2]);
+        assert.ok((await sendCode(challenge, codeAt(secret, 0))).result!.token);
+        assert.deepEqual(counts(), [0, 2, 0], 'a whole sign-in clears the account, never the address');
+    });
+
+    it('counts the requests sent together before their password is checked', async () => {
+        const answers = await Promise.all(Array.from({ length: 9 }, () => login('wrong-pass-1')));
+        const codes = answers.map((a) => a.code).sort();
+        assert.deepEqual(codes, [...Array(4).fill('ACCOUNT_LOCKED'), ...Array(5).fill('INVALID_CREDENTIALS')]);
+        assert.equal((await login()).code, 'ACCOUNT_LOCKED', 'the right password too');
+    });
+
+    it('keeps the secret encrypted, and takes a recovery code when the key is lost', async () => {
+        const { secret, recoveryCodes } = await enable();
+        const stored = () => (getDatabase().prepare('SELECT totp_secret AS s FROM users WHERE id = 1').get() as { s: string }).s;
+        assert.ok(stored().startsWith('v1:') && !stored().includes(secret));
+        // Encrypted with another key: what a lost key file leads to
+        getDatabase().prepare('UPDATE users SET totp_secret = ? WHERE id = 1').run(`v1:${Buffer.alloc(60, 7).toString('base64')}`);
+        const challenge = await challengeOf();
+        for (let i = 0; i < 6; i++) assert.equal((await sendCode(challenge, codeAt(secret, 0))).code, 'TWO_FACTOR_KEY_LOST');
+        const back = await sendCode(challenge, recoveryCodes[0]);
+        assert.ok(back.result!.token);
+        const off = await call('POST', '/two-factor/disable', { password: PW, code: recoveryCodes[1] }, back.result!.token);
+        assert.ok(off.result!.token, 'two-factor can then be turned off, and set up again');
     });
 
     it('drops the challenge after five wrong codes, five minutes, or a new password', async () => {

@@ -11,8 +11,8 @@ import { loggingService } from '../services/loggingService.js';
 import { asyncHandler, createError } from '../middleware/errorHandler.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { autoLog } from '../middleware/loggingMiddleware.js';
-import { assertAccountUnlocked, assertAddressUnlocked, assertCodeUnlocked, clearLoginFailures, recordCodeFailure, recordLoginFailure } from '../services/loginGuard.js';
-import { checkSecondFactor, createChallenge, endChallenge, failChallenge, findChallenge } from '../services/twoFactorService.js';
+import { assertCodeUnlocked, beginCode, beginLogin, proveCode, type Attempt } from '../services/loginGuard.js';
+import { createChallenge, endChallenge, failChallenge, findChallenge } from '../services/twoFactorService.js';
 import { securityNotificationService } from '../services/securityNotificationService.js';
 import { getClientIp } from '../utils/getClientIp.js';
 import { rateLimit } from '../utils/routeRateLimit.js';
@@ -118,19 +118,19 @@ router.post('/login', rateLimit('login', 10, 60_000), asyncHandler(async (req, r
     // Get client IP address (handles Docker/proxy headers)
     const clientIp = getClientIp(req);
 
-    await assertAccountUnlocked(username, clientIp, UserRepository.findByUsername(username)?.lastLoginIp);
-    await assertAddressUnlocked(clientIp);
+    const attempt = await beginLogin(username, UserRepository.findByUsername(username), clientIp);
 
     let user: User;
     try {
         user = await authService.checkCredentials(username, password);
     } catch (error) {
-        await recordLoginFailure(username, clientIp);
+        await attempt.failed();
         throw error;
     }
 
     // Two-factor: the password alone opens nothing and clears no failure count, the code comes next
     if (user.totp) {
+        attempt.passed();
         await assertCodeUnlocked(user, clientIp);
         // Kept in the log: never followed by a sign-in, it means that someone else has the password
         await loggingService.log({
@@ -145,16 +145,16 @@ router.post('/login', rateLimit('login', 10, 60_000), asyncHandler(async (req, r
         res.json({ success: true, result: { challenge: createChallenge(user.id, sessionFingerprint(user)) } });
         return;
     }
-    await signIn(req, res, user);
+    await signIn(req, res, user, attempt);
 }));
 
 /** Every factor proven: opens the session, clears the failure counts, tells and logs it */
-async function signIn(req: Request, res: Response, user: User): Promise<void> {
+async function signIn(req: Request, res: Response, user: User, attempt: Attempt): Promise<void> {
     const clientIp = getClientIp(req);
     // New address for this user (compared with the one before this login)
     const isNewIp = Boolean(user.lastLoginIp) && user.lastLoginIp !== clientIp;
     const result = authService.openSession(user, clientIp);
-    clearLoginFailures(user, clientIp);
+    attempt.signedIn();
 
     // Record metrics (aggregated, no username)
     metricsCollector.recordAuthLogin('success');
@@ -191,16 +191,14 @@ router.post('/login/code', rateLimit('loginCode', 10, 60_000), asyncHandler(asyn
         throw createError('Sign-in expired, type your password again', 401, 'CHALLENGE_EXPIRED');
     }
     const clientIp = getClientIp(req);
-    await assertCodeUnlocked(user, clientIp);
-    await assertAddressUnlocked(clientIp);
-
-    if (!code || !checkSecondFactor(user.id, code)) {
+    const attempt = await beginCode(user, clientIp);
+    if (!code || !proveCode(user.id, code, attempt)) {
         failChallenge(token);
-        await recordCodeFailure(user, clientIp);
+        await attempt.failed();
         throw createError('Wrong or expired code', 400, 'INVALID_CODE');
     }
     endChallenge(token);
-    await signIn(req, res, user);
+    await signIn(req, res, user, attempt);
 }));
 
 // POST /api/users/logout - Revoke current token
