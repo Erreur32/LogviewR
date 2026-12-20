@@ -15,6 +15,8 @@ Updating from an older version? Nothing to change in your `docker-compose.yml`, 
 - **Phone lost:** a recovery code replaces the app, once. An admin can remove two-factor from someone else's account (Settings, Security, Users), and a command on the server does it for a lone admin: see [Security](Docs/SECURITY.md#two-factor-sign-in).
 - **Login:** a wrong password, or a disabled account, is named as such. The screen said that the server could not be reached.
 - **Footer:** the number of files and their size are shown on the log pages only, for the chosen machine, instead of every page for all the machines.
+- **Custom log formats:** without groups, a date without a year (`Dec 19 10:00:00`) is read with the right year instead of 2001.
+- **System logs:** dates written with a time zone (`2026-12-20T10:00:00Z`, `+02:00`) are no longer shifted when the server is not in UTC.
 - **Administration:** a page opened by its address (`/settings/security`, a bookmark, a new tab) is no longer empty.
 
 ### Technical

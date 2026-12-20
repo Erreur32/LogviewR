@@ -23,40 +23,18 @@ export function parseTimestamp(timestamp: string): Date {
     }
 
     // Try ISO 8601 / RFC3339 format first: 2025-01-15T10:30:45Z or 2025-01-15T10:30:45+01:00
-    const iso8601Match = timestamp.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$/);
-    if (iso8601Match) {
-        const [, year, month, day, hour, minute, second, millisecond, timezone] = iso8601Match;
-        const date = new Date(
-            Number.parseInt(year, 10),
-            Number.parseInt(month, 10) - 1, // Month is 0-indexed
-            Number.parseInt(day, 10),
-            Number.parseInt(hour, 10),
-            Number.parseInt(minute, 10),
-            Number.parseInt(second, 10),
-            millisecond ? Number.parseInt(millisecond.substring(0, 3), 10) : 0
-        );
-        
-        // Handle timezone offset
-        if (timezone && timezone !== 'Z') {
-            const offsetMatch = timezone.match(/([+-])(\d{2}):(\d{2})/);
-            if (offsetMatch) {
-                const [, sign, offsetHours, offsetMinutes] = offsetMatch;
-                const offsetMs = (Number.parseInt(offsetHours, 10) * 60 + Number.parseInt(offsetMinutes, 10)) * 60 * 1000;
-                if (sign === '-') {
-                    date.setTime(date.getTime() + offsetMs);
-                } else {
-                    date.setTime(date.getTime() - offsetMs);
-                }
-            }
-        }
-        
-        return date;
+    // With a zone it is that instant, without one the local time of the server: what Date does
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?$/.test(timestamp)) {
+        const date = new Date(timestamp);
+        if (!Number.isNaN(date.getTime())) return date;
     }
 
     // Try Unix timestamp: 1705312245 or 1705312245.123
     const unixTimestampMatch = timestamp.match(/^(\d+)(?:\.(\d+))?$/);
     if (unixTimestampMatch) {
         const [, seconds, milliseconds] = unixTimestampMatch;
+        // 13 digits: already in milliseconds
+        if (seconds.length >= 13) return new Date(Number.parseInt(seconds, 10));
         const timestampMs = Number.parseInt(seconds, 10) * 1000 + (milliseconds ? Number.parseInt(milliseconds.substring(0, 3), 10) : 0);
         return new Date(timestampMs);
     }
