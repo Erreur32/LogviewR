@@ -2,10 +2,14 @@
 # Makes the GitHub release of a tag, with the log agent signed: ./scripts/release-agent.sh X.Y.Z
 # Run on the machine that holds the private key, once the "Build log agent" workflow of the tag has
 # ended. The binaries must come from that workflow (attestation) before they are signed.
+# openssl asks for the passphrase of the key, or reads it from the file named by
+# AGENT_SIGNING_PASS_FILE when that variable is set.
 set -euo pipefail
 
 VERSION="${1:?usage: release-agent.sh X.Y.Z}"
 KEY="${AGENT_SIGNING_KEY:-/root/.config/agent-signing/logviewr.key}"
+pass=()
+[ -z "${AGENT_SIGNING_PASS_FILE:-}" ] || pass=(-passin "file:$AGENT_SIGNING_PASS_FILE")
 REPO="Erreur32/LogviewR"
 TAG="v$VERSION"
 cd "$(dirname "$0")/.."
@@ -28,7 +32,7 @@ for arch in amd64 arm64; do
   node "$root/scripts/verify-attestation.mjs" "logviewr-agent-linux-$arch" "$TAG"
 done
 sha256sum logviewr-agent-linux-amd64 logviewr-agent-linux-arm64 install-agent.sh >SHA256SUMS
-/usr/bin/openssl pkeyutl -sign -rawin -inkey "$KEY" -in SHA256SUMS -out SHA256SUMS.sig
+/usr/bin/openssl pkeyutl -sign -rawin -inkey "$KEY" "${pass[@]}" -in SHA256SUMS -out SHA256SUMS.sig
 # The installer only trusts the key written in it: check with that one
 sed -n '/BEGIN PUBLIC KEY/,/END PUBLIC KEY/p' install-agent.sh | sed 's/^RELEASE_KEY="//; s/"$//' >"$work/key.pem"
 /usr/bin/openssl pkeyutl -verify -rawin -pubin -inkey "$work/key.pem" -in SHA256SUMS -sigfile SHA256SUMS.sig
