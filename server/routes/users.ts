@@ -324,6 +324,21 @@ router.post('/', requireAuth, requireAdmin, asyncHandler(async (req: Authenticat
     });
 }), autoLog('user.create', 'user'));
 
+/** The current password counts like a sign-in: a session left open must not be enough to guess it */
+async function changePassword(req: AuthenticatedRequest, userId: number): Promise<void> {
+    const account = UserRepository.findById(userId);
+    if (!account) throw createError('User not found', 404, 'USER_NOT_FOUND');
+    const attempt = await beginCode(account, getClientIp(req));
+    try {
+        await authService.changePassword(userId, textField(req.body, 'oldPassword', 72) ?? '', req.body.password);
+    } catch (error) {
+        if ((error as { code?: string }).code === 'WRONG_PASSWORD') await attempt.failed();
+        else attempt.passed();
+        throw error;
+    }
+    attempt.passed();
+}
+
 // PUT /api/users/:id - Update user (admin only, or self for non-sensitive fields)
 router.put('/:id', rateLimit('update', 10, 60_000), requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
     const userId = Number.parseInt(req.params.id, 10);
@@ -371,7 +386,7 @@ router.put('/:id', rateLimit('update', 10, 60_000), requireAuth, asyncHandler(as
     let passwordChanged = false;
     if (req.body.password && req.body.oldPassword) {
         refuse(validatePassword(req.body.password));
-        await authService.changePassword(userId, req.body.oldPassword, req.body.password);
+        await changePassword(req, userId);
         passwordChanged = true;
     }
 

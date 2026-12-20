@@ -177,6 +177,21 @@ describe('two-factor sign-in', () => {
         assert.equal((await login()).code, 'ACCOUNT_LOCKED', 'the right password too');
     });
 
+    it('locks the current password asked before a new one, like a sign-in', async () => {
+        const change = (oldPassword: unknown, password = 'dummy-pass-2') => call('PUT', '/users/1', { oldPassword, password });
+        assert.equal((await change('wrong-pass-1')).code, 'WRONG_PASSWORD');
+        assert.equal((await change(['array'])).code, 'WRONG_PASSWORD');
+        const ok = await change(PW);
+        assert.ok(ok.result!.token);
+        token = ok.result!.token;
+        // The right one neither counts nor clears: three wrong ones are left
+        for (let i = 0; i < 3; i++) assert.equal((await change('wrong-pass-1', 'dummy-pass-3')).code, 'WRONG_PASSWORD');
+        address += 100; // from every address
+        assert.equal((await change('dummy-pass-2', 'dummy-pass-3')).code, 'ACCOUNT_LOCKED');
+        address -= 100;
+        assert.ok(await authService.login('alice', 'dummy-pass-2'), 'the password did not change');
+    });
+
     it('keeps the secret encrypted, and takes a recovery code when the key is lost', async () => {
         const { secret, recoveryCodes } = await enable();
         const stored = () => (getDatabase().prepare('SELECT totp_secret AS s FROM users WHERE id = 1').get() as { s: string }).s;
