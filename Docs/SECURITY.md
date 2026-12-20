@@ -83,7 +83,7 @@ Since v0.24.0, each account can ask for a 6 digit code after the password. It is
 
 **Turn it on:** profile page, **Two-factor sign-in**. Type the password, scan the QR code with an authenticator app (Aegis, Google Authenticator, Bitwarden...), type the code it shows, then write down the ten recovery codes, shown once. The other sessions of the account are closed.
 
-- **Recovery codes:** each one replaces a code of the app once. New ones, or turning two-factor off, need the password and a code.
+- **Recovery codes:** each one replaces a code of the app once. New ones, or turning two-factor off, need the password and a code. Those made before v0.24.1 are shorter: they still work, but make new ones, the profile page reminds you.
 - **Wrong codes:** counted like wrong passwords, and also per account, whatever the address, with **Maximum login attempts**. That lock (`code:<account number>` in the list of blocked accounts) holds from every address, and typing the right password does not reset the count. A code works only once.
 - **Lost phone and recovery codes:** an admin removes it from **Settings → Security → Users**. If you are the only admin, run this on the server; the password stays the same:
 

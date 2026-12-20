@@ -83,7 +83,7 @@ Depuis la v0.24.0, chaque compte peut demander un code à 6 chiffres après le m
 
 **L'activer :** page de profil, **Double authentification**. Tapez le mot de passe, scannez le QR code avec une application (Aegis, Google Authenticator, Bitwarden...), tapez le code affiché, puis notez les dix codes de secours, montrés une seule fois. Les autres sessions du compte sont fermées.
 
-- **Codes de secours :** chacun remplace une fois un code de l'application. En obtenir de nouveaux, ou désactiver la double authentification, demande le mot de passe et un code.
+- **Codes de secours :** chacun remplace une fois un code de l'application. En obtenir de nouveaux, ou désactiver la double authentification, demande le mot de passe et un code. Ceux créés avant la v0.24.1 sont plus courts : ils marchent encore, mais créez-en de nouveaux, la page de profil vous le rappelle.
 - **Codes faux :** comptés comme de mauvais mots de passe, et en plus par compte, quelle que soit l'adresse, avec **Tentatives de connexion maximum**. Ce blocage (`code:<numéro du compte>` dans la liste des comptes bloqués) vaut depuis toutes les adresses, et retaper le bon mot de passe ne remet pas le compteur à zéro. Un code ne sert qu'une fois.
 - **Téléphone et codes de secours perdus :** un admin la retire depuis **Paramètres → Sécurité → Utilisateurs**. Si vous êtes le seul admin, lancez ceci sur le serveur ; le mot de passe reste le même :
 

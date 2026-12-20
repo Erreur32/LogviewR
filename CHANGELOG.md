@@ -5,6 +5,30 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.1] - 2026-12-20
+
+Fixes of a full security audit of v0.24.0. Nothing to change in your `docker-compose.yml`.
+
+### For users
+
+- **Statistics of busy logs:** a log file with more than about 125,000 lines over the period was silently left out of the statistics. It is counted.
+- **Partial result:** when the logs of a period are too large for the memory of the server, the newest lines are counted and the page says "Partial result". A partial count never replaces a better one already stored.
+- **Recovery codes:** new ones are longer (16 characters). The old ones still work, once each, but are easier to guess for someone who holds a copy of the database: make new ones on your profile page, which reminds you.
+- **Two-factor setup:** it must be finished within 10 minutes, and its wrong codes count like those of a sign-in.
+- **Logs of other machines:** web logs take at most three quarters of the daily limit of a machine (384 MB of 512 by default). The rest is kept for its system logs, so that a flood of web requests no longer hides the sign-ins.
+- **Icon of the browser tab:** the one of LogviewR is shown again.
+- **Going back to an older version:** the new recovery codes are not recognized there. The codes of the app still work.
+
+### Technical
+
+- Request bodies: 100 KB at most and never compressed, except for three routes that need more, read after the session is checked.
+- NPM, Apache and rsyslog parsers: crafted lines or includes can no longer block the server. Site icons: bounded page search, four icons at most, 12 s in all.
+- `scanLimits.ts`: entries, characters and file sizes follow the heap limit of Node; each file and each machine gets a fair share. Statistics run one scan at a time, identical ones are shared, 503 `TOO_MANY_SCANS` beyond 12. Searches read at most 16 MB per file.
+- `log_daily_stats` has a `partial` column (added at startup). `partial` is in the answers of `/analytics`, `/analytics/rollup` and `/analytics/calendar`.
+- Sign-in: the account is read again after the check of the password, so two-factor turned on meanwhile is asked.
+- `GET /api/two-factor` has `oldRecoveryCodes`.
+- Receiver: beyond the share of an address, a connection that did not sign in is closed, never one that did. An enrollment has 10 s to send its code.
+
 ## [0.24.0] - 2026-12-20
 
 Updating from an older version? Nothing to change in your `docker-compose.yml`, unless you want the logs of other machines or already receive them: see "Before you update" in 0.23.1 below.

@@ -1,7 +1,7 @@
 /**
  * Two-factor sign-in (TOTP) of the signed-in account, from its profile.
  *
- * GET    /api/two-factor                  { enabled, recoveryCodesLeft }
+ * GET    /api/two-factor                  { enabled, recoveryCodesLeft, oldRecoveryCodes }
  * POST   /api/two-factor/setup            { password }        new secret and its QR code
  * POST   /api/two-factor/enable           { code }            turned on, gives the recovery codes
  * POST   /api/two-factor/recovery-codes   { password, code }  new recovery codes
@@ -9,7 +9,8 @@
  * DELETE /api/two-factor/users/:id        admin: phone and recovery codes lost
  *
  * The password is asked again before any change: a session left open must not be enough to lock
- * its owner out. The code step of the sign-in itself is POST /api/users/login/code.
+ * its owner out. Turning it on follows a setup that asked for it, 10 minutes at most before, and
+ * its wrong codes count like the others. The code step of the sign-in itself is POST /api/users/login/code.
  */
 
 import { Router } from 'express';
@@ -19,7 +20,7 @@ import { UserRepository, type User } from '../database/models/User.js';
 import { authService } from '../services/authService.js';
 import { loggingService } from '../services/loggingService.js';
 import { beginCode, proveCode, type Attempt } from '../services/loginGuard.js';
-import { enableTwoFactor, recoveryCodesLeft, removeTwoFactor, replaceRecoveryCodes, setupPending, startSetup } from '../services/twoFactorService.js';
+import { enableTwoFactor, hasOldRecoveryCodes, recoveryCodesLeft, removeTwoFactor, replaceRecoveryCodes, setupPending, startSetup } from '../services/twoFactorService.js';
 import { getClientIp } from '../utils/getClientIp.js';
 import { CODE_MAX_LENGTH, textField } from '../utils/loginInput.js';
 import { rateLimit } from '../utils/routeRateLimit.js';
@@ -69,6 +70,16 @@ async function proveBoth(req: AuthenticatedRequest, user: User): Promise<void> {
     attempt.signedIn();
 }
 
+/** Turns it on with the first code. One that the server cannot read (key file lost) is not a wrong one. */
+function firstCode(userId: number, code: string | null, attempt: Attempt): string[] | null {
+    try {
+        return code ? enableTwoFactor(userId, code) : null;
+    } catch (error) {
+        attempt.passed();
+        throw error;
+    }
+}
+
 const audit = (req: AuthenticatedRequest, action: string, resourceId: number) =>
     loggingService.logUserAction(req.user!.userId, req.user!.username, action, 'user', {
         resourceId: resourceId.toString(),
@@ -81,7 +92,7 @@ const freshToken = (userId: number) => authService.issueToken(UserRepository.fin
 
 router.get('/', asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = me(req);
-    res.json({ success: true, result: { enabled: user.totp, recoveryCodesLeft: recoveryCodesLeft(user.id) } });
+    res.json({ success: true, result: { enabled: user.totp, recoveryCodesLeft: recoveryCodesLeft(user.id), oldRecoveryCodes: hasOldRecoveryCodes(user.id) } });
 }));
 
 router.post('/setup', asyncHandler(async (req: AuthenticatedRequest, res) => {
@@ -96,9 +107,13 @@ router.post('/enable', asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = me(req);
     assertState(user, false);
     if (!setupPending(user.id)) throw createError('Start the setup first', 409, 'TWO_FACTOR_NOT_STARTED');
-    const code = textField(req.body, 'code', CODE_MAX_LENGTH);
-    const recoveryCodes = code ? enableTwoFactor(user.id, code) : null;
-    if (!recoveryCodes) throw wrongCode();
+    const attempt = await beginCode(user, getClientIp(req));
+    const recoveryCodes = firstCode(user.id, textField(req.body, 'code', CODE_MAX_LENGTH), attempt);
+    if (!recoveryCodes) {
+        await attempt.failed();
+        throw wrongCode();
+    }
+    attempt.passed();
     await audit(req, 'user.two_factor.enable', user.id);
     res.json({ success: true, result: { recoveryCodes, token: freshToken(user.id) } });
 }));

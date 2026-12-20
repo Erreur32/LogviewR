@@ -28,10 +28,10 @@ for arch in amd64 arm64; do
   node "$root/scripts/verify-attestation.mjs" "logviewr-agent-linux-$arch" "$TAG"
 done
 sha256sum logviewr-agent-linux-amd64 logviewr-agent-linux-arm64 install-agent.sh >SHA256SUMS
-openssl pkeyutl -sign -rawin -inkey "$KEY" -in SHA256SUMS -out SHA256SUMS.sig
+/usr/bin/openssl pkeyutl -sign -rawin -inkey "$KEY" -in SHA256SUMS -out SHA256SUMS.sig
 # The installer only trusts the key written in it: check with that one
 sed -n '/BEGIN PUBLIC KEY/,/END PUBLIC KEY/p' install-agent.sh | sed 's/^RELEASE_KEY="//; s/"$//' >"$work/key.pem"
-openssl pkeyutl -verify -rawin -pubin -inkey "$work/key.pem" -in SHA256SUMS -sigfile SHA256SUMS.sig
+/usr/bin/openssl pkeyutl -verify -rawin -pubin -inkey "$work/key.pem" -in SHA256SUMS -sigfile SHA256SUMS.sig
 
 cd - >/dev/null
 git show "$TAG:CHANGELOG.md" | awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { f = 1; next } /^## \[/ { f = 0 } f' >"$work/notes.md"

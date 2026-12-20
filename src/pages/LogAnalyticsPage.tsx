@@ -9,6 +9,7 @@
 import { dateLocale } from '../utils/dateLocale';
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
+    AlertTriangle,
     ChevronLeft,
     RefreshCw,
     BarChart2,
@@ -72,6 +73,7 @@ interface QuickAnalyticsResult {
     timeseries: AnalyticsTimeseriesBucket[];
     top: { urls: AnalyticsTopItem[]; ips: AnalyticsTopItem[]; referrer: AnalyticsTopItem[]; ua: AnalyticsTopItem[] };
     coverage: { rollupDates: string[]; scannedDates: string[]; liveRefreshed: boolean };
+    partial?: boolean;
 }
 
 interface AnalyticsProgressFile {
@@ -185,6 +187,9 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
     const [isLoading, setIsLoading] = useState(true);
     const [isCalendarLoading, setIsCalendarLoading] = useState(true);
     /** DB-first preview (log_daily_stats rollup) shown instantly while the full scan below is in flight. */
+    // Logs too large to be counted entirely: told by the figures shown, and by the calendar
+    const [isPartial, setIsPartial] = useState(false);
+    const [isCalendarPartial, setIsCalendarPartial] = useState(false);
     const [quickCoverage, setQuickCoverage] = useState<QuickAnalyticsResult['coverage'] | null>(null);
     const [isLiveRefreshing, setIsLiveRefreshing] = useState(false);
     /** True once the current query's full scan result has been applied — guards against a late
@@ -237,6 +242,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
     // Centralized reset for all analytics-response-derived state.
     // Used on empty-plugin, error responses, and exceptions to avoid drift across branches.
     const resetAnalyticsState = useCallback(() => {
+        setIsPartial(false);
         setOverview(null);
         setTimeseries([]);
         setTopIps([]);
@@ -260,6 +266,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
     // Populates all analytics-response-derived state from a fetched or cached response.
     const applyAnalyticsResult = useCallback((result: AnalyticsApiResponse) => {
         if (result.machine) setMachine(result.machine);
+        setIsPartial(result.partial === true);
         setOverview(result.overview);
         setTimeseries(result.timeseries?.buckets ?? []);
         setTopIps(result.top?.ips ?? []);
@@ -390,6 +397,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
                 // Never clobber a full-scan result that already arrived (e.g. cache hit resolving
                 // before this network round-trip does) — this is only a fast preview.
                 if (!fullDataArrivedRef.current) {
+                    setIsPartial(res.result.partial === true);
                     setOverview(res.result.overview);
                     setTimeseries(res.result.timeseries);
                     setTopIps(res.result.top.ips);
@@ -450,6 +458,7 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
      * filter or the resolved window changes (or via the main refresh button).
      */
     const applyCalendarResult = useCallback((r: CalendarApiResponse) => {
+        setIsCalendarPartial(r.partial === true);
         if (Array.isArray(r.buckets)) setCalendarBuckets(r.buckets);
         if (Array.isArray(r.hourDayGrid)) setHourDayGrid(r.hourDayGrid);
         if (r.live24h && Array.isArray(r.live24h.hourOfDay) && Array.isArray(r.live24h.dayOfWeek)) {
@@ -481,7 +490,8 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
             const pluginParam = pluginId && pluginId !== 'all' ? `&pluginId=${encodeURIComponent(pluginId)}` : '';
             const forceParam = force ? '&force=true' : '';
             const res = await api.get<CalendarApiResponse>(`/api/log-viewer/analytics/calendar?windowDays=${calendarWindowDays}${pluginParam}${forceParam}${machineParam}`);
-            if (!res.success || !res.result || Array.isArray((res.result as unknown as { ok?: false }).ok)) return;
+            // An error comes as { ok: false }: never kept in the cache
+            if (!res.success || !Array.isArray(res.result?.buckets)) return;
             setCachedCalendar(cacheKey, res.result);
             if (isLatest()) applyCalendarResult(res.result);
         } catch {
@@ -657,6 +667,15 @@ export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) =>
                                             >
                                                 <Server size={12} />
                                                 {machine}
+                                            </span>
+                                        )}
+                                        {(isPartial || isCalendarPartial) && (
+                                            <span
+                                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs"
+                                                title={t('logAnalytics.partialHelp')}
+                                            >
+                                                <AlertTriangle size={12} />
+                                                {t('logAnalytics.partial')}
                                             </span>
                                         )}
                                     </p>

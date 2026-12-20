@@ -130,17 +130,10 @@ export async function parseRsyslogConf(rsyslogPath: string): Promise<RsyslogLogF
         }
         
         // Also check included config files in /etc/rsyslog.d/
-        // Fix: avoid duplicate rsyslog.d in path
         const rsyslogDir = path.dirname(rsyslogPath);
-        let rsyslogD: string;
-        
-        // If we're already in rsyslog.d directory, use it directly
-        // Otherwise, append rsyslog.d to the parent directory
-        if (path.basename(rsyslogDir) === 'rsyslog.d') {
-            rsyslogD = rsyslogDir;
-        } else {
-            rsyslogD = path.join(rsyslogDir, 'rsyslog.d');
-        }
+        // An included file does not read its own folder again: it would find itself, forever
+        if (path.basename(rsyslogDir) === 'rsyslog.d') return logFiles;
+        const rsyslogD = path.join(rsyslogDir, 'rsyslog.d');
         
         try {
             const files = await fs.readdir(rsyslogD);

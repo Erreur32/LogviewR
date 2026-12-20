@@ -22,6 +22,8 @@ import type {
 export interface AnalyticsApiResponse {
     /** Name of the machine the logs come from (host name, not the container id) */
     machine?: string;
+    /** Logs too large to be counted entirely over this period */
+    partial?: boolean;
     overview: AnalyticsOverview;
     timeseries: { buckets: AnalyticsTimeseriesBucket[] };
     hourOfDay?: number[];
@@ -52,6 +54,7 @@ export interface CalendarApiResponse {
     hourDayGrid: number[][];
     live24h: { hourOfDay: number[]; dayOfWeek: number[] };
     live7d: { hourDayGrid: number[][] };
+    partial?: boolean;
 }
 
 interface CacheSlot<T> {

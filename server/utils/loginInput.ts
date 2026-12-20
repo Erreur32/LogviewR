@@ -22,5 +22,5 @@ export function textField(body: unknown, name: string, max: number): string | nu
     return typeof value === 'string' && value.length > 0 && value.length <= max ? value : null;
 }
 
-/** A code from the app (6 digits) or a recovery code (xxxx-xxxx-xx) */
+/** A code from the app (6 digits) or a recovery code (xxxx-xxxx-xxxx-xxxx) */
 export const CODE_MAX_LENGTH = 32;

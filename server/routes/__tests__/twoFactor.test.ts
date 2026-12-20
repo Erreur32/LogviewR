@@ -5,6 +5,7 @@
 import { describe, it, before, after, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 
@@ -20,6 +21,7 @@ const { default: usersRoutes } = await import('../users.js');
 const { default: twoFactorRoutes } = await import('../twoFactor.js');
 
 const PW = 'dummy-pass-1';
+const NEW_PW = 'dummy-pass-2';
 
 interface Answer {
     status: number;
@@ -104,7 +106,7 @@ describe('two-factor sign-in', () => {
         assert.equal(done.result!.recoveryCodes.length, 10);
         assert.equal((await call('GET', '/two-factor', undefined, other)).status, 401);
         token = done.result!.token;
-        assert.deepEqual((await call('GET', '/two-factor')).result, { enabled: true, recoveryCodesLeft: 10 });
+        assert.deepEqual((await call('GET', '/two-factor')).result, { enabled: true, recoveryCodesLeft: 10, oldRecoveryCodes: false });
         assert.equal((await call('POST', '/two-factor/setup', { password: PW })).code, 'TWO_FACTOR_ON');
     });
 
@@ -139,6 +141,52 @@ describe('two-factor sign-in', () => {
         assert.ok((await sendCode(await challengeOf(), typed)).result!.token);
         assert.equal((await call('GET', '/two-factor')).result!.recoveryCodesLeft, 9);
         assert.equal((await sendCode(await challengeOf(), typed)).code, 'INVALID_CODE');
+    });
+
+    it('still takes the shorter recovery codes made before, once, and says they are old', async () => {
+        await enable();
+        const old = (code: string) => getDatabase().prepare('INSERT INTO recovery_codes (user_id, code_hash) VALUES (1, ?)').run(createHash('sha256').update(code).digest('hex'));
+        old('k7m2x3qd4f');
+        // Not marked as a long one: a long code never matches it
+        old('k7m2x3qd4fk7m2x3');
+        assert.equal((await call('GET', '/two-factor')).result!.oldRecoveryCodes, true);
+        assert.ok((await sendCode(await challengeOf(), 'K7M2-X3QD-4F')).result!.token);
+        assert.equal((await sendCode(await challengeOf(), 'k7m2-x3qd-4f')).code, 'INVALID_CODE');
+        assert.equal((await sendCode(await challengeOf(), 'k7m2-x3qd-4fk7-m2x3')).code, 'INVALID_CODE');
+    });
+
+    it('asks the code when two-factor is turned on during the check of the password', async () => {
+        const { secret } = (await call('POST', '/two-factor/setup', { password: PW })).result!;
+        const { enableTwoFactor } = await import('../../services/twoFactorService.js');
+        const signIn = authService.checkCredentials('alice', PW);
+        assert.ok(enableTwoFactor(1, codeAt(secret, -1)));
+        assert.equal((await signIn).totp, true);
+    });
+
+    it('refuses a password changed, or an account deleted, during its check', async () => {
+        const changed = authService.checkCredentials('alice', PW);
+        getDatabase().prepare("UPDATE users SET password_hash = 'other' WHERE id = 1").run();
+        await assert.rejects(changed, { code: 'INVALID_CREDENTIALS' });
+        await authService.register({ username: 'bob', email: 'b@example.test', password: PW, role: 'user' });
+        const deleted = authService.checkCredentials('bob', PW);
+        getDatabase().prepare("DELETE FROM users WHERE username = 'bob'").run();
+        await assert.rejects(deleted, { code: 'INVALID_CREDENTIALS' });
+    });
+
+    it('limits the tries of the first code, like those of a sign-in', async () => {
+        const { secret } = (await call('POST', '/two-factor/setup', { password: PW })).result!;
+        for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/two-factor/enable', { code: '000000' })).code, 'INVALID_CODE');
+        assert.equal((await call('POST', '/two-factor/enable', { code: codeAt(secret, 0) })).code, 'ACCOUNT_LOCKED');
+        assert.equal((await call('GET', '/two-factor')).result!.enabled, false);
+    });
+
+    it('forgets a setup after ten minutes, and counts nothing without one', async () => {
+        const { secret } = (await call('POST', '/two-factor/setup', { password: PW })).result!;
+        const { SETUP_TTL_MS, enableTwoFactor } = await import('../../services/twoFactorService.js');
+        mock.timers.tick(SETUP_TTL_MS);
+        assert.equal(enableTwoFactor(1, codeAt(secret, 0)), null);
+        for (let i = 0; i < 6; i++) assert.equal((await call('POST', '/two-factor/enable', { code: codeAt(secret, 0) })).code, 'TWO_FACTOR_NOT_STARTED');
+        await enable();
     });
 
     it('locks after five wrong codes, whatever the right password typed in between', async () => {
@@ -178,7 +226,7 @@ describe('two-factor sign-in', () => {
     });
 
     it('locks the current password asked before a new one, like a sign-in', async () => {
-        const change = (oldPassword: unknown, password = 'dummy-pass-2') => call('PUT', '/users/1', { oldPassword, password });
+        const change = (oldPassword: unknown, password = NEW_PW) => call('PUT', '/users/1', { oldPassword, password });
         assert.equal((await change('wrong-pass-1')).code, 'WRONG_PASSWORD');
         assert.equal((await change(['array'])).code, 'WRONG_PASSWORD');
         const ok = await change(PW);
@@ -187,9 +235,9 @@ describe('two-factor sign-in', () => {
         // The right one neither counts nor clears: three wrong ones are left
         for (let i = 0; i < 3; i++) assert.equal((await change('wrong-pass-1', 'dummy-pass-3')).code, 'WRONG_PASSWORD');
         address += 100; // from every address
-        assert.equal((await change('dummy-pass-2', 'dummy-pass-3')).code, 'ACCOUNT_LOCKED');
+        assert.equal((await change(NEW_PW, 'dummy-pass-3')).code, 'ACCOUNT_LOCKED');
         address -= 100;
-        assert.ok(await authService.login('alice', 'dummy-pass-2'), 'the password did not change');
+        assert.ok(await authService.login('alice', NEW_PW), 'the password did not change');
     });
 
     it('keeps the secret encrypted, and takes a recovery code when the key is lost', async () => {
@@ -209,9 +257,9 @@ describe('two-factor sign-in', () => {
     it('drops the challenge after five wrong codes, five minutes, or a new password', async () => {
         const { secret } = await enable();
         const changed = await challengeOf();
-        await authService.changePassword(1, PW, 'dummy-pass-2');
+        await authService.changePassword(1, PW, NEW_PW);
         assert.equal((await sendCode(changed, codeAt(secret, 0))).code, 'CHALLENGE_EXPIRED');
-        await authService.changePassword(1, 'dummy-pass-2', PW);
+        await authService.changePassword(1, NEW_PW, PW);
         const { CHALLENGE_TTL_MS, createChallenge, failChallenge, findChallenge } = await import('../../services/twoFactorService.js');
         const late = createChallenge(1, 'x');
         assert.ok(findChallenge(late));

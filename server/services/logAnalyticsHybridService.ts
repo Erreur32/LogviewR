@@ -22,6 +22,7 @@ import {
     type AnalyticsTimeseriesBucket,
     type AnalyticsTopItem
 } from './logAnalyticsService.js';
+import { sharedScan } from './scanLimits.js';
 import { LogAnalyticsRollupService, type DailyStatsRow } from './logAnalyticsRollupService.js';
 
 const TOP_LIMIT_DEFAULT = 20;
@@ -43,6 +44,8 @@ export interface HybridAnalyticsResult {
         /** True when `options.live` caused today to be re-scanned instead of read from the rollup. */
         liveRefreshed: boolean;
     };
+    /** Logs too large to be counted entirely over this period */
+    partial: boolean;
 }
 
 function toDayLabel(d: Date): string {
@@ -99,6 +102,28 @@ function emptyOverview(): AnalyticsOverview {
     return { totalRequests: 0, uniqueIps: 0, status4xx: 0, status5xx: 0, totalBytes: 0, filesAnalyzed: 0 };
 }
 
+interface HybridOptions { live?: boolean; topLimit?: number; machineId?: string }
+
+/** What the database already holds for a period, and the days left to read from the logs */
+function planDays(pluginId: string | undefined, fromDate: Date, toDate: Date, options?: HybridOptions) {
+    const pluginIds = resolveLogSourcePluginIds(pluginId);
+    const requestedDays = enumerateDays(fromDate, toDate);
+    const todayLabel = toDayLabel(new Date());
+    const liveRefreshed = Boolean(options?.live) && requestedDays.includes(todayLabel);
+    const rowsByDate = new Map<string, DailyStatsRow[]>();
+    if (pluginIds.length === 0 || requestedDays.length === 0) {
+        return { pluginIds, rowsByDate, rollupDates: [], scannedDates: [], liveRefreshed: false, isEmpty: true };
+    }
+    for (const row of LogAnalyticsRollupService.getDailyStats(pluginId, requestedDays[0], requestedDays.at(-1)!, options?.machineId)) {
+        const arr = rowsByDate.get(row.date);
+        if (arr) arr.push(row); else rowsByDate.set(row.date, [row]);
+    }
+    const rollupDates = requestedDays.filter((d) => d !== todayLabel || !liveRefreshed)
+        .filter((d) => (rowsByDate.get(d)?.length ?? 0) === pluginIds.length);
+    const covered = new Set(rollupDates);
+    return { pluginIds, rowsByDate, rollupDates, scannedDates: requestedDays.filter((d) => !covered.has(d)), liveRefreshed, isEmpty: false };
+}
+
 /**
  * DB-first analytics for a plugin/date-range: reads whatever `log_daily_stats` already
  * covers, and only falls back to a raw log scan for the days it doesn't (older than the
@@ -108,37 +133,32 @@ export async function getHybridAnalytics(
     pluginId: string | undefined,
     fromDate: Date,
     toDate: Date,
-    options?: { live?: boolean; topLimit?: number; machineId?: string }
+    options?: HybridOptions
 ): Promise<HybridAnalyticsResult> {
-    const pluginIds = resolveLogSourcePluginIds(pluginId);
-    const topLimit = Math.min(options?.topLimit ?? TOP_LIMIT_DEFAULT, 50);
-    const requestedDays = enumerateDays(fromDate, toDate);
-    const todayLabel = toDayLabel(new Date());
-    const liveRefreshed = Boolean(options?.live) && requestedDays.includes(todayLabel);
+    const build = () => buildHybrid(pluginId, fromDate, toDate, options);
+    // Only a period that needs the logs waits for its turn; planned again then, days may be stored by now
+    if (planDays(pluginId, fromDate, toDate, options).scannedDates.length === 0) return build();
+    return sharedScan({ hybrid: pluginId, from: toDayLabel(fromDate), to: toDayLabel(toDate), ...options }, build);
+}
 
-    if (pluginIds.length === 0 || requestedDays.length === 0) {
+async function buildHybrid(pluginId: string | undefined, fromDate: Date, toDate: Date, options?: HybridOptions): Promise<HybridAnalyticsResult> {
+    const topLimit = Math.min(options?.topLimit ?? TOP_LIMIT_DEFAULT, 50);
+    const { pluginIds, rowsByDate, rollupDates, scannedDates, liveRefreshed, isEmpty } = planDays(pluginId, fromDate, toDate, options);
+
+    if (isEmpty) {
         return {
             overview: emptyOverview(),
             timeseries: [],
             top: { urls: [], ips: [], referrer: [], ua: [] },
-            coverage: { rollupDates: [], scannedDates: [], liveRefreshed: false }
+            coverage: { rollupDates: [], scannedDates: [], liveRefreshed: false },
+            partial: false
         };
     }
-
-    const rows = LogAnalyticsRollupService.getDailyStats(pluginId, requestedDays[0], requestedDays.at(-1)!, options?.machineId);
-    const rowsByDate = new Map<string, DailyStatsRow[]>();
-    for (const row of rows) {
-        const arr = rowsByDate.get(row.date);
-        if (arr) arr.push(row); else rowsByDate.set(row.date, [row]);
-    }
-
-    const rollupDates = requestedDays.filter((d) => d !== todayLabel || !liveRefreshed)
-        .filter((d) => (rowsByDate.get(d)?.length ?? 0) === pluginIds.length);
-    const scannedDates = requestedDays.filter((d) => !rollupDates.includes(d));
 
     // --- Accumulators, seeded from the rollup-covered days ---
     let totalRequests = 0, uniqueIps = 0, totalBytes = 0;
     let validRequests = 0, status4xxExcl404 = 0, status5xx = 0, notFound = 0, staticFiles = 0, filesAnalyzed = 0;
+    let partial = rollupDates.some((date) => rowsByDate.get(date)?.some((row) => row.partial));
     const dayBuckets = new Map<string, AnalyticsTimeseriesBucket>();
     const topUrlsCounts = new Map<string, number>();
     const topIpsCounts = new Map<string, number>();
@@ -185,12 +205,13 @@ export async function getHybridAnalytics(
         const rangeEnd = new Date(`${range.end}T00:00:00.000Z`);
         rangeEnd.setUTCDate(rangeEnd.getUTCDate() + 1);
 
-        const { entries, filesAnalyzed: filesInRange } = await collectParsedEntries(pluginIds, rangeStart, rangeEnd, {
+        const { entries, filesAnalyzed: filesInRange, completeAfter } = await collectParsedEntries(pluginIds, rangeStart, rangeEnd, {
             fileScope: 'all',
             includeCompressed: true,
             machineId: options?.machineId
         });
 
+        if (completeAfter) partial = true;
         const partOverview = computeOverview(entries, filesInRange);
         totalRequests += partOverview.totalRequests;
         uniqueIps += partOverview.uniqueIps;
@@ -238,6 +259,7 @@ export async function getHybridAnalytics(
             referrer: finalizeTop(topReferrerCounts, totalRequests, topLimit),
             ua: finalizeTop(topUaCounts, totalRequests, topLimit)
         },
-        coverage: { rollupDates, scannedDates, liveRefreshed }
+        coverage: { rollupDates, scannedDates, liveRefreshed },
+        partial
     };
 }

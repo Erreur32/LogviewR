@@ -6,6 +6,7 @@ import { loadTrustedProxies } from './services/trustedProxies.js';
 import { responseCompression } from './middleware/responseCompression.js';
 import { routeWebSocketUpgrades } from './utils/wsUpgrade.js';
 import { compileSafeRegex } from './utils/safeRegex.js';
+import { mountJsonBody } from './middleware/jsonBody.js';
 import { requireHttps } from './middleware/requireHttps.js';
 import path from 'node:path';
 import http from 'node:http';
@@ -179,7 +180,7 @@ app.use((_req, res, next) => {
 
 app.use(responseCompression);
 
-app.use(express.json({ limit: '10mb' }));
+mountJsonBody(app);
 
 // Metrics middleware (track all API requests)
 import { metricsMiddleware } from './middleware/metricsMiddleware.js';
@@ -627,7 +628,7 @@ server.listen(port, host, () => {
   };
 
   // Read app version from package.json
-  let appVersion = '0.24.0'; // Default fallback
+  let appVersion = '0.24.1'; // Default fallback
   try {
     const packageJsonPath = path.join(__dirname, '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));

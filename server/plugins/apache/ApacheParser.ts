@@ -38,9 +38,9 @@ export const APACHE_DEFAULT_REGEX = {
         standard: '^\\[([^\\]]+)\\]\\s+\\[(\\w+)\\]\\s+(?:\\[([^\\]]+)\\]\\s+)?(.+)$',
         // Format with module:level: [timestamp] [module:level] [pid pid:tid tid] [client IP:port] message
         // Also handles: [timestamp] [module:level] message (without pid/tid/client)
-        withModuleLevel: '^\\[([^\\]]+)\\]\\s+\\[([^:]+):(\\w+)\\]\\s+(?:\\[pid\\s+(\\d+)(?::tid\\s+(\\d+))?\\]\\s+)?(?:\\[client\\s+([^\\]]+)\\]\\s+)?(.+)$',
+        withModuleLevel: '^\\[([^\\]]+)\\]\\s+\\[([^:]+):(\\w+)\\]\\s+(?:\\[pid\\s+(\\d+)(?::tid\\s+(\\d+))?\\]\\s+)?(?:\\[client\\s+([^\\]\\s][^\\]]*)\\]\\s+)?(.+)$',
         // Format with client IP: [timestamp] [level] [client IP:port] message
-        withClient: '^\\[([^\\]]+)\\]\\s+\\[(\\w+)\\]\\s+\\[client\\s+([^\\]]+)\\]\\s+(.+)$',
+        withClient: '^\\[([^\\]]+)\\]\\s+\\[(\\w+)\\]\\s+\\[client\\s+([^\\]\\s][^\\]]*)\\]\\s+(.+)$',
         // Format with pid/tid: [timestamp] [level] [pid pid:tid tid] message
         withPid: '^\\[([^\\]]+)\\]\\s+\\[(\\w+)\\]\\s+\\[pid\\s+(\\d+):tid\\s+(\\d+)\\]\\s+(?:\\[([^\\]]+)\\]\\s+)?(.+)$'
     }
@@ -494,7 +494,7 @@ export class ApacheParser {
             
             // Try to extract client IP
             let clientIp: string | undefined;
-            const clientMatch = rest.match(/\[client\s+([^\]]+)\]/);
+            const clientMatch = /\[client\s+([^[\]\s][^[\]]*)\]/.exec(rest);
             if (clientMatch) {
                 const clientInfo = clientMatch[1];
                 const ipMatch = clientInfo.match(/^([^:]+)/);

@@ -7,6 +7,8 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import https from 'node:https';
+import tls from 'node:tls';
 import net from 'node:net';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -24,6 +26,7 @@ const { remoteAgents } = await import('../../services/remoteAgents.js');
 const { logReaderService } = await import('../../services/logReaderService.js');
 const { closeRemoteDatabase, getRemoteDatabase } = await import('../../database/remoteDatabase.js');
 const { createReceiver, RECEIVER_LIMITS } = await import('../receiver.js');
+const { makeCertificate } = await import('../tls.js');
 
 type Answer = { status: number; body: { machineId?: string; secret?: string; position?: number; error?: string } };
 
@@ -176,6 +179,26 @@ describe('reception of the logs of other machines', () => {
         }
     });
 
+    it('keeps a quarter of the day of a machine for its system logs', async () => {
+        const before = RECEIVER_LIMITS.dayBytesPerMachine;
+        RECEIVER_LIMITS.dayBytesPerMachine = 16;
+        const system = { 'x-log-plugin': 'host-system', 'x-log-type': 'auth', 'x-log-path': '/var/log/auth.log' };
+        try {
+            assert.equal((await append(0, '12345678901\n')).status, 200); // 12 bytes: the share of the web logs
+            assert.equal((await append(12, 'x\n')).body.error, 'DAY_LIMIT');
+            assert.equal((await append(0, 'x\n', { 'x-log-plugin': 'apache' })).body.error, 'DAY_LIMIT');
+            assert.equal((await append(0, 'abc\n', system)).status, 200);
+            assert.equal((await append(4, 'x\n', system)).body.error, 'DAY_LIMIT', 'the limit of the machine still holds');
+            // The other way: what the system logs took is not taken from the share of the web ones
+            const { body } = await enroll(remoteAgents.createEnrollCode('system-first').code);
+            agent = { machineId: body.machineId ?? '', secret: body.secret ?? '' };
+            assert.equal((await append(0, 'abc\n', system)).status, 200);
+            assert.equal((await append(0, '12345678901\n')).status, 200);
+        } finally {
+            RECEIVER_LIMITS.dayBytesPerMachine = before;
+        }
+    });
+
     it('takes one block at a time from a machine', async () => {
         const answers = await Promise.all([1, 2, 3].map((n) => append(0, 'one\n', { 'x-log-path': `/var/log/nginx/${n}.log` })));
         assert.ok(answers.some(({ status }) => status === 200));
@@ -193,6 +216,55 @@ describe('reception of the logs of other machines', () => {
             }
         });
         for (const socket of sockets) socket.destroy();
+    });
+
+    it('never closes a signed connection for those that did not sign in, over TLS', async () => {
+        const pair = makeCertificate();
+        const secure = createReceiver((handler) => https.createServer(pair, handler));
+        secure.listen(0, '127.0.0.1');
+        await new Promise<void>((r) => { secure.once('listening', () => r()); });
+        const target = { port: (secure.address() as AddressInfo).port, host: '127.0.0.1', ca: pair.cert, checkServerIdentity: () => undefined }; // trusts this certificate only, like an agent
+        const body = gzipSync('one\n');
+        const strangers: tls.TLSSocket[] = [];
+        try {
+            const answer = await new Promise<number>((resolve, reject) => {
+                const req = https.request({ ...target, agent: false, method: 'POST', path: '/v1/append', headers: {
+                    authorization: `Bearer ${agent.machineId}.${agent.secret}`, 'content-length': String(body.length),
+                    'x-log-plugin': 'nginx', 'x-log-type': 'access', 'x-log-path': '/var/log/nginx/access.log', 'x-log-position': '0'
+                } }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+                req.on('error', reject);
+                req.write(body.subarray(0, 5));
+                // Signed in, its body half sent: many more connections than the share of its address
+                setTimeout(() => {
+                    let closed = 0;
+                    for (let i = 0; i < RECEIVER_LIMITS.connectionsPerAddress * 4; i++) {
+                        const socket = tls.connect(target);
+                        socket.on('error', () => { /* closed by the receiver */ });
+                        socket.on('close', () => { if (++closed === RECEIVER_LIMITS.connectionsPerAddress * 3 + 1) req.end(body.subarray(5)); });
+                        strangers.push(socket);
+                    }
+                }, 200);
+            });
+            assert.equal(answer, 200);
+            assert.equal(stored(), 'one\n');
+        } finally {
+            for (const socket of strangers) socket.destroy();
+            await new Promise<void>((r) => { secure.close(() => r()); secure.closeAllConnections(); });
+        }
+    });
+
+    it('does not wait long for an installation code', async () => {
+        const before = RECEIVER_LIMITS.enrollMs;
+        RECEIVER_LIMITS.enrollMs = 50;
+        try {
+            await assert.rejects(new Promise((resolve, reject) => {
+                const req = http.request({ port, host: '127.0.0.1', method: 'POST', path: '/v1/enroll', headers: { 'content-length': '100' } }, resolve);
+                req.on('error', reject);
+                req.write('{');
+            }));
+        } finally {
+            RECEIVER_LIMITS.enrollMs = before;
+        }
     });
 
     it('gives its place back to a log with nothing left, and takes it again from the start', async () => {

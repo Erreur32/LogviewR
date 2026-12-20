@@ -58,7 +58,7 @@ The agent reads what the `adm` group can read. The installer names the files it 
 | Room per machine, the oldest days go first | 2 GB | `RECEIVER_MAX_GB_PER_MACHINE` |
 | Free disk under which nothing is received | 10 GB | `RECEIVER_MIN_FREE_GB` |
 | Per log and per day, the rest comes the next day | 200 MB | |
-| Per machine and per day, the rest comes the next day | 512 MB | a quarter of `RECEIVER_MAX_GB_PER_MACHINE` |
+| Per machine and per day, the rest comes the next day | 512 MB, of which 384 MB at most for the web logs (the rest is kept for the system logs) | a quarter of `RECEIVER_MAX_GB_PER_MACHINE` |
 | First copy of a file: its end | 50 MB | |
 | First copy of the journal | 10,000 entries | |
 

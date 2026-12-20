@@ -1659,6 +1659,11 @@ router.get('/analytics', async (req, res) => {
         const machine = remote?.name ?? await readHostHostname(runningInDocker());
         res.json({ success: true, result: { ...result, fromCache, cacheAgeMs, machine } });
     } catch (error) {
+        const { code, message: reason } = error as { code?: string; message?: string };
+        if (code === 'TOO_MANY_SCANS') {
+            res.status(503).json({ success: false, error: { code, message: reason } });
+            return;
+        }
         logger.error('LogViewer', 'Error getting analytics:', error);
         res.status(500).json({
             error: 'Failed to get analytics',

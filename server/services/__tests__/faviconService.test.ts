@@ -5,8 +5,12 @@
  * Uses Node.js built-in test runner (node:test + node:assert).
  */
 
-import { describe, it } from 'node:test';
+import { describe, it, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import https from 'node:https';
+import { syncBuiltinESMExports } from 'node:module';
+import type { AddressInfo } from 'node:net';
 import {
     clearFaviconCache,
     extractIconHrefs,
@@ -108,5 +112,56 @@ describe('normalizeDomain refuses IP literals in any form', () => {
     it('keeps ordinary names, digits included', () => {
         assert.equal(normalizeDomain('nas1.lan'), 'nas1.lan');
         assert.equal(normalizeDomain('123.example.fr'), '123.example.fr');
+    });
+});
+
+// Full audit of v0.24.0: the page of a stranger decided of the time and of the number of requests
+describe('a hostile page', () => {
+    let server: http.Server;
+    let page = '';
+    const asked: string[] = [];
+
+    before(async () => {
+        server = http.createServer((req, res) => {
+            asked.push(req.url ?? '');
+            const isPage = req.url === '/';
+            if (req.url === '/good.png') { res.writeHead(200, { 'Content-Type': 'image/png' }); res.end(png); return; }
+            res.writeHead(200, { 'Content-Type': isPage ? 'text/html' : 'text/plain' });
+            res.end(isPage ? page : 'no image');
+        }).listen(0, '127.0.0.1');
+        await new Promise((resolve) => server.once('listening', resolve));
+        const { port } = server.address() as AddressInfo;
+        const request = http.request.bind(http);
+        // Every site is the local server: the guarded lookup would refuse the loopback
+        const local = (url: URL, options: http.RequestOptions, done: (res: http.IncomingMessage) => void) =>
+            request({ ...options, lookup: undefined, host: '127.0.0.1', port, path: url.pathname }, done);
+        mock.method(http, 'request', local);
+        mock.method(https, 'request', local);
+        syncBuiltinESMExports();
+    });
+    after(() => {
+        mock.restoreAll();
+        syncBuiltinESMExports();
+        server.close();
+        clearFaviconCache();
+    });
+
+    it('is read in a time that follows its size', () => {
+        const started = performance.now();
+        assert.deepEqual(extractIconHrefs('<link'.repeat(52_000)), []);
+        assert.ok(performance.now() - started < 200);
+    });
+
+    it('gets four icon requests at most', async () => {
+        page = Array.from({ length: 100 }, (_, i) => `<link rel="icon" href="/i${i}.png">`).join('');
+        asked.length = 0;
+        assert.equal(await getFavicon('many.example.com'), '');
+        assert.deepEqual(asked, ['/', '/i0.png', '/i1.png', '/i2.png', '/i3.png', '/favicon.ico']);
+    });
+
+    it('does not hide an icon behind embedded ones or those of other sites', async () => {
+        page = `<link rel="icon" href="data:image/png;base64,${'A'.repeat(5_000)}">`
+            + '<link rel="icon" href="https://other.example.org/x.png">'.repeat(6) + '<link rel="icon" href="/good.png">';
+        assert.match(await getFavicon('good.example.com'), /^data:image\/png/);
     });
 });

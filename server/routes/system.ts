@@ -74,7 +74,7 @@ router.get('/environment', environmentRateLimit, requireAuth, asyncHandler(async
   }
   
   // Read app version
-  let appVersion = '0.24.0';
+  let appVersion = '0.24.1';
   try {
     const packageJsonPath = path.join(__dirname, '..', '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));

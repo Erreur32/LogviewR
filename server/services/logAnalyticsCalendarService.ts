@@ -12,10 +12,12 @@
 import { LOCAL_MACHINE_ID } from './remoteLogStore.js';
 import {
     collectParsedEntries,
+    latest,
     resolveLogSourcePluginIds,
     toDate,
     type ParsedAccessEntry
 } from './logAnalyticsService.js';
+import { sharedScan } from './scanLimits.js';
 import { logAnalyticsRollupService, LogAnalyticsRollupService } from './logAnalyticsRollupService.js';
 import {
     buildHourlyGrids,
@@ -76,6 +78,8 @@ export interface AnalyticsCalendarResponse {
     sources: { rollupDays: number; rawDays: number };
     /** Visitors summed across plugins on rollup days (an IP seen by two plugins counts twice). */
     visitorsApproximate: boolean;
+    /** Logs too large to be counted entirely over this window */
+    partial: boolean;
 }
 
 interface ActiveBucketsSummary {
@@ -159,6 +163,7 @@ function computeCalendarStats(buckets: AnalyticsCalendarBucket[]): AnalyticsCale
 interface RawScanResult {
     entries: CalendarRawEntry[];
     filesAnalyzed: number;
+    completeAfter?: Date;
 }
 
 /**
@@ -177,9 +182,11 @@ async function scanRawDays(pluginIds: string[], rawDays: Set<string>, windowEnd:
 
     const entries: CalendarRawEntry[] = [];
     let filesAnalyzed = 0;
+    let completeAfter: Date | undefined;
     for (const pluginId of pluginIds) {
         const res = await collectParsedEntries([pluginId], from, to, { fileScope: 'all', includeCompressed, machineId });
         filesAnalyzed += res.filesAnalyzed;
+        completeAfter = latest(completeAfter, res.completeAfter);
         const perDay = new Map<string, ParsedAccessEntry[]>();
         for (const e of res.entries) {
             const ts = toDate(e.timestamp);
@@ -194,10 +201,20 @@ async function scanRawDays(pluginIds: string[], rawDays: Set<string>, windowEnd:
             }
         }
         for (const day of sorted) {
-            if (day < yesterday) logAnalyticsRollupService.backfillDay(day, pluginId, perDay.get(day) ?? [], machineId);
+            // Stored as partial when the scan did not go back that far: never as a complete day
+            const isPartial = res.completeAfter !== undefined && new Date(`${day}T00:00:00Z`) <= res.completeAfter;
+            if (day < yesterday) logAnalyticsRollupService.backfillDay(day, pluginId, perDay.get(day) ?? [], machineId, isPartial);
         }
     }
-    return { entries, filesAnalyzed };
+    return { entries, filesAnalyzed, completeAfter };
+}
+
+/** What the database already holds for a window, and the days left to read from the logs */
+function planCalendar(pluginIds: string[], windowDays: number, liveToday: boolean, machineId?: string) {
+    const windowEnd = new Date();
+    const days = listUtcDays(new Date(windowEnd.getTime() - windowDays * DAY_MS), windowEnd);
+    const rows = LogAnalyticsRollupService.getCalendarRows(pluginIds, days[0], days.at(-1) ?? days[0], machineId);
+    return { windowEnd, days, rows, rawDays: daysNeedingRawScan(days, pluginIds, rows, utcDayKey(windowEnd), liveToday) };
 }
 
 /**
@@ -205,14 +222,16 @@ async function scanRawDays(pluginIds: string[], rawDays: Set<string>, windowEnd:
  * The client syncs `windowDays` with the page's 7d/30d selector.
  */
 export async function getCalendarAnalytics(pluginId?: string, windowDays = 365, liveToday = false, machineId?: string): Promise<AnalyticsCalendarResponse> {
-    const windowEnd = new Date();
-    const fromDate = new Date(windowEnd.getTime() - windowDays * DAY_MS);
     const pluginIds = resolveLogSourcePluginIds(pluginId);
+    const build = async () => buildCalendar(pluginIds, windowDays, liveToday, machineId);
+    // Only a window that needs the logs waits for its turn; planned again then, days may be stored by now
+    if (planCalendar(pluginIds, windowDays, liveToday, machineId).rawDays.size === 0) return build();
+    return sharedScan({ calendar: pluginIds, windowDays, liveToday, machineId }, build);
+}
 
-    const days = listUtcDays(fromDate, windowEnd);
-    const rows = LogAnalyticsRollupService.getCalendarRows(pluginIds, days[0], days.at(-1) ?? days[0], machineId);
-    const rawDays = daysNeedingRawScan(days, pluginIds, rows, utcDayKey(windowEnd), liveToday);
-    const { entries, filesAnalyzed } = await scanRawDays(pluginIds, rawDays, windowEnd, machineId);
+async function buildCalendar(pluginIds: string[], windowDays: number, liveToday: boolean, machineId?: string): Promise<AnalyticsCalendarResponse> {
+    const { windowEnd, days, rows, rawDays } = planCalendar(pluginIds, windowDays, liveToday, machineId);
+    const { entries, filesAnalyzed, completeAfter } = await scanRawDays(pluginIds, rawDays, windowEnd, machineId);
 
     const { buckets, hourly, visitorsApproximate } = mergeCalendarSources(days, rawDays, rows, entries);
     const grids = buildHourlyGrids(hourly, windowEnd.getTime());
@@ -226,7 +245,8 @@ export async function getCalendarAnalytics(pluginId?: string, windowDays = 365, 
         filesAnalyzed,
         windowDays,
         sources: { rollupDays: days.length - rawDays.size, rawDays: rawDays.size },
-        visitorsApproximate
+        visitorsApproximate,
+        partial: completeAfter !== undefined || rows.some((row) => row.partial && !rawDays.has(row.date))
     };
 }
 

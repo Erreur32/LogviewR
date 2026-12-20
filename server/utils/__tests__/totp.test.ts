@@ -31,6 +31,6 @@ test('the link of the QR code and the recovery codes', () => {
     assert.equal(otpauthUri('alice', 'ABC'), 'otpauth://totp/LogviewR%3Aalice?secret=ABC&issuer=LogviewR&algorithm=SHA1&digits=6&period=30');
     const codes = newRecoveryCodes();
     assert.equal(new Set(codes).size, 10);
-    for (const code of codes) assert.match(code, /^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{2}$/);
+    for (const code of codes) assert.match(code, /^[a-z2-7]{4}(-[a-z2-7]{4}){3}$/);
     assert.equal(normalizeRecoveryCode(' K7M2-x3qd 4F '), 'k7m2x3qd4f');
 });

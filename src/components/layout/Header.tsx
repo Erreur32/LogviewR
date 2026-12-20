@@ -2,11 +2,9 @@ import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react'
 import { FileText, RefreshCw, Code, ChevronDown, History, Play, Square, Download, X as XIcon } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import logviewrLogo from '../../icons/logviewr.svg';
 import { UserMenu, Clock } from '../ui';
 import { HeaderLogo } from './HeaderLogo';
 import { ActivePluginIcons } from './ActivePluginIcons';
-import { useFavicon } from '../../hooks/useFavicon';
 import { usePluginStore } from '../../stores/pluginStore';
 import { LogFileSelectorModal } from '../modals/LogFileSelectorModal';
 import { LogFileHistoryModal, type LogFileHistoryEntry, LOGFILE_HISTORY_KEY } from '../modals/LogFileHistoryModal';
@@ -178,10 +176,6 @@ export const Header: React.FC<HeaderProps> = ({
   // Use prop osType if available, otherwise use state
   const osType = osTypeProp || osTypeState;
 
-  // Set favicon dynamically based on current page
-  // invert=true to make white SVG visible on light browser tab backgrounds
-  useFavicon(logviewrLogo, true);
-  
   // Load OS type for plugin icons (only needed for dashboard, log-analytics, and if not provided as prop)
   useEffect(() => {
     if (!osTypeProp && (pageType === 'dashboard' || pageType === 'log-analytics')) {

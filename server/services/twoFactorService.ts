@@ -10,16 +10,24 @@ import { databasePath, getDatabase } from '../database/connection.js';
 import { openSecret, SecretKeyError, sealSecret } from '../database/fieldEncryption.js';
 import { createError } from '../middleware/errorHandler.js';
 import { logger } from '../utils/logger.js';
-import { newRecoveryCodes, newTotpSecret, normalizeRecoveryCode, verifyTotp } from '../utils/totp.js';
+import { newRecoveryCodes, newTotpSecret, normalizeRecoveryCode, OLD_RECOVERY_CODE_CHARS, RECOVERY_CODE_CHARS, verifyTotp } from '../utils/totp.js';
 
 /** Time to type the code after the password, and wrong codes allowed on one challenge */
 export const CHALLENGE_TTL_MS = 5 * 60_000;
 export const CHALLENGE_MAX_ATTEMPTS = 5;
 const MAX_CHALLENGES = 1000;
+/** Time to type the first code of a setup: one left there must not wait for a lucky guess */
+export const SETUP_TTL_MS = 10 * 60_000;
 
 interface TotpRow { secret: string | null; enabledAt: number | null; lastStep: number | null }
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+/** The mark tells the long codes from those made before v0.24.1, which still work */
+const LONG_CODE = 'v2:';
+const recoveryHash = (code: string) => (code.length === RECOVERY_CODE_CHARS ? LONG_CODE : '') + sha256(code);
+
+/** Start of each setup under way, kept in memory: after a restart it is simply started again */
+const setups = new Map<number, number>();
 
 function totpRow(userId: number): TotpRow | undefined {
     return getDatabase()
@@ -55,15 +63,17 @@ const newSalt = () => randomBytes(16).toString('hex');
 export function startSetup(userId: number): string {
     const secret = newTotpSecret();
     getDatabase().prepare('UPDATE users SET totp_secret = ?, totp_last_step = NULL WHERE id = ? AND totp_enabled_at IS NULL').run(sealSecret(databasePath(), userId, secret), userId);
+    setups.set(userId, Date.now());
     return secret;
 }
 
 /** Step 2: the first code turns it on and gives the recovery codes. Null when the code is wrong. */
 export function enableTwoFactor(userId: number, code: string): string[] | null {
     const row = totpRow(userId);
-    if (!row?.secret || row.enabledAt) return null;
+    if (!row?.secret || !setupPending(userId)) return null;
     const step = verifyTotp(readSecret(userId, row.secret), code, null);
     if (step === null) return null;
+    setups.delete(userId);
     return getDatabase().transaction(() => {
         getDatabase().prepare('UPDATE users SET totp_enabled_at = ?, totp_last_step = ?, session_salt = ? WHERE id = ?').run(Date.now(), step, newSalt(), userId);
         return replaceRecoveryCodes(userId);
@@ -73,7 +83,8 @@ export function enableTwoFactor(userId: number, code: string): string[] | null {
 /** Setup started and waiting for its first code */
 export function setupPending(userId: number): boolean {
     const row = totpRow(userId);
-    return Boolean(row?.secret && !row.enabledAt);
+    const startedAt = setups.get(userId);
+    return Boolean(row?.secret && !row.enabledAt && startedAt !== undefined && Date.now() - startedAt < SETUP_TTL_MS);
 }
 
 /** A code from the app, or a recovery code (used up). Says how it was proven, null when it was not. */
@@ -81,13 +92,13 @@ export function checkSecondFactor(userId: number, typed: string): 'totp' | 'reco
     const row = totpRow(userId);
     if (!row?.secret || !row.enabledAt) return null;
     const code = normalizeRecoveryCode(typed);
-    if (code.length !== 10) {
+    if (code.length !== RECOVERY_CODE_CHARS && code.length !== OLD_RECOVERY_CODE_CHARS) {
         const step = verifyTotp(readSecret(userId, row.secret), typed, row.lastStep);
         if (step === null) return null;
         getDatabase().prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(step, userId);
         return 'totp';
     }
-    const used = getDatabase().prepare('DELETE FROM recovery_codes WHERE user_id = ? AND code_hash = ?').run(userId, sha256(code));
+    const used = getDatabase().prepare('DELETE FROM recovery_codes WHERE user_id = ? AND code_hash = ?').run(userId, recoveryHash(code));
     return used.changes > 0 ? 'recovery' : null;
 }
 
@@ -98,7 +109,7 @@ export function replaceRecoveryCodes(userId: number): string[] {
     db.transaction(() => {
         db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(userId);
         const insert = db.prepare('INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)');
-        for (const code of codes) insert.run(userId, sha256(normalizeRecoveryCode(code)));
+        for (const code of codes) insert.run(userId, recoveryHash(normalizeRecoveryCode(code)));
     })();
     return codes;
 }
@@ -107,9 +118,15 @@ export function recoveryCodesLeft(userId: number): number {
     return (getDatabase().prepare('SELECT COUNT(*) AS n FROM recovery_codes WHERE user_id = ?').get(userId) as { n: number }).n;
 }
 
+/** Codes made before v0.24.1, shorter: the owner is advised to make new ones */
+export function hasOldRecoveryCodes(userId: number): boolean {
+    return getDatabase().prepare('SELECT 1 FROM recovery_codes WHERE user_id = ? AND code_hash NOT LIKE ?').get(userId, `${LONG_CODE}%`) !== undefined;
+}
+
 /** Back to the password alone. Every session of the account ends. */
 export function removeTwoFactor(userId: number): void {
     const db = getDatabase();
+    setups.delete(userId);
     db.transaction(() => {
         db.prepare('UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL, session_salt = ? WHERE id = ?').run(newSalt(), userId);
         db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(userId);

@@ -181,6 +181,7 @@ function createLogDailyStatsTable(database: Database.Database): void {
         static_files INTEGER NOT NULL DEFAULT 0,
         hour_counts  TEXT,
         machine_id   TEXT NOT NULL DEFAULT 'local',
+        partial      INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (date, plugin_id, machine_id)
     )`);
 }
@@ -202,6 +203,8 @@ function initializeLogDailyStatsTable(database: Database.Database): void {
     // before v0.18.8), '[]' = checked but the raw logs of that day are gone.
     try { database.exec('ALTER TABLE log_daily_stats ADD COLUMN hour_counts TEXT'); } catch { /* already exists */ }
     addMachineToDailyStats(database);
+    // Migration (v0.24.1): 1 = the logs of that day were too large to be counted entirely
+    try { database.exec('ALTER TABLE log_daily_stats ADD COLUMN partial INTEGER NOT NULL DEFAULT 0'); } catch { /* already exists */ }
 }
 
 /** Sign-in protection (v0.24.0): two-factor and failed attempts, also added to older databases */

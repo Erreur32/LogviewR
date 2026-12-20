@@ -20,8 +20,13 @@ const TIMEOUT_MS = 3000;
 const MAX_ICON_BYTES = 200 * 1024;
 const MAX_HTML_BYTES = 256 * 1024;
 const MAX_REDIRECTS = 3;
+/** Declared icons tried per page, and time for a whole lookup: the page decides neither. */
+const MAX_DECLARED_ICONS = 4;
+const LOOKUP_MS = 12_000;
 const HIT_TTL_MS = 7 * 24 * 3600 * 1000;
 const MISS_TTL_MS = 24 * 3600 * 1000;
+/** A lookup cut by its deadline says little: tried again sooner than a real miss */
+const CUT_TTL_MS = 10 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 1000;
 /** Data URIs can reach ~270 KB each: cap total memory, not just the entry count. */
 const MAX_CACHE_CHARS = 20 * 1024 * 1024;
@@ -68,7 +73,8 @@ export function isSameSite(host: string, domain: string): boolean {
 export function extractIconHrefs(html: string): string[] {
     const icons: string[] = [];
     const touch: string[] = [];
-    for (const tag of html.match(/<link\b[^>]*>/gi) ?? []) {
+    // Bounded, and stopped by the next tag: an endless run of "<link" must not be read again from each one
+    for (const tag of html.match(/<link\b[^<>]{0,2048}>/gi) ?? []) {
         const rel = /\brel\s*=\s*["']?([^"'>]+)/i.exec(tag)?.[1]?.toLowerCase() ?? '';
         const href = /\bhref\s*=\s*["']?([^"'\s>]+)/i.exec(tag)?.[1];
         if (!href) continue;
@@ -116,15 +122,16 @@ const guardedLookup: net.LookupFunction = (hostname, options, callback) => {
 
 export interface FetchResult { status: number; contentType: string; body: Buffer; finalUrl?: URL; }
 
+/** Same base domain, default port, http(s) */
+function isFetchable(url: URL, domain: string): boolean {
+    return url.protocol in CLIENTS && isSameSite(url.hostname, domain) && url.port === '' && !url.username && !url.password;
+}
+
 /** GET one URL, following same-base-domain redirects; null on error, timeout or oversize. */
-function fetchUrl(url: URL, domain: string, maxBytes: number, redirects = 0): Promise<FetchResult | null> {
+function fetchUrl(url: URL, domain: string, maxBytes: number, signal: AbortSignal, redirects = 0): Promise<FetchResult | null> {
     return new Promise(resolve => {
-        if (!isSameSite(url.hostname, domain) || url.port !== '' || url.username || url.password) {
-            resolve(null);
-            return;
-        }
+        if (signal.aborted || !isFetchable(url, domain)) { resolve(null); return; }
         const lib = CLIENTS[url.protocol];
-        if (!lib) { resolve(null); return; }
         // IP literal hosts skip the lookup hook entirely: check them here (redirect targets too)
         const literal = url.hostname.replace(/^\[|\]$/g, '');
         if (net.isIP(literal) !== 0 && isBlockedAddress(literal)) { resolve(null); return; }
@@ -132,6 +139,7 @@ function fetchUrl(url: URL, domain: string, maxBytes: number, redirects = 0): Pr
         const req = lib.request(url, {
             method: 'GET',
             timeout: TIMEOUT_MS,
+            signal,
             lookup: guardedLookup,
             headers: { 'User-Agent': 'LogviewR-favicon/1.0', Accept: '*/*' },
         }, res => {
@@ -141,7 +149,7 @@ function fetchUrl(url: URL, domain: string, maxBytes: number, redirects = 0): Pr
                 if (redirects >= MAX_REDIRECTS) { resolve(null); return; }
                 let next: URL;
                 try { next = new URL(res.headers.location, url); } catch { resolve(null); return; }
-                fetchUrl(next, domain, maxBytes, redirects + 1).then(resolve, () => resolve(null));
+                fetchUrl(next, domain, maxBytes, signal, redirects + 1).then(resolve, () => resolve(null));
                 return;
             }
             const chunks: Buffer[] = [];
@@ -187,29 +195,34 @@ export function toImageDataUri(r: FetchResult | null): string | null {
 }
 
 /** First usable icon declared by an HTML page, or null. */
-async function iconFromPage(page: FetchResult, base: URL, domain: string): Promise<string | null> {
+async function iconFromPage(page: FetchResult, base: URL, domain: string, signal: AbortSignal): Promise<string | null> {
     if (page.status !== 200 || !page.contentType.includes('html')) return null;
+    let tried = 0;
     for (const href of extractIconHrefs(page.body.toString('utf8'))) {
+        if (tried >= MAX_DECLARED_ICONS || signal.aborted) break;
         let iconUrl: URL;
         try { iconUrl = new URL(href, page.finalUrl ?? base); } catch { continue; }
-        const uri = toImageDataUri(await fetchUrl(iconUrl, domain, MAX_ICON_BYTES));
+        // Embedded icons and those of other sites are never fetched: they do not count
+        if (!isFetchable(iconUrl, domain)) continue;
+        tried++;
+        const uri = toImageDataUri(await fetchUrl(iconUrl, domain, MAX_ICON_BYTES, signal));
         if (uri) return uri;
     }
     return null;
 }
 
-async function resolveFavicon(domain: string): Promise<string> {
+async function resolveFavicon(domain: string, signal: AbortSignal): Promise<string> {
     // https first; http also covers hosts whose certificate does not verify (self-signed)
     for (const scheme of ['https', 'http'] as const) {
         const base = new URL(`${scheme}://${domain}/`);
 
         // 1. Icons declared by the home page (usually the best quality)
-        const page = await fetchUrl(base, domain, MAX_HTML_BYTES);
-        const declared = page ? await iconFromPage(page, base, domain) : null;
+        const page = await fetchUrl(base, domain, MAX_HTML_BYTES, signal);
+        const declared = page ? await iconFromPage(page, base, domain, signal) : null;
         if (declared) return declared;
 
         // 2. Conventional /favicon.ico
-        const uri = toImageDataUri(await fetchUrl(new URL('/favicon.ico', base), domain, MAX_ICON_BYTES));
+        const uri = toImageDataUri(await fetchUrl(new URL('/favicon.ico', base), domain, MAX_ICON_BYTES, signal));
         if (uri) return uri;
 
         // Host answered over https: no need to retry over http
@@ -226,14 +239,14 @@ function forget(domain: string): void {
 }
 
 /** Insert, evicting the oldest entries (Map keeps insertion order) past either cap. */
-function remember(domain: string, dataUri: string): void {
+function remember(domain: string, dataUri: string, missTtlMs: number): void {
     forget(domain);
     while (cache.size > 0 && (cache.size >= MAX_CACHE_ENTRIES || cacheChars + dataUri.length > MAX_CACHE_CHARS)) {
         const oldest = cache.keys().next().value;
         if (oldest === undefined) break;
         forget(oldest);
     }
-    cache.set(domain, { dataUri, expires: Date.now() + (dataUri ? HIT_TTL_MS : MISS_TTL_MS) });
+    cache.set(domain, { dataUri, expires: Date.now() + (dataUri ? HIT_TTL_MS : missTtlMs) });
     cacheChars += dataUri.length;
 }
 
@@ -245,9 +258,10 @@ export async function getFavicon(domain: string): Promise<string> {
     const pending = inFlight.get(domain);
     if (pending !== undefined) return pending;
 
-    const p = resolveFavicon(domain)
+    const signal = AbortSignal.timeout(LOOKUP_MS);
+    const p = resolveFavicon(domain, signal)
         .catch(() => '')
-        .then(dataUri => { remember(domain, dataUri); return dataUri; })
+        .then(dataUri => { remember(domain, dataUri, signal.aborted ? CUT_TTL_MS : MISS_TTL_MS); return dataUri; })
         .finally(() => inFlight.delete(domain));
     inFlight.set(domain, p);
     return p;
