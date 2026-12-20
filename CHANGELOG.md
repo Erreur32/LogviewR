@@ -14,6 +14,8 @@ Updating from an older version? Nothing to change in your `docker-compose.yml`, 
 - **Two-factor sign-in:** each account can ask for a 6 digit code after the password. Profile page, **Two-factor sign-in**: type your password, scan the QR code with an authenticator app (Aegis, Google Authenticator, Bitwarden...), type the code, and write down the ten recovery codes, shown once. Off by default: nothing changes until you turn it on.
 - **Phone lost:** a recovery code replaces the app, once. An admin can remove two-factor from someone else's account (Settings, Security, Users), and a command on the server does it for a lone admin: see [Security](Docs/SECURITY.md#two-factor-sign-in).
 - **Login:** a wrong password, or a disabled account, is named as such. The screen said that the server could not be reached.
+- **Footer:** the number of files and their size are shown on the log pages only, for the chosen machine, instead of every page for all the machines.
+- **Administration:** a page opened by its address (`/settings/security`, a bookmark, a new tab) is no longer empty.
 
 ### Technical
 

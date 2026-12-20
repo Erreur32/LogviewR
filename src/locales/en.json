@@ -1329,8 +1329,8 @@
   "footer": {
     "logAnalyticsTooltip": "Web server log statistics",
     "administrationTooltip": "Settings and administration",
-    "statsReadableFilesTooltip": "Readable log files, total number of .log (and equivalent) files detected and readable by the application, across all machines and all enabled log plugins (System, Apache, Nginx, NPM). Excludes files with denied access or unrecognized format.",
-    "statsTotalSizeTooltip": "Total size (uncompressed files), sum of on-disk size of all log files taken into account, on all machines, excluding .gz files. Represents space used by \"raw\" logs available via enabled plugins.",
+    "statsReadableFilesTooltip": "Readable log files, total number of .log (and equivalent) files detected and readable by the application on the chosen machine, across all enabled log plugins (System, Apache, Nginx, NPM). Excludes files with denied access or unrecognized format.",
+    "statsTotalSizeTooltip": "Total size (uncompressed files), sum of on-disk size of the log files of the chosen machine, excluding .gz files. Represents space used by \"raw\" logs available via enabled plugins.",
     "statsGzSizeTooltip": "Total size (.gz files), sum of the size of gzip-compressed log files. These files are read by the application but counted separately to distinguish compressed from uncompressed logs.",
     "readableFilesTitle": "Log files",
     "readableFilesCount": "{{count}} readable file(s)",

@@ -13,7 +13,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { usePluginStore } from '../../stores/pluginStore';
-import { ALL_MACHINES, hasService, useMachinesStore } from '../../stores/machinesStore';
+import { hasService, useMachinesStore } from '../../stores/machinesStore';
 import { useBanviewrStore } from '../../stores/banviewrStore';
 import { useAnalysisStore } from '../../stores/analysisStore';
 import { getPluginIcon } from '../../utils/pluginIcons';
@@ -46,7 +46,7 @@ interface FooterProps {
   onLogout?: () => void;
   userRole?: 'admin' | 'user' | 'viewer';
   selectedPluginId?: string | null;
-  /** Log viewer: only the services of this machine are offered */
+  /** Log viewer: only the services of this machine are offered, and its files are counted */
   machineId?: string;
 }
 
@@ -135,17 +135,19 @@ export const Footer: React.FC<FooterProps> = ({
       });
   }, [plugins]);
 
-  // Aggregate log stats: readable files count, total size (sans .gz), total size des .gz
+  // Log viewer only, for the chosen machine: readable files count, total size (sans .gz), total size des .gz
   useEffect(() => {
-    if (enabledLogPlugins.length === 0) {
+    if (!machineId || enabledLogPlugins.length === 0) {
       setLogStats(null);
       return;
     }
-    const cacheKey = enabledLogPlugins.map(p => p.id).join(',');
+    const machine = encodeURIComponent(machineId);
+    const cacheKey = [machineId, ...enabledLogPlugins.map(p => p.id)].join(',');
     if (footerStatsCache?.key === cacheKey && Date.now() - footerStatsCache.at < FOOTER_STATS_TTL_MS) {
       setLogStats(footerStatsCache.stats);
       return;
     }
+    setLogStats(null); // never the totals of the previous machine
     let cancelled = false;
     const fetchAll = async () => {
       let totalReadable = 0;
@@ -154,7 +156,7 @@ export const Footer: React.FC<FooterProps> = ({
       try {
         const quickResults = await Promise.all(
           enabledLogPlugins.map((plugin) =>
-            api.get<LogPluginStats>(`/api/log-viewer/plugins/${plugin.id}/stats?quick=true&machine=${ALL_MACHINES}`)
+            api.get<LogPluginStats>(`/api/log-viewer/plugins/${plugin.id}/stats?quick=true&machine=${machine}`)
           )
         );
         if (cancelled) return;
@@ -166,7 +168,7 @@ export const Footer: React.FC<FooterProps> = ({
         });
         const fullResults = await Promise.all(
           enabledLogPlugins.map((plugin) =>
-            api.get<LogPluginStats>(`/api/log-viewer/plugins/${plugin.id}/stats?machine=${ALL_MACHINES}`)
+            api.get<LogPluginStats>(`/api/log-viewer/plugins/${plugin.id}/stats?machine=${machine}`)
           )
         );
         if (cancelled) return;
@@ -186,7 +188,7 @@ export const Footer: React.FC<FooterProps> = ({
     };
     fetchAll();
     return () => { cancelled = true; };
-  }, [enabledLogPlugins]);
+  }, [enabledLogPlugins, machineId]);
 
   // Get plugin display name
   const getPluginName = (pluginId: string): string => {
@@ -251,10 +253,7 @@ export const Footer: React.FC<FooterProps> = ({
           {!visibleTabs.find(tab => tab.id === 'settings') && (
             <Tooltip content={t('footer.administrationTooltip')} position="top">
               <button
-                onClick={() => {
-                  sessionStorage.setItem('adminMode', 'true');
-                  onPageChange?.('settings');
-                }}
+                onClick={() => onPageChange?.('settings')}
                 className={`flex items-center p-3 rounded-lg border transition-all duration-150 active:brightness-90 ${
                     currentPage === 'settings'
                       ? 'bg-blue-500/15 border-blue-500/40 text-blue-400'

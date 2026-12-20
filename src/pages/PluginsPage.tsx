@@ -207,7 +207,6 @@ export const PluginsPage: React.FC<PluginsPageProps> = ({ onBack, onNavigateToSe
                                         <button
                                             onClick={() => {
                                                 // Navigate to settings with plugins tab
-                                                sessionStorage.setItem('adminMode', 'true');
                                                 sessionStorage.setItem('adminTab', 'plugins');
                                                 // Navigate to settings page
                                                 if (onNavigateToSettings) {
