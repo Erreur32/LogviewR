@@ -18,6 +18,20 @@ import { useUserAuthStore } from '../stores/userAuthStore';
 const CORS_METHOD_PRESETS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS', 'HEAD'];
 const CORS_HEADER_PRESETS = ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin', 'Cache-Control', 'X-CSRF-Token', 'X-Api-Key'];
 
+interface CorsConfig {
+    allowedOrigins?: string[];
+    allowCredentials?: boolean;
+    allowedMethods?: string[];
+    allowedHeaders?: string[];
+}
+
+const sameList = (a?: string[], b?: string[]): boolean => JSON.stringify(a?.slice().sort()) === JSON.stringify(b?.slice().sort());
+
+const sameCors = (a: CorsConfig, b: CorsConfig): boolean => a.allowCredentials === b.allowCredentials
+    && sameList(a.allowedOrigins, b.allowedOrigins)
+    && sameList(a.allowedMethods, b.allowedMethods)
+    && sameList(a.allowedHeaders, b.allowedHeaders);
+
 export const SecuritySection: React.FC<{ view?: 'protection' | 'auth' | 'network' }> = ({ view }) => {
     const { t } = useTranslation();
     const { user } = useUserAuthStore();
@@ -42,12 +56,7 @@ export const SecuritySection: React.FC<{ view?: 'protection' | 'auth' | 'network
     const [isLoadingBlockedIPs, setIsLoadingBlockedIPs] = useState(false);
     
     // CORS configuration state
-    const [corsConfig, setCorsConfig] = useState<{
-        allowedOrigins?: string[];
-        allowCredentials?: boolean;
-        allowedMethods?: string[];
-        allowedHeaders?: string[];
-    } | null>(null);
+    const [corsConfig, setCorsConfig] = useState<CorsConfig | null>(null);
     const [newOrigin, setNewOrigin] = useState('');
     const [newMethod, setNewMethod] = useState('');
     const [newHeader, setNewHeader] = useState('');
@@ -58,12 +67,7 @@ export const SecuritySection: React.FC<{ view?: 'protection' | 'auth' | 'network
         lockoutDuration: number;
         sessionTimeoutHours: number;
     } | null>(null);
-    const [initialCorsConfig, setInitialCorsConfig] = useState<{
-        allowedOrigins?: string[];
-        allowCredentials?: boolean;
-        allowedMethods?: string[];
-        allowedHeaders?: string[];
-    } | null>(null);
+    const [initialCorsConfig, setInitialCorsConfig] = useState<CorsConfig | null>(null);
 
     // Check if there are unsaved changes
     const hasUnsavedSecurityChanges = initialSecuritySettings && (
@@ -72,12 +76,7 @@ export const SecuritySection: React.FC<{ view?: 'protection' | 'auth' | 'network
         sessionTimeoutHours !== initialSecuritySettings.sessionTimeoutHours
     );
 
-    const hasUnsavedCorsChanges = initialCorsConfig && corsConfig && (
-        JSON.stringify(corsConfig.allowedOrigins?.sort()) !== JSON.stringify(initialCorsConfig.allowedOrigins?.sort()) ||
-        corsConfig.allowCredentials !== initialCorsConfig.allowCredentials ||
-        JSON.stringify(corsConfig.allowedMethods?.sort()) !== JSON.stringify(initialCorsConfig.allowedMethods?.sort()) ||
-        JSON.stringify(corsConfig.allowedHeaders?.sort()) !== JSON.stringify(initialCorsConfig.allowedHeaders?.sort())
-    );
+    const hasUnsavedCorsChanges = initialCorsConfig && corsConfig && !sameCors(corsConfig, initialCorsConfig);
 
     const hasUnsavedChanges = hasUnsavedSecurityChanges || hasUnsavedCorsChanges;
 

@@ -52,17 +52,24 @@ export class FollowedFile {
             this.lineNumber = 0;
         }
         while (this.position < size) {
-            const { buffer, bytesRead } = await this.handle.read(Buffer.alloc(Math.min(CHUNK_BYTES, size - this.position)), 0, undefined, this.position);
-            const newline = buffer.subarray(0, bytesRead).lastIndexOf(NEWLINE);
-            const cut = newline === -1 && (bytesRead === CHUNK_BYTES || ended);
-            if (bytesRead === 0 || (newline === -1 && !cut)) return;
-            const text = buffer.toString('utf8', 0, cut ? bytesRead : newline);
-            for (const line of text.split('\n')) {
+            const block = await this.nextLines(size, ended);
+            if (!block) return;
+            for (const line of block.text.split('\n')) {
                 if (!await sink(line.endsWith('\r') ? line.slice(0, -1) : line, ++this.lineNumber)) return;
             }
-            this.position += cut ? bytesRead : newline + 1;
+            this.position += block.bytes;
             this.quietSince = Date.now();
         }
+    }
+
+    /** Whole lines from the position, and the bytes they take; null when the next one is not finished */
+    private async nextLines(size: number, ended: boolean): Promise<{ text: string; bytes: number } | null> {
+        const { buffer, bytesRead } = await this.handle.read(Buffer.alloc(Math.min(CHUNK_BYTES, size - this.position)), 0, undefined, this.position);
+        if (bytesRead === 0) return null;
+        const newline = buffer.subarray(0, bytesRead).lastIndexOf(NEWLINE);
+        if (newline !== -1) return { text: buffer.toString('utf8', 0, newline), bytes: newline + 1 };
+        if (bytesRead < CHUNK_BYTES && !ended) return null;
+        return { text: buffer.toString('utf8', 0, bytesRead), bytes: bytesRead };
     }
 
     close(): Promise<void> {

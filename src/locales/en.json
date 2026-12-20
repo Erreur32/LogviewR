@@ -459,6 +459,7 @@
       "detected": "You come through {{ip}}, which is not trusted yet. If it is your proxy, add it.",
       "trust": "Trust {{ip}}",
       "list": "Proxy addresses",
+      "example": "192.168.1.10",
       "listHelp": "An IP address or a range (10.0.0.0/24). Saved at once, no restart. Add only your proxies: a trusted machine can announce any address it wants. MCP access has its own list (MCP_TRUSTED_PROXY_IPS).",
       "none": "None. A proxy on the same machine as LogviewR is always trusted.",
       "fromEnvHelp": "Comes from the docker-compose file: change it there",

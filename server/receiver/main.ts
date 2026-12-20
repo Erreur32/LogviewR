@@ -45,7 +45,6 @@ async function clean(): Promise<void> {
     }
     cleaning = false;
 }
-void clean();
 setInterval(() => void clean(), CLEANING_MS).unref();
 
 const { key, cert, fingerprint } = loadReceiverTls();
@@ -53,6 +52,7 @@ const server = createReceiver((handler) => createServer({ key, cert, minVersion:
 
 server.listen(port, process.env.RECEIVER_HOST || '0.0.0.0', () => {
     console.log(`[Receiver] Listening on port ${port}, certificate ${fingerprint}`);
+    void clean();
 });
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

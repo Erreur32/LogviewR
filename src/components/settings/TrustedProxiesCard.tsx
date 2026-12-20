@@ -76,7 +76,7 @@ export const TrustedProxiesCard: React.FC = () => {
                             value={draft}
                             onChange={(e) => setDraft(e.target.value)}
                             onKeyDown={(e) => { if (e.key === 'Enter') void addDraft(); }}
-                            placeholder="192.168.1.10"
+                            placeholder={t('security.proxies.example')}
                             aria-label={t('security.proxies.list')}
                             className={`${FIELD_CLASS} flex-1 min-w-0 font-mono placeholder-gray-500`}
                         />

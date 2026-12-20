@@ -172,7 +172,7 @@ class RemoteLogStore {
         const stream = match && this.findStream(match[2]);
         if (!stream) return null;
         const day = `${match[4]}-${match[5]}-${match[6]}`;
-        const next = this.daysOf(stream.machineId, stream.id).filter((stored) => stored.day > day).at(-1);
+        const next = this.daysOf(stream.machineId, stream.id).reverse().find((stored) => stored.day > day);
         return next ? buildRef(stream.machineId, stream.id, stream.originPath, next.day) : null;
     }
 
