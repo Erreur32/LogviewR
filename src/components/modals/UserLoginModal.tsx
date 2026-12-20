@@ -4,7 +4,7 @@
  * Modal for user authentication (JWT-based)
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, LogIn, AlertCircle, AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUserAuthStore } from '../../stores/userAuthStore';
@@ -48,6 +48,10 @@ export const UserLoginModal: React.FC<UserLoginModalProps> = ({ isOpen, onClose,
             checkJwtSecret();
         }
     }, [isOpen]);
+
+    // Ready to type in the first field of each step
+    const firstField = useRef<HTMLInputElement>(null);
+    useEffect(() => { firstField.current?.focus(); }, [isOpen, challenge]);
 
     if (!isOpen) return null;
 
@@ -142,6 +146,7 @@ export const UserLoginModal: React.FC<UserLoginModalProps> = ({ isOpen, onClose,
                                 {t('login.code')}
                             </label>
                             <input
+                                ref={firstField}
                                 id="login-code"
                                 name="code"
                                 type="text"
@@ -151,7 +156,6 @@ export const UserLoginModal: React.FC<UserLoginModalProps> = ({ isOpen, onClose,
                                 maxLength={32}
                                 className="w-full bg-[#1a1a1a] border border-gray-700 rounded px-3 py-2 text-white font-mono tracking-widest focus:outline-none"
                                 required
-                                autoFocus
                             />
                             <p className="text-xs text-gray-500 mt-2">{t('login.codeHint')}</p>
                         </div>
@@ -162,6 +166,7 @@ export const UserLoginModal: React.FC<UserLoginModalProps> = ({ isOpen, onClose,
                                     {t('login.username')}
                                 </label>
                                 <input
+                                    ref={firstField}
                                     id="username"
                                     name="username"
                                     type="text"
@@ -169,7 +174,6 @@ export const UserLoginModal: React.FC<UserLoginModalProps> = ({ isOpen, onClose,
                                     onChange={(e) => setUsername(e.target.value)}
                                     className="w-full bg-[#1a1a1a] border border-gray-700 rounded px-3 py-2 text-white focus:outline-none focus:outline-none"
                                     required
-                                    autoFocus
                                 />
                             </div>
 

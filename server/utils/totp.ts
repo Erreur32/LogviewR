@@ -32,7 +32,7 @@ export function base32Decode(text: string) {
     let bits = 0;
     let value = 0;
     const out: number[] = [];
-    for (const char of text.replace(/=+$/, '').toUpperCase()) {
+    for (const char of text.replaceAll('=', '').toUpperCase()) {
         const index = BASE32.indexOf(char);
         if (index === -1) throw new Error('Invalid base32');
         value = (value << 5) | index;

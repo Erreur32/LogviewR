@@ -200,6 +200,26 @@ function initializeLogDailyStatsTable(database: Database.Database): void {
     addMachineToDailyStats(database);
 }
 
+/** Two-factor sign-in (v0.24.0), also added to the databases made before it */
+function addTwoFactorSchema(database: Database.Database): void {
+    // totp_secret: NULL = never set up. It only counts once
+    // totp_enabled_at is set, after a first code. session_salt: see twoFactorService.ts.
+    const userColumns = new Set((database.pragma('table_info(users)') as { name: string }[]).map((c) => c.name));
+    const twoFactorColumns = { totp_secret: 'TEXT', totp_enabled_at: 'INTEGER', totp_last_step: 'INTEGER', session_salt: 'TEXT' };
+    for (const [name, type] of Object.entries(twoFactorColumns)) {
+        if (!userColumns.has(name)) database.exec(`ALTER TABLE users ADD COLUMN ${name} ${type}`);
+    }
+    database.exec(`
+        CREATE TABLE IF NOT EXISTS recovery_codes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            code_hash TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_recovery_codes_user_id ON recovery_codes(user_id);
+    `);
+}
+
 /**
  * Initialize database schema (create tables if they don't exist)
  */
@@ -245,22 +265,7 @@ export function initializeDatabase(): void {
         }
     }
 
-    // Two-factor sign-in (v0.24.0). totp_secret: NULL = never set up. It only counts once
-    // totp_enabled_at is set, after a first code. session_salt: see twoFactorService.ts.
-    const userColumns = new Set((database.pragma('table_info(users)') as { name: string }[]).map((c) => c.name));
-    const twoFactorColumns = { totp_secret: 'TEXT', totp_enabled_at: 'INTEGER', totp_last_step: 'INTEGER', session_salt: 'TEXT' };
-    for (const [name, type] of Object.entries(twoFactorColumns)) {
-        if (!userColumns.has(name)) database.exec(`ALTER TABLE users ADD COLUMN ${name} ${type}`);
-    }
-    database.exec(`
-        CREATE TABLE IF NOT EXISTS recovery_codes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            code_hash TEXT NOT NULL,
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-        );
-        CREATE INDEX IF NOT EXISTS idx_recovery_codes_user_id ON recovery_codes(user_id);
-    `);
+    addTwoFactorSchema(database);
 
     // Plugin configurations table
     database.exec(`
