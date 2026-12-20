@@ -1,7 +1,7 @@
 /**
  * User authentication store
  * 
- * Handles user login/logout and JWT token management
+ * Handles user login/logout. The session itself is in a cookie that no script can read.
  * This is separate from the Freebox auth store
  */
 
@@ -10,6 +10,7 @@ import { create } from 'zustand';
 import { api } from '../api/client';
 import type { ApiResponse } from '../types/api';
 import { useFavoritesStore } from './favoritesStore';
+import { useNotificationStore } from './notificationStore';
 
 export interface User {
     id: number;
@@ -27,7 +28,6 @@ export interface User {
 
 /** Signed in, or with two-factor a challenge to send back with the code */
 interface LoginResponse {
-    token?: string;
     user?: User;
     challenge?: string;
 }
@@ -35,7 +35,6 @@ interface LoginResponse {
 interface UserAuthState {
     // State
     user: User | null;
-    token: string | null;
     isAuthenticated: boolean;
     isLoading: boolean;
     error: string | null;
@@ -49,32 +48,35 @@ interface UserAuthState {
     cancelCode: () => void;
     logout: () => void;
     checkAuth: () => Promise<void>;
-    getToken: () => string | null;
-    /** Replace the stored token (the server issues a new one after a password change) */
-    setToken: (token: string) => void;
     clearError: () => void;
 }
 
-// Store token in localStorage
-const TOKEN_KEY = 'dashboard_user_token';
+/** Says only that this browser signed in: without it, every visit of the login screen would ask the server in vain */
+const SIGNED_IN_KEY = 'logviewr_signed_in';
 
-const getStoredToken = (): string | null => {
-    if (typeof window === 'undefined') return null;
-    return localStorage.getItem(TOKEN_KEY);
+export const wasSignedIn = (): boolean => localStorage.getItem(SIGNED_IN_KEY) !== null;
+
+const rememberSignedIn = (): void => localStorage.setItem(SIGNED_IN_KEY, '1');
+const forgetSignedIn = (): void => localStorage.removeItem(SIGNED_IN_KEY);
+
+/** Until v0.24.1 the session was a token kept here, where any script could copy it: ended on the server, then forgotten */
+const endOldSession = (): void => {
+    const token = localStorage.getItem('dashboard_user_token');
+    if (!token) return;
+    localStorage.removeItem('dashboard_user_token');
+    fetch('/api/users/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => { /* ends when it expires */ });
 };
 
-const setStoredToken = (token: string | null): void => {
-    if (typeof window === 'undefined') return;
-    if (token) {
-        localStorage.setItem(TOKEN_KEY, token);
-    } else {
-        localStorage.removeItem(TOKEN_KEY);
-    }
+/** This browser shows nothing of the account any more */
+const signedOut = (set: (state: Partial<UserAuthState>) => void): void => {
+    forgetSignedIn();
+    // Favorites belong to the account: never show them to the next one
+    useFavoritesStore.getState().reset();
+    set({ user: null, isAuthenticated: false, error: null });
 };
 
 export const useUserAuthStore = create<UserAuthState>((set, get) => ({
     user: null,
-    token: getStoredToken(),
     isAuthenticated: false,
     isLoading: false,
     error: null,
@@ -86,18 +88,18 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
         try {
             const response = await api.post<LoginResponse>('/api/users/login', {
                 username,
-                password
+                password,
+                session: 'cookie'
             });
 
             if (response.success && response.result?.challenge) {
                 set({ challenge: response.result.challenge, isLoading: false });
                 return false;
             }
-            const { token, user } = response.result ?? {};
-            if (response.success && token && user) {
-                setStoredToken(token);
+            const user = response.result?.user;
+            if (response.success && user) {
+                rememberSignedIn();
                 set({
-                    token,
                     user,
                     isAuthenticated: true,
                     isLoading: false,
@@ -165,11 +167,11 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
 
     verifyCode: async (code: string) => {
         set({ isLoading: true, error: null });
-        const response = await api.post<LoginResponse>('/api/users/login/code', { challenge: get().challenge, code });
-        const { token, user } = response.result ?? {};
-        if (response.success && token && user) {
-            setStoredToken(token);
-            set({ token, user, isAuthenticated: true, isLoading: false, challenge: null });
+        const response = await api.post<LoginResponse>('/api/users/login/code', { challenge: get().challenge, code, session: 'cookie' });
+        const user = response.result?.user;
+        if (response.success && user) {
+            rememberSignedIn();
+            set({ user, isAuthenticated: true, isLoading: false, challenge: null });
             return true;
         }
         set({
@@ -184,69 +186,32 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
     cancelCode: () => set({ challenge: null, error: null }),
 
     logout: () => {
-        // Revoke the token server-side (best effort): clearing localStorage alone leaves a
-        // copied token valid until it expires. The request reads the token synchronously,
-        // before it is cleared below.
-        if (getStoredToken()) {
-            api.post('/api/users/logout').catch(() => { /* offline or already invalid */ });
+        // Only the server can end the session and remove its cookie: say so when it could not
+        if (get().isAuthenticated) {
+            void api.post('/api/users/logout').then((response) => {
+                if (response.success || response.error?.code === 'UNAUTHORIZED') return;
+                useNotificationStore.getState().addAction(i18n.t('apiErrors.logoutFailed'), false);
+            });
         }
-        setStoredToken(null);
-        // Favorites belong to the account: never show them to the next one
-        useFavoritesStore.getState().reset();
-        set({
-            user: null,
-            token: null,
-            isAuthenticated: false,
-            error: null
-        });
+        signedOut(set);
     },
 
     checkAuth: async () => {
-        const token = get().token || getStoredToken();
-        if (!token) {
+        endOldSession();
+        if (!wasSignedIn()) {
             set({ isAuthenticated: false, user: null });
             return;
         }
 
         set({ isLoading: true });
-
-        try {
-            const response = await api.get<User>('/api/users/me');
-            if (response.success && response.result) {
-                set({
-                    user: response.result,
-                    isAuthenticated: true,
-                    isLoading: false,
-                    error: null
-                });
-            } else {
-                // Token invalid, clear it
-                setStoredToken(null);
-                set({
-                    token: null,
-                    user: null,
-                    isAuthenticated: false,
-                    isLoading: false
-                });
-            }
-        } catch (error) {
-            setStoredToken(null);
-            set({
-                token: null,
-                user: null,
-                isAuthenticated: false,
-                isLoading: false
-            });
+        const response = await api.get<User>('/api/users/me');
+        if (response.success && response.result) {
+            set({ user: response.result, isAuthenticated: true, isLoading: false, error: null });
+            return;
         }
-    },
-
-    getToken: () => {
-        return get().token || getStoredToken();
-    },
-
-    setToken: (token: string) => {
-        setStoredToken(token);
-        set({ token });
+        // A server that restarts does not end the session: the next visit asks again
+        if (response.error?.code === 'UNAUTHORIZED') forgetSignedIn();
+        set({ user: null, isAuthenticated: false, isLoading: false });
     },
 
     clearError: () => {

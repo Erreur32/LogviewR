@@ -106,7 +106,11 @@ The QR code is drawn by LogviewR: the secret is never sent to another service. I
 |---|---|---|
 | **Session expiration delay** | 168 hours (7 days) | Lifetime of the login token, 1 to 168 hours. Stored in the database and wins over the `JWT_EXPIRES_IN` variable. Only new logins get the new value; open sessions keep their original expiry. |
 
-Logging out revokes the token on the server side.
+The browser keeps the session in a cookie that no script of the page can read (`HttpOnly`), so an injected script cannot carry it away. It is never sent in clear once you come through HTTPS (`Secure`), and LogviewR only accepts it from its own pages: another site, even on the same domain, gets 403 `CROSS_ORIGIN`. Until v0.24.1 the session was a token in the browser storage: it is ended at the first visit, and everyone signs in again once. Scripts keep their Bearer token, see [API.md](API.md#authentication).
+
+Over plain HTTP, a cookie is sent to every service of the same host name, whatever its port: prefer HTTPS with a name of its own for LogviewR.
+
+Logging out revokes the session on the server side.
 
 Since v0.17.9 every request also checks the account behind the token: the role is read from the database (a demotion applies at once), and a token stops working when its account is disabled or deleted, or when its password changes (the session that changed the password gets a fresh token; every other session is logged out). Open WebSockets re-check this every 30 seconds.
 
@@ -273,6 +277,7 @@ An old compose file with `cap_add: NET_ADMIN` or the fail2ban socket mount still
 | HTTP 403 on a log source or regex write | Admin only since v0.17.8. | Use an admin account. |
 | **JWT_SECRET too short** | `JWT_SECRET` is set to fewer than 32 characters. | Replace it in `.env` (`openssl rand -base64 32`), recreate the container. |
 | Everyone logged out after an update | `JWT_SECRET` changed (or the database with the generated secret was reset). | Expected; log in again. Keep the same `JWT_SECRET`. See [JWT_SECRET_FIX.md](JWT_SECRET_FIX.md). |
+| `CROSS_ORIGIN` on every action, over plain HTTP behind a proxy | The proxy does not pass on the address of the page, or drops its port. | Send `Host` with the port (`proxy_set_header Host $http_host;`), or use HTTPS. |
 | New session lifetime ignored | It applies to new logins only. | Log out and in again. |
 | Failed logins missing from `/api/security/audit` | Only successful logins and settings changes are stored there. | Read the server log (`Security` tag) or `/api/security/notifications`. |
 | A scanner keeps showing as **Suspicious** | Its IP is not excluded, or a range was entered. | Add its exact IP to **Excluded IPs**. |
@@ -280,7 +285,7 @@ An old compose file with `cap_add: NET_ADMIN` or the fail2ban socket mount still
 
 ## API
 
-All routes need a Bearer token. Full reference: [API.md](API.md).
+All routes need a session (cookie of the interface, or Bearer token). Full reference: [API.md](API.md).
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|

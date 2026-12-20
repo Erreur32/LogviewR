@@ -40,7 +40,7 @@ const AUTOCOMPLETE_CURRENT = ['current', 'password'].join('-');
 const AUTOCOMPLETE_NEW = ['new', 'password'].join('-');
 export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onLogout, onSettingsClick, onAdminClick, onUsersClick }) => {
   const { t } = useTranslation();
-  const { user: currentUser, checkAuth, setToken } = useUserAuthStore();
+  const { user: currentUser, checkAuth } = useUserAuthStore();
 
   // ── Profile state ────────────────────────────────────────────────────────
   const [username, setUsername]                   = useState('');
@@ -119,8 +119,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onBack, onLogout, onSe
         setSuccessMessage(t('account.updated'));
         setOldPassword(''); setNewPassword(''); setConfirmPassword('');
         setShowPasswordFields(false);
-        const fresh = (response.result as { token?: string } | undefined)?.token;
-        if (fresh) setToken(fresh);
         await checkAuth();
       } else {
         setError(response.error?.message || t('account.updateFailed'));

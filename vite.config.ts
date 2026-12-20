@@ -52,7 +52,7 @@ export default defineConfig({
         // In Docker dev: PORT=3003 (container), SERVER_PORT=3779 (host)
         // In npm dev: PORT=3005 or SERVER_PORT=3005 (same value)
         target: `http://127.0.0.1:${process.env.PORT || process.env.SERVER_PORT || '3005'}`,
-        changeOrigin: true,
+        changeOrigin: false, // the server compares this address with the one of the page (session cookie)
         secure: false,
         timeout: 180000, // 3 min for long-running requests (e.g. error-summary scanning many files)
         proxyTimeout: 180000,

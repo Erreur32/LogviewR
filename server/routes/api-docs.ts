@@ -52,15 +52,7 @@ const swaggerHTML = `
         ],
         layout: "StandaloneLayout",
         deepLinking: true,
-        tryItOutEnabled: true,
-        requestInterceptor: (request) => {
-          // Add JWT token if available
-          const token = localStorage.getItem('token');
-          if (token) {
-            request.headers['Authorization'] = 'Bearer ' + token;
-          }
-          return request;
-        }
+        tryItOutEnabled: true
       });
     };
   </script>

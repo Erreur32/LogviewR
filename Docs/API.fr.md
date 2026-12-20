@@ -16,9 +16,9 @@ Cette page liste toutes les routes HTTP du serveur LogviewR, regroupées par poi
 
 Toutes les routes sont servies par le serveur LogviewR, sous `/api/` (port `3005` en développement, même origine que l'interface web en production). Les WebSockets sont sous `/ws/`, le point d'accès MCP distant sous `/mcp`.
 
-### Authentification (JWT Bearer)
+### Authentification
 
-La plupart des routes demandent un JWT dans l'en-tête `Authorization` :
+La plupart des routes demandent une session. Les scripts et outils l'envoient sous forme de JWT dans l'en-tête `Authorization` :
 
 ```bash
 # 1. Connexion : le jeton est dans result.token
@@ -35,6 +35,7 @@ curl -s http://localhost:3005/api/users/me -H "Authorization: Bearer eyJ..."
 - Niveaux d'accès utilisés ci-dessous : **aucun** (public), **auth** (`requireAuth` : tout jeton valide), **admin** (`requireAuth` + `requireAdmin` : jeton d'un utilisateur admin).
 - Jeton absent ou invalide : HTTP 401 ; jeton non admin sur une route admin : HTTP 403.
 - Un WebSocket ne peut pas envoyer d'en-tête : passer le même JWT en `?token=<jwt>` (voir [WebSocket](#websocket)).
+- L'interface web utilise un cookie à la place (v0.25.0) : elle se connecte avec `"session": "cookie"` dans le corps de `/login` et `/login/code` ; la réponse ne contient alors pas de `token`, ni celles qui renouvellent une session. Le cookie (`__Host-logviewr_session` en HTTPS, `logviewr_session` en HTTP) est `HttpOnly` et `SameSite=Strict`, et ne compte que pour les requêtes faites par les pages de LogviewR : toute autre reçoit 403 `CROSS_ORIGIN`. Un jeton Bearer passe toujours en premier.
 - Le point d'accès MCP distant `/mcp` n'utilise **pas** le JWT : il prend un jeton d'accès MCP (`lvr_mcp_...`), voir [MCP](#point-daccès-mcp-json-rpc--mcp).
 
 ### Enveloppe de réponse
@@ -108,7 +109,7 @@ Limite de débit : limiteur en mémoire par IP et par route, valeurs dans le tab
 | POST | `/register` | aucun | 5 | Créer le premier compte (admin) ; 403 `REGISTRATION_CLOSED` dès qu'un compte existe (v0.17.9) |
 | POST | `/login` | aucun | 10 | Connexion, renvoie `{ token, user }`, ou `{ challenge }` pour un compte avec double authentification (v0.24.0) |
 | POST | `/login/code` | aucun | 10 | Seconde étape : `{ challenge, code }`, renvoie `{ token, user }`. Le défi dure 5 minutes ; 401 `CHALLENGE_EXPIRED` : retaper le mot de passe, 400 `INVALID_CODE` : code faux |
-| POST | `/logout` | auth | | Déconnexion (entrée d'audit) |
+| POST | `/logout` | auth | 30 | Déconnexion (entrée d'audit) |
 | GET | `/me` | auth | 30 | Utilisateur courant |
 | GET | `/` | admin | | Liste des utilisateurs |
 | GET | `/:id` | admin | | Un utilisateur |

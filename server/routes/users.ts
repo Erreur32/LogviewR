@@ -18,6 +18,7 @@ import { getClientIp } from '../utils/getClientIp.js';
 import { rateLimit } from '../utils/routeRateLimit.js';
 import { metricsCollector } from '../services/metricsCollector.js';
 import { CODE_MAX_LENGTH, parseLoginCredentials, textField } from '../utils/loginInput.js';
+import { clearSession, giveSession, wantsCookie } from '../utils/sessionCookie.js';
 import { issueWsTicket } from '../services/wsTicketService.js';
 
 const router = Router();
@@ -114,6 +115,7 @@ router.post('/login', rateLimit('login', 10, 60_000), asyncHandler(async (req, r
         throw createError('Username and password are required', 400, 'MISSING_CREDENTIALS');
     }
     const { username, password } = credentials;
+    const isCookie = wantsCookie(req);
 
     // Get client IP address (handles Docker/proxy headers)
     const clientIp = getClientIp(req);
@@ -145,11 +147,11 @@ router.post('/login', rateLimit('login', 10, 60_000), asyncHandler(async (req, r
         res.json({ success: true, result: { challenge: createChallenge(user.id, sessionFingerprint(user)) } });
         return;
     }
-    await signIn(req, res, user, attempt);
+    await signIn(req, res, user, attempt, isCookie);
 }));
 
 /** Every factor proven: opens the session, clears the failure counts, tells and logs it */
-async function signIn(req: Request, res: Response, user: User, attempt: Attempt): Promise<void> {
+async function signIn(req: Request, res: Response, user: User, attempt: Attempt, isCookie: boolean): Promise<void> {
     const clientIp = getClientIp(req);
     // New address for this user (compared with the one before this login)
     const isNewIp = Boolean(user.lastLoginIp) && user.lastLoginIp !== clientIp;
@@ -172,7 +174,7 @@ async function signIn(req: Request, res: Response, user: User, attempt: Attempt)
     res.json({
         success: true,
         result: {
-            token: result.token,
+            ...giveSession(req, res, result.token, isCookie),
             user: result.user,
             message: 'Login successful'
         }
@@ -181,6 +183,7 @@ async function signIn(req: Request, res: Response, user: User, attempt: Attempt)
 
 // POST /api/users/login/code - Second step with two-factor: a code from the app or a recovery code
 router.post('/login/code', rateLimit('loginCode', 10, 60_000), asyncHandler(async (req, res) => {
+    const isCookie = wantsCookie(req);
     const token = textField(req.body, 'challenge', 64);
     const code = textField(req.body, 'code', CODE_MAX_LENGTH);
     const challenge = token ? findChallenge(token) : null;
@@ -198,16 +201,13 @@ router.post('/login/code', rateLimit('loginCode', 10, 60_000), asyncHandler(asyn
         throw createError('Wrong or expired code', 400, 'INVALID_CODE');
     }
     endChallenge(token);
-    await signIn(req, res, user, attempt);
+    await signIn(req, res, user, attempt, isCookie);
 }));
 
 // POST /api/users/logout - Revoke current token
-router.post('/logout', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.substring(7);
-        authService.revokeToken(token);
-    }
+router.post('/logout', rateLimit('logout', 30, 60_000), requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
+    authService.revokeToken(req.session!.token);
+    if (req.session!.isCookie) clearSession(req, res);
 
     await loggingService.log({
         action: 'user.logout',
@@ -228,9 +228,7 @@ router.post('/logout', requireAuth, asyncHandler(async (req: AuthenticatedReques
 // POST /api/users/ws-ticket - single-use ticket (30 s) to open a WebSocket
 // without putting the session JWT in the URL
 router.post('/ws-ticket', rateLimit('wsTicket', 60, 60_000), requireAuth, (req: AuthenticatedRequest, res) => {
-    // requireAuth has already checked this Bearer header
-    const token = (req.headers.authorization ?? '').substring(7);
-    res.json({ success: true, result: { ticket: issueWsTicket(token) } });
+    res.json({ success: true, result: { ticket: issueWsTicket(req.session!.token) } });
 });
 
 // GET /api/users/me - Get current user info
@@ -413,8 +411,8 @@ router.put('/:id', rateLimit('update', 10, 60_000), requireAuth, asyncHandler(as
         result: {
             message: 'User updated successfully',
             user: userWithoutPassword,
-            // Own password changed: hand back a fresh token so this session stays open
-            ...(passwordChanged && isSelf ? { token: authService.issueToken(user) } : {})
+            // Own password changed: a fresh session, so that this one stays open
+            ...(passwordChanged && isSelf ? giveSession(req, res, authService.issueToken(user), req.session!.isCookie) : {})
         }
     });
 }), autoLog('user.update', 'user', (req) => req.params.id));

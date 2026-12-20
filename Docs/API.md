@@ -16,9 +16,9 @@ This page lists every HTTP route of the LogviewR server, grouped by mount path. 
 
 All routes live on the LogviewR server, under `/api/` (port `3005` in development, the same origin as the web UI in production). WebSocket paths live under `/ws/`, the remote MCP endpoint under `/mcp`.
 
-### Authentication (Bearer JWT)
+### Authentication
 
-Most routes need a JWT in the `Authorization` header:
+Most routes need a session. Scripts and tools send it as a JWT in the `Authorization` header:
 
 ```bash
 # 1. Log in: the token is in result.token
@@ -35,6 +35,7 @@ curl -s http://localhost:3005/api/users/me -H "Authorization: Bearer eyJ..."
 - Auth levels used below: **none** (public), **auth** (`requireAuth`: any valid token), **admin** (`requireAuth` + `requireAdmin`: token of an admin user).
 - A missing or invalid token gives HTTP 401, a non-admin token on an admin route gives HTTP 403.
 - WebSockets cannot send headers: pass the same JWT as `?token=<jwt>` (see [WebSocket](#websocket)).
+- The web interface uses a cookie instead (v0.25.0): it signs in with `"session": "cookie"` in the body of `/login` and `/login/code`, the answer then holds no `token`, and neither do the answers that renew a session. The cookie (`__Host-logviewr_session` over HTTPS, `logviewr_session` over HTTP) is `HttpOnly` and `SameSite=Strict`, and only counts for requests made by LogviewR's own pages: any other gets 403 `CROSS_ORIGIN`. A Bearer token always comes first.
 - The remote MCP endpoint `/mcp` does **not** use the JWT: it takes an MCP access token (`lvr_mcp_...`), see [MCP](#mcp-json-rpc-endpoint-mcp).
 
 ### Response envelope
@@ -108,7 +109,7 @@ Rate limit: in-memory limiter per IP and route, values in the table (requests pe
 | POST | `/register` | none | 5 | Create the first account (admin); 403 `REGISTRATION_CLOSED` once one exists (v0.17.9) |
 | POST | `/login` | none | 10 | Log in, returns `{ token, user }`, or `{ challenge }` for an account with two-factor sign-in (v0.24.0) |
 | POST | `/login/code` | none | 10 | Second step: `{ challenge, code }`, returns `{ token, user }`. The challenge lasts 5 minutes; 401 `CHALLENGE_EXPIRED` means the password must be typed again, 400 `INVALID_CODE` a wrong code |
-| POST | `/logout` | auth | | Log out (audit entry) |
+| POST | `/logout` | auth | 30 | Log out (audit entry) |
 | GET | `/me` | auth | 30 | Current user |
 | GET | `/` | admin | | List users |
 | GET | `/:id` | admin | | One user |

@@ -8,12 +8,11 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, ShieldCheck } from 'lucide-react';
 import { api } from '../api/client';
 import { useNotificationStore } from '../stores/notificationStore';
-import { useUserAuthStore } from '../stores/userAuthStore';
 import { FIELD_CLASS, SettingRow, SettingsCard } from './settings/SettingsUi';
 
 interface Status { enabled: boolean; recoveryCodesLeft: number; oldRecoveryCodes: boolean }
 interface Setup { secret: string; qrSvg: string }
-interface Changed { token?: string; recoveryCodes?: string[] }
+interface Changed { recoveryCodes?: string[] }
 
 const PRIMARY = 'px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-white text-sm font-medium transition-colors';
 const SECONDARY = 'px-4 py-1.5 border border-gray-700 hover:border-gray-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-gray-300 text-sm transition-colors';
@@ -23,7 +22,6 @@ const notify = (message: string, ok = true) => useNotificationStore.getState().a
 
 export const TwoFactorCard: React.FC = () => {
     const { t } = useTranslation();
-    const { setToken } = useUserAuthStore();
     const [status, setStatus] = useState<Status | null>(null);
     const [setup, setSetup] = useState<Setup | null>(null);
     const [codes, setCodes] = useState<string[] | null>(null);
@@ -62,11 +60,10 @@ export const TwoFactorCard: React.FC = () => {
         if (result) setSetup(result);
     };
 
-    /** The server ends the other sessions: this one goes on with the token it gives back */
+    /** The server ends the other sessions: this one goes on with the new cookie */
     const change = async (action: 'enable' | 'disable' | 'recovery-codes', message?: string) => {
         const result = await send<Changed>(action, { password, code });
         if (!result) return;
-        if (result.token) setToken(result.token);
         setSetup(null);
         setCodes(result.recoveryCodes ?? null);
         if (message) notify(message);

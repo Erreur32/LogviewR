@@ -1,11 +1,13 @@
 /**
  * Authentication middleware
  * 
- * Protects routes by verifying JWT tokens
+ * Protects routes by verifying the session: cookie of the interface, or Bearer token
  */
 
 import { Request, Response, NextFunction } from 'express';
 import { authService } from '../services/authService.js';
+import { clearSession, sentSession, type SentSession } from '../utils/sessionCookie.js';
+import type { ApiError } from './errorHandler.js';
 
 export interface AuthenticatedRequest extends Request {
     user?: {
@@ -13,6 +15,8 @@ export interface AuthenticatedRequest extends Request {
         username: string;
         role: 'admin' | 'user' | 'viewer';
     };
+    /** Set by requireAuth with the user */
+    session?: SentSession;
 }
 
 /**
@@ -24,10 +28,10 @@ export const requireAuth = async (
     res: Response,
     next: NextFunction
 ): Promise<void> => {
+    let session: SentSession | null = null;
     try {
-        // Get token from Authorization header
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        session = sentSession(req);
+        if (!session) {
             res.status(401).json({
                 success: false,
                 error: {
@@ -38,13 +42,18 @@ export const requireAuth = async (
             return;
         }
 
-        const token = authHeader.substring(7); // Remove 'Bearer ' prefix
-
         // Token + account state (exists, enabled, same password); role from the DB
-        req.user = await authService.authenticateSession(token);
+        req.user = await authService.authenticateSession(session.token);
+        req.session = session;
         next();
     } catch (error) {
-        const message = error instanceof Error ? error.message : 'Authentication failed';
+        const { message, code } = error instanceof Error ? error as ApiError : { message: 'Authentication failed', code: undefined };
+        if (code === 'CROSS_ORIGIN') {
+            res.status(403).json({ success: false, error: { code, message } });
+            return;
+        }
+        // Expired or revoked: the browser has no use for it any more
+        if (session?.isCookie) clearSession(req, res);
         res.status(401).json({
             success: false,
             error: {
@@ -99,10 +108,8 @@ export const optionalAuth = async (
     next: NextFunction
 ): Promise<void> => {
     try {
-        const authHeader = req.headers.authorization;
-        if (authHeader && authHeader.startsWith('Bearer ')) {
-            req.user = await authService.authenticateSession(authHeader.substring(7));
-        }
+        const session = sentSession(req);
+        if (session) req.user = await authService.authenticateSession(session.token);
     } catch {
         // Ignore errors for optional auth
     }

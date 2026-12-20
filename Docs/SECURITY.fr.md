@@ -106,7 +106,11 @@ Le QR code est dessiné par LogviewR : le secret n'est jamais envoyé à un autr
 |---|---|---|
 | **Délai d'expiration de session** | 168 heures (7 jours) | Durée de vie du jeton de connexion, de 1 à 168 heures. Stocké en base, il l'emporte sur la variable `JWT_EXPIRES_IN`. Seules les nouvelles connexions reçoivent la nouvelle valeur ; les sessions ouvertes gardent leur expiration d'origine. |
 
-La déconnexion révoque le jeton côté serveur.
+Le navigateur garde la session dans un cookie qu'aucun script de la page ne peut lire (`HttpOnly`) : un script injecté ne peut pas l'emporter. Il ne circule jamais en clair dès que vous passez par HTTPS (`Secure`), et LogviewR ne l'accepte que de ses propres pages : un autre site, même du même domaine, reçoit 403 `CROSS_ORIGIN`. Jusqu'à la v0.24.1, la session était un jeton dans le stockage du navigateur : il est annulé à la première visite, et chacun se reconnecte une fois. Les scripts gardent leur jeton Bearer, voir [API.fr.md](API.fr.md#authentification).
+
+En HTTP simple, un cookie est envoyé à tous les services du même nom d'hôte, quel que soit leur port : préférez HTTPS avec un nom propre à LogviewR.
+
+La déconnexion révoque la session côté serveur.
 
 Depuis la v0.17.9, chaque requête vérifie aussi le compte derrière le jeton : le rôle est lu en base (une rétrogradation s'applique tout de suite), et un jeton cesse de fonctionner quand son compte est désactivé ou supprimé, ou quand son mot de passe change (la session qui a changé le mot de passe reçoit un nouveau jeton ; toutes les autres sont déconnectées). Les WebSockets ouverts refont cette vérification toutes les 30 secondes.
 
@@ -271,6 +275,7 @@ Un ancien fichier compose avec `cap_add: NET_ADMIN` ou le montage du socket fail
 | HTTP 403 sur une écriture de source ou de regex | Réservé aux admins depuis la v0.17.8. | Utiliser un compte admin. |
 | **JWT_SECRET trop court** | `JWT_SECRET` fait moins de 32 caractères. | Le remplacer dans `.env` (`openssl rand -base64 32`), recréer le conteneur. |
 | Tout le monde déconnecté après une mise à jour | `JWT_SECRET` a changé (ou la base contenant le secret généré a été réinitialisée). | Normal ; se reconnecter. Garder le même `JWT_SECRET`. Voir [JWT_SECRET_FIX.fr.md](JWT_SECRET_FIX.fr.md). |
+| `CROSS_ORIGIN` à chaque action, en HTTP simple derrière un proxy | Le proxy ne transmet pas l'adresse de la page, ou en retire le port. | Envoyer `Host` avec le port (`proxy_set_header Host $http_host;`), ou passer en HTTPS. |
 | Nouvelle durée de session ignorée | Elle ne s'applique qu'aux nouvelles connexions. | Se déconnecter puis se reconnecter. |
 | Échecs de connexion absents de `/api/security/audit` | Seules les connexions réussies et les modifications de paramètres y sont stockées. | Lire le log du serveur (étiquette `Security`) ou `/api/security/notifications`. |
 | Un scanner reste marqué **Suspect** | Son IP n'est pas exclue, ou une plage a été saisie. | Ajouter son IP exacte dans **IP à exclure**. |
@@ -278,7 +283,7 @@ Un ancien fichier compose avec `cap_add: NET_ADMIN` ou le montage du socket fail
 
 ## API
 
-Toutes les routes demandent un jeton Bearer. Référence complète : [API.fr.md](API.fr.md).
+Toutes les routes demandent une session (cookie de l'interface, ou jeton Bearer). Référence complète : [API.fr.md](API.fr.md).
 
 | Méthode | Chemin | Auth | Rôle |
 |---|---|---|---|

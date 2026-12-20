@@ -40,7 +40,6 @@ import type {
     AnalyticsResponseTimeDistribution
 } from '../types/analytics';
 import { usePluginStore } from '../stores/pluginStore';
-import { useUserAuthStore } from '../stores/userAuthStore';
 import { usePolling } from '../hooks/usePolling';
 import {
     getCachedAnalytics,
@@ -137,7 +136,6 @@ function resolveCalendarWindowDays(timeRange: TimeRangeKey, customFrom: string, 
 export const LogAnalyticsPage: React.FC<LogAnalyticsPageProps> = ({ onBack }) => {
     const { t, i18n } = useTranslation();
     const { plugins } = usePluginStore();
-    const { token } = useUserAuthStore();
 
     const [pluginId, setPluginId] = useState<string>(DEFAULT_PLUGIN);
     const [machineId, setMachineId] = useState<string>(chosenMachineId);

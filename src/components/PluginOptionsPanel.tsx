@@ -659,10 +659,9 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         setNpmDbDetecting(true);
         setNpmDbDetect(null);
         try {
-            const token = localStorage.getItem('dashboard_user_token') ?? '';
             const res = await fetch('/api/plugins/npm/detect-db', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ basePath: bp }),
             });
             const data = await res.json();
@@ -687,10 +686,9 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         setNpmLayoutDetecting(true);
         setNpmLayoutDetect(null);
         try {
-            const token = localStorage.getItem('dashboard_user_token') ?? '';
             const res = await fetch('/api/plugins/npm/detect-layout', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path: root }),
             });
             const data = await res.json();
