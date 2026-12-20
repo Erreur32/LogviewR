@@ -56,10 +56,8 @@ const SIGNED_IN_KEY = 'logviewr_signed_in';
 
 export const wasSignedIn = (): boolean => localStorage.getItem(SIGNED_IN_KEY) !== null;
 
-const rememberSignedIn = (signedIn: boolean): void => {
-    if (signedIn) localStorage.setItem(SIGNED_IN_KEY, '1');
-    else localStorage.removeItem(SIGNED_IN_KEY);
-};
+const rememberSignedIn = (): void => localStorage.setItem(SIGNED_IN_KEY, '1');
+const forgetSignedIn = (): void => localStorage.removeItem(SIGNED_IN_KEY);
 
 /** Until v0.24.1 the session was a token kept here, where any script could copy it: ended on the server, then forgotten */
 const endOldSession = (): void => {
@@ -71,7 +69,7 @@ const endOldSession = (): void => {
 
 /** This browser shows nothing of the account any more */
 const signedOut = (set: (state: Partial<UserAuthState>) => void): void => {
-    rememberSignedIn(false);
+    forgetSignedIn();
     // Favorites belong to the account: never show them to the next one
     useFavoritesStore.getState().reset();
     set({ user: null, isAuthenticated: false, error: null });
@@ -100,7 +98,7 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
             }
             const user = response.result?.user;
             if (response.success && user) {
-                rememberSignedIn(true);
+                rememberSignedIn();
                 set({
                     user,
                     isAuthenticated: true,
@@ -172,7 +170,7 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
         const response = await api.post<LoginResponse>('/api/users/login/code', { challenge: get().challenge, code, session: 'cookie' });
         const user = response.result?.user;
         if (response.success && user) {
-            rememberSignedIn(true);
+            rememberSignedIn();
             set({ user, isAuthenticated: true, isLoading: false, challenge: null });
             return true;
         }
@@ -212,7 +210,7 @@ export const useUserAuthStore = create<UserAuthState>((set, get) => ({
             return;
         }
         // A server that restarts does not end the session: the next visit asks again
-        if (response.error?.code === 'UNAUTHORIZED') rememberSignedIn(false);
+        if (response.error?.code === 'UNAUTHORIZED') forgetSignedIn();
         set({ user: null, isAuthenticated: false, isLoading: false });
     },
 

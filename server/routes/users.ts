@@ -205,7 +205,7 @@ router.post('/login/code', rateLimit('loginCode', 10, 60_000), asyncHandler(asyn
 }));
 
 // POST /api/users/logout - Revoke current token
-router.post('/logout', requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
+router.post('/logout', rateLimit('logout', 30, 60_000), requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
     authService.revokeToken(req.session!.token);
     if (req.session!.isCookie) clearSession(req, res);
 

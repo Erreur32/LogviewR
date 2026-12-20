@@ -109,7 +109,7 @@ Rate limit: in-memory limiter per IP and route, values in the table (requests pe
 | POST | `/register` | none | 5 | Create the first account (admin); 403 `REGISTRATION_CLOSED` once one exists (v0.17.9) |
 | POST | `/login` | none | 10 | Log in, returns `{ token, user }`, or `{ challenge }` for an account with two-factor sign-in (v0.24.0) |
 | POST | `/login/code` | none | 10 | Second step: `{ challenge, code }`, returns `{ token, user }`. The challenge lasts 5 minutes; 401 `CHALLENGE_EXPIRED` means the password must be typed again, 400 `INVALID_CODE` a wrong code |
-| POST | `/logout` | auth | | Log out (audit entry) |
+| POST | `/logout` | auth | 30 | Log out (audit entry) |
 | GET | `/me` | auth | 30 | Current user |
 | GET | `/` | admin | | List users |
 | GET | `/:id` | admin | | One user |

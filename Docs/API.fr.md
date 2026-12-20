@@ -109,7 +109,7 @@ Limite de débit : limiteur en mémoire par IP et par route, valeurs dans le tab
 | POST | `/register` | aucun | 5 | Créer le premier compte (admin) ; 403 `REGISTRATION_CLOSED` dès qu'un compte existe (v0.17.9) |
 | POST | `/login` | aucun | 10 | Connexion, renvoie `{ token, user }`, ou `{ challenge }` pour un compte avec double authentification (v0.24.0) |
 | POST | `/login/code` | aucun | 10 | Seconde étape : `{ challenge, code }`, renvoie `{ token, user }`. Le défi dure 5 minutes ; 401 `CHALLENGE_EXPIRED` : retaper le mot de passe, 400 `INVALID_CODE` : code faux |
-| POST | `/logout` | auth | | Déconnexion (entrée d'audit) |
+| POST | `/logout` | auth | 30 | Déconnexion (entrée d'audit) |
 | GET | `/me` | auth | 30 | Utilisateur courant |
 | GET | `/` | admin | | Liste des utilisateurs |
 | GET | `/:id` | admin | | Un utilisateur |
