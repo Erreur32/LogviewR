@@ -4,7 +4,7 @@
 
 **Visualiseur de logs en temps réel et analyse de logs pour Apache, Nginx, Nginx Proxy Manager et les logs système,<br>avec une vue fail2ban en lecture seule via BanviewR.**
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.24.1-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.25.0-111827?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-111827?style=for-the-badge&logo=typescript&logoColor=60a5fa)
@@ -32,7 +32,7 @@
 | **Tableau de bord** | Statistiques par plugin, plus gros fichiers de logs, favoris ouverts en un clic, recherche dans tous les logs |
 | **fail2ban** | Vue en lecture seule via [BanviewR](Docs/BANVIEWR.fr.md) : bans, historique, menaces, panneau IP avec whois et passages dans les logs web |
 | **Intégrations** | Serveur MCP en lecture seule pour les agents IA, Prometheus, InfluxDB, MQTT / Home Assistant |
-| **Sécurité** | Authentification JWT avec rôles, double authentification, blocage des connexions, journal d'audit, hôte monté en lecture seule, ni root ni sudo dans le conteneur |
+| **Sécurité** | Rôles, session dans un cookie HttpOnly (jeton Bearer pour les scripts), double authentification, blocage des connexions, journal d'audit, hôte monté en lecture seule, ni root ni sudo dans le conteneur |
 
 ---
 

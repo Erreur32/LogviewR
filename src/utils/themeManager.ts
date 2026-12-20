@@ -4,6 +4,8 @@
  * Gère le changement de thème et la persistance dans localStorage
  */
 
+import { wasSignedIn } from '../stores/userAuthStore';
+
 export type Theme = 'dark' | 'glass' | 'modern' | 'nightly' | 'neon' | 'elegant' | 'full-animation';
 
 const THEME_STORAGE_KEY = 'logviewr_theme';
@@ -88,20 +90,15 @@ export const getCurrentTheme = (): Theme => {
   return DEFAULT_THEME;
 };
 
-let colorsLoadedForToken: string | null = null;
+let areColorsLoaded = false;
 
 /** Custom colors and card opacity saved on the server; defaults stay on any failure. */
-const loadServerColors = async (token: string): Promise<void> => {
+const loadServerColors = async (): Promise<void> => {
   try {
-    const response = await fetch('/api/settings/theme', {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      }
-    });
+    const response = await fetch('/api/settings/theme');
     if (!response.ok) {
       // 401/403/404: keep the default colors, retry on the next call
-      colorsLoadedForToken = null;
+      areColorsLoaded = false;
       return;
     }
     const data = await response.json();
@@ -115,7 +112,7 @@ const loadServerColors = async (token: string): Promise<void> => {
     }
   } catch (error) {
     // Server not ready yet: keep the default colors, retry on the next call
-    colorsLoadedForToken = null;
+    areColorsLoaded = false;
     if (import.meta.env.DEV) console.debug('[Theme] Custom colors not loaded:', error);
   }
 };
@@ -129,28 +126,13 @@ export const initTheme = async (): Promise<void> => {
   applyTheme(theme);
   applyCardOpacity(theme);
 
-  // Check if user is authenticated before making API call
-  // This prevents 401 errors in console when user is not logged in yet
-  let token: string | null = null;
-  try {
-    if (typeof window !== 'undefined') {
-      token = localStorage.getItem('dashboard_user_token');
-    }
-  } catch (error) {
-    // localStorage might not be available (e.g., in private mode)
-    return;
-  }
-  
-  // Only try to load custom colors if user is authenticated
-  // This prevents unnecessary 401 errors in console
-  if (!token) {
-    return;
-  }
-  // main.tsx and App (after login) both call initTheme: one server read per session token
-  if (token === colorsLoadedForToken) return;
-  colorsLoadedForToken = token;
+  // Not signed in yet: the server would refuse
+  if (!wasSignedIn()) return;
+  // main.tsx and App (after login) both call initTheme. The colors are those of the server, the same for every account
+  if (areColorsLoaded) return;
+  areColorsLoaded = true;
 
-  await loadServerColors(token);
+  await loadServerColors();
 };
 
 /**

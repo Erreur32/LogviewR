@@ -2286,6 +2286,7 @@
     "timeout": "La requête a expiré. Veuillez réessayer.",
     "aborted": "Requête annulée.",
     "login": "Erreur de connexion",
+    "logoutFailed": "Le serveur n'a pas confirmé la déconnexion : votre session y reste ouverte. Reconnectez-vous puis déconnectez-vous dès qu'il répond.",
     "badLogin": "Nom d'utilisateur ou mot de passe incorrect"
   },
   "account": {
@@ -2356,6 +2357,7 @@
     "TWO_FACTOR_OWN": "Désactivez votre propre double authentification depuis votre profil",
     "USERNAME_TOO_SHORT": "Le nom d'utilisateur doit contenir au moins 3 caractères",
     "TOO_MANY_SCANS": "Trop de statistiques en cours de calcul, réessayez dans un instant",
+    "CROSS_ORIGIN": "Requête refusée : elle ne vient pas de la page de LogviewR. Si vous passez par un proxy, il doit transmettre l'adresse et le port d'origine (en-tête Host).",
     "USERNAME_TOO_LONG": "Le nom d'utilisateur ne peut pas dépasser 30 caractères",
     "INVALID_USERNAME": "Le nom d'utilisateur ne peut contenir que des lettres, chiffres, _, . et -",
     "EMAIL_REQUIRED": "L'email est requis",

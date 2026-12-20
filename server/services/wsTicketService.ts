@@ -4,7 +4,7 @@
  * The browser WebSocket API cannot send an Authorization header, so the SPA
  * used to put its 7-day session JWT in the URL (?token=), where reverse-proxy
  * access logs could keep it. It now asks POST /api/users/ws-ticket (normal
- * Bearer auth) for a random ticket and opens the socket with ?ticket=: the
+ * session) for a random ticket and opens the socket with ?ticket=: the
  * ticket is valid 30 s and only once, so a copy found in a log is useless.
  */
 import { randomBytes } from 'node:crypto';

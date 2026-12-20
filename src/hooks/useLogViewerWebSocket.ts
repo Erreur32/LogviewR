@@ -9,10 +9,11 @@ import { useEffect, useRef, useCallback } from 'react';
 import { useLogViewerStore } from '../stores/logViewerStore.js';
 import type { LogEntry } from '../types/logViewer.js';
 import { api } from '../api/client.js';
+import { useUserAuthStore } from '../stores/userAuthStore.js';
 
-/** Single-use ticket (30 s) for the upgrade: the session JWT never goes into the WebSocket URL. */
+/** Single-use ticket (30 s) for the upgrade: the session never goes into the WebSocket URL. */
 async function fetchWsTicket(): Promise<string | null> {
-    if (!localStorage.getItem('dashboard_user_token')) return null;
+    if (!useUserAuthStore.getState().isAuthenticated) return null;
     const res = await api.post<{ ticket: string }>('/api/users/ws-ticket');
     return res.success && res.result?.ticket ? res.result.ticket : null;
 }

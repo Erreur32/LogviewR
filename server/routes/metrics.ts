@@ -140,7 +140,7 @@ router.get('/prometheus/audit', requireAuth, requireAdmin, asyncHandler(async (r
         try {
             const testUrl = `http://localhost:${config.port}/api/metrics/prometheus`;
             // The endpoint requires auth: reuse the admin's own session for the self-test
-            const response = await fetch(testUrl, { headers: { Authorization: req.headers.authorization ?? '' } });
+            const response = await fetch(testUrl, { headers: { Authorization: `Bearer ${req.session!.token}` } });
             
             if (response.ok) {
                 const content = await response.text();

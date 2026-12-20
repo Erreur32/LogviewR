@@ -5,6 +5,18 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2026-12-20
+
+### For users
+
+- **Sign in again once:** the session moves to a cookie that no script of the page can read, so an injected script can no longer copy it. The old one is ended at your first visit.
+- **Sign-out:** a message tells when the server could not confirm it. A restart of the server no longer signs you out.
+
+### Technical
+
+- `POST /api/users/login` and `/login/code` take `session: "cookie"`: the session goes in `__Host-logviewr_session` (HTTPS) or `logviewr_session` (HTTP), `HttpOnly`, `SameSite=Strict`, and the answer has no `token`. Nothing changes for scripts and their Bearer token.
+- The cookie only counts for requests of LogviewR's own pages (`Sec-Fetch-Site`, or `Origin` against the address asked): 403 `CROSS_ORIGIN` otherwise.
+
 ## [0.24.1] - 2026-12-20
 
 Fixes of a full security audit of v0.24.0. Nothing to change in your `docker-compose.yml`.

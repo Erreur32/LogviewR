@@ -2287,6 +2287,7 @@
     "timeout": "The request timed out. Please try again.",
     "aborted": "Request cancelled.",
     "login": "Login error",
+    "logoutFailed": "The server did not confirm the sign-out: your session is still open there. Sign in then sign out again once it answers.",
     "badLogin": "Wrong username or password"
   },
   "account": {
@@ -2357,6 +2358,7 @@
     "TWO_FACTOR_OWN": "Turn off your own two-factor sign-in from your profile",
     "USERNAME_TOO_SHORT": "Username must be at least 3 characters",
     "TOO_MANY_SCANS": "Too many statistics are being computed, try again in a moment",
+    "CROSS_ORIGIN": "Request refused: it does not come from the LogviewR page. Behind a proxy, the original address and port must be passed on (Host header).",
     "USERNAME_TOO_LONG": "Username cannot exceed 30 characters",
     "INVALID_USERNAME": "Username can only contain letters, digits, _, . and -",
     "EMAIL_REQUIRED": "Email is required",

@@ -13,7 +13,7 @@
  * its wrong codes count like the others. The code step of the sign-in itself is POST /api/users/login/code.
  */
 
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { asyncHandler, createError } from '../middleware/errorHandler.js';
 import { UserRepository, type User } from '../database/models/User.js';
@@ -24,6 +24,7 @@ import { enableTwoFactor, hasOldRecoveryCodes, recoveryCodesLeft, removeTwoFacto
 import { getClientIp } from '../utils/getClientIp.js';
 import { CODE_MAX_LENGTH, textField } from '../utils/loginInput.js';
 import { rateLimit } from '../utils/routeRateLimit.js';
+import { giveSession } from '../utils/sessionCookie.js';
 import { otpauthUri, qrSvg } from '../utils/totp.js';
 
 const router = Router();
@@ -87,8 +88,9 @@ const audit = (req: AuthenticatedRequest, action: string, resourceId: number) =>
         userAgent: req.get('user-agent') || undefined,
     });
 
-/** The other sessions have just ended: this one goes on with a new token */
-const freshToken = (userId: number) => authService.issueToken(UserRepository.findById(userId)!);
+/** The other sessions have just ended: this one goes on with a new one */
+const freshSession = (req: AuthenticatedRequest, res: Response, userId: number) =>
+    giveSession(req, res, authService.issueToken(UserRepository.findById(userId)!), req.session!.isCookie);
 
 router.get('/', asyncHandler(async (req: AuthenticatedRequest, res) => {
     const user = me(req);
@@ -115,7 +117,7 @@ router.post('/enable', asyncHandler(async (req: AuthenticatedRequest, res) => {
     }
     attempt.passed();
     await audit(req, 'user.two_factor.enable', user.id);
-    res.json({ success: true, result: { recoveryCodes, token: freshToken(user.id) } });
+    res.json({ success: true, result: { recoveryCodes, ...freshSession(req, res, user.id) } });
 }));
 
 router.post('/recovery-codes', asyncHandler(async (req: AuthenticatedRequest, res) => {
@@ -133,7 +135,7 @@ router.post('/disable', asyncHandler(async (req: AuthenticatedRequest, res) => {
     await proveBoth(req, user);
     removeTwoFactor(user.id);
     await audit(req, 'user.two_factor.disable', user.id);
-    res.json({ success: true, result: { token: freshToken(user.id) } });
+    res.json({ success: true, result: freshSession(req, res, user.id) });
 }));
 
 router.delete('/users/:id', requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {

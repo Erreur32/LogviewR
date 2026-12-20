@@ -28,18 +28,10 @@ class ApiClient {
   ): Promise<ApiResponse<T>> {
     const url = `${this.baseUrl}${endpoint}`;
 
-    // Get JWT token from localStorage for user authentication
-    let token: string | null = null;
-    if (typeof window !== 'undefined') {
-      token = localStorage.getItem('dashboard_user_token');
-    }
-
     const options: RequestInit = {
       method,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
+      // The session is in a cookie that the browser adds by itself (see server/utils/sessionCookie.ts)
+      headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
       ...init
     };
@@ -47,7 +39,7 @@ class ApiClient {
     try {
       // Log request for debugging (only in development)
       if (import.meta.env.DEV) {
-        // console.log(`[API] ${method} ${url}`, { body: body ? JSON.stringify(body).substring(0, 100) : 'none', hasToken: !!token }); // Debug only
+        // console.log(`[API] ${method} ${url}`, { body: body ? JSON.stringify(body).substring(0, 100) : 'none' }); // Debug only
       }
 
       const response = await fetch(url, options);
