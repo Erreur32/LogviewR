@@ -414,6 +414,7 @@ describe('logs of other machines', () => {
         await logAnalyticsRollupService.sync();
         assert.equal(count(), 1);
         remoteLogStore.receive(log, position, request('/late'), { log: 10_000, machine: 10_000 }); // the machine is back, two days later
+        assert.ok((await remoteLogStore.compressPastDays()).files > 0); // the day is read from its archive
         await logAnalyticsRollupService.sync();
         assert.equal(count(), 2);
         store(5); // part of its logs have been removed since

@@ -26,22 +26,33 @@ const kept = { days: setting('RECEIVER_RETENTION_DAYS', 30), bytesPerMachine: se
 RECEIVER_LIMITS.dayBytesPerMachine = kept.bytesPerMachine / 4;
 RECEIVER_LIMITS.freeDiskBytes = setting('RECEIVER_MIN_FREE_GB', 10) * GB;
 
-function clean(): void {
+let cleaning = false;
+
+async function clean(): Promise<void> {
+    if (cleaning) return; // the first compression of many days may outlast the interval
+    cleaning = true;
+    try {
+        const { files, saved } = await remoteLogStore.compressPastDays();
+        if (files > 0) console.log(`[Receiver] ${files} past days compressed (${Math.round(saved / 1024 / 1024)} MB saved)`);
+    } catch (error) {
+        console.error('[Receiver] Compression failed:', error);
+    }
     try {
         const { files, bytes } = remoteLogStore.prune(kept);
         if (files > 0) console.log(`[Receiver] ${files} old logs removed (${Math.round(bytes / 1024 / 1024)} MB)`);
     } catch (error) {
         console.error('[Receiver] Cleaning failed:', error);
     }
+    cleaning = false;
 }
-clean();
-setInterval(clean, CLEANING_MS).unref();
+setInterval(() => void clean(), CLEANING_MS).unref();
 
 const { key, cert, fingerprint } = loadReceiverTls();
 const server = createReceiver((handler) => createServer({ key, cert, minVersion: 'TLSv1.3', handshakeTimeout: 10_000 }, handler));
 
 server.listen(port, process.env.RECEIVER_HOST || '0.0.0.0', () => {
     console.log(`[Receiver] Listening on port ${port}, certificate ${fingerprint}`);
+    void clean();
 });
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

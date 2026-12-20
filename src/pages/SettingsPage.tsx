@@ -39,7 +39,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 export interface SettingsPageProps {
   onBack: () => void;
-  mode?: 'administration';
   /** Legacy `debug` is mapped to `info` via toAdminTab */
   initialAdminTab?: 'general' | 'users' | 'plugins' | 'security' | 'exporter' | 'theme' | 'info' | 'analysis' | 'database' | 'debug';
   initialSecuritySubTab?: 'users' | 'protection' | 'network' | 'logs';
@@ -67,7 +66,6 @@ function toAdminTab(value: string | null | undefined): AdminTab {
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   onBack,
-  mode,
   initialAdminTab = 'general',
   initialSecuritySubTab,
   onUsersClick,
@@ -156,7 +154,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <HeaderLogo onClick={onBack} />
           <div className="min-w-0 leading-tight">
             <h1 className="text-base font-bold text-theme-primary truncate">
-              {mode === 'administration' ? t('settings.administration') : t('settings.title')}
+              {t('settings.administration')}
             </h1>
             <p className="text-xs text-theme-secondary truncate">
               {t('settings.appManagement')}
@@ -181,8 +179,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
       <main className="max-w-[1920px] mx-auto px-4 py-6 pb-24">
         {/* Tabs */}
-        {mode === 'administration' ? (
-          <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-2">
+        <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-2">
             {adminTabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeAdminTab === tab.id;
@@ -251,16 +248,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               );
             })}
           </div>
-        ) : (
-          <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-2">
-           
-          </div>
-        )}
 
 
-        {/* Administration Mode Content */}
-        {mode === 'administration' && (
-          <>
             <div style={{ display: activeAdminTab === 'general' ? '' : 'none' }}>
               <GeneralSection />
             </div>
@@ -354,11 +343,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             {/* MCP Section */}
             {activeAdminTab === 'mcp' && <McpSection />}
-
-          </>
-        )}
-
- 
       </main>
     </div>
   );

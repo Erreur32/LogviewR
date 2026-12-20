@@ -104,6 +104,61 @@ describe('logReaderService follow mode', () => {
         assert.equal(watchers(), baseline);
     });
 
+    it('gives the lines still written to the renamed file, before and after the new one exists', async () => {
+        const { file, seen, stop } = await followNewFile('busy.log');
+        const old = fs.openSync(file, 'a'); // what a web server does until it is told to reopen its log
+        try {
+            fs.writeSync(old, 'before\n');
+            await until(() => seen.length >= 1);
+            fs.renameSync(file, `${file}.1`);
+            fs.writeSync(old, 'renamed 1\n');
+            fs.writeFileSync(file, '');
+            await until(() => seen.length >= 2);
+            fs.writeSync(old, 'renamed 2\n');
+            await until(() => seen.length >= 3);
+            fs.appendFileSync(file, 'new\n');
+            await until(() => seen.length >= 4);
+            assert.deepEqual(seen, ['before', 'renamed 1', 'renamed 2', 'new']);
+        } finally {
+            fs.closeSync(old);
+            await stop();
+        }
+        const open = (): string[] => fs.readdirSync('/proc/self/fd').map((fd) => { try { return fs.readlinkSync(`/proc/self/fd/${fd}`); } catch { return ''; } });
+        const isOpen = (): boolean => open().some((target) => target.includes('busy.log'));
+        await until(() => !isOpen());
+        assert.ok(!isOpen(), 'both files are closed');
+    });
+
+    it('gives a line once it is whole, also one cut inside a character', async () => {
+        const { file, seen, stop } = await followNewFile('partial.log');
+        try {
+            const bytes = Buffer.from('caf\u00e9 au lait\n');
+            fs.appendFileSync(file, bytes.subarray(0, 4));
+            await sleep(150);
+            assert.deepEqual(seen, []);
+            fs.appendFileSync(file, bytes.subarray(4));
+            await until(() => seen.length >= 1);
+            assert.deepEqual(seen, ['caf\u00e9 au lait']);
+        } finally {
+            await stop();
+        }
+    });
+
+    it('goes on after the file is emptied in place (copytruncate)', async () => {
+        const { file, seen, stop } = await followNewFile('emptied.log');
+        try {
+            fs.appendFileSync(file, 'a long first line\n');
+            await until(() => seen.length >= 1);
+            fs.truncateSync(file, 0);
+            await sleep(100);
+            fs.appendFileSync(file, 'next\n');
+            await until(() => seen.length >= 2);
+            assert.deepEqual(seen, ['a long first line', 'next']);
+        } finally {
+            await stop();
+        }
+    });
+
     it('stops with an error when the file is replaced by a link to a file that is not allowed', async () => {
         const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'logviewr-outside-'));
         const root = fs.realpathSync(dir) + '/';

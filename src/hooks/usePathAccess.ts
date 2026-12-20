@@ -13,13 +13,13 @@ export interface PathAccess {
 
 const EMPTY: PathAccess = { files: {}, dirs: {} };
 
-export function usePathAccess(files: string[], dirs: string[], enabled = true): PathAccess {
+export function usePathAccess(pluginId: string, files: string[], dirs: string[], enabled = true): PathAccess {
     const [status, setStatus] = useState<PathAccess>(EMPTY);
-    const key = JSON.stringify([files, dirs]);
+    const key = JSON.stringify([files, dirs, pluginId]);
 
     useEffect(() => {
-        const [f, d] = JSON.parse(key) as [string[], string[]];
-        const wanted = { files: f.filter(p => p.startsWith('/')), dirs: d.filter(p => p.startsWith('/')) };
+        const [f, d, id] = JSON.parse(key) as [string[], string[], string];
+        const wanted = { files: f.filter(p => p.startsWith('/')), dirs: d.filter(p => p.startsWith('/')), pluginId: id };
         if (!enabled || (wanted.files.length === 0 && wanted.dirs.length === 0)) {
             setStatus(EMPTY);
             return;

@@ -4,39 +4,23 @@
  * Handles user CRUD operations and authentication
  */
 
-import { Router } from 'express';
-import expressRateLimit from 'express-rate-limit';
-import { authService } from '../services/authService.js';
-import { UserRepository, type CreateUserInput, type UpdateUserInput } from '../database/models/User.js';
+import { Router, type Request, type Response } from 'express';
+import { authService, sessionFingerprint } from '../services/authService.js';
+import { UserRepository, type UpdateUserInput, type User } from '../database/models/User.js';
 import { loggingService } from '../services/loggingService.js';
 import { asyncHandler, createError } from '../middleware/errorHandler.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { autoLog } from '../middleware/loggingMiddleware.js';
-import { bruteForceProtection, userLockKey, ipLockKey } from '../services/bruteForceProtection.js';
+import { assertCodeUnlocked, beginCode, beginLogin, proveCode, type Attempt } from '../services/loginGuard.js';
+import { createChallenge, endChallenge, failChallenge, findChallenge } from '../services/twoFactorService.js';
 import { securityNotificationService } from '../services/securityNotificationService.js';
 import { getClientIp } from '../utils/getClientIp.js';
-import { resolveClientIp } from '../utils/clientIp.js';
+import { rateLimit } from '../utils/routeRateLimit.js';
 import { metricsCollector } from '../services/metricsCollector.js';
-import { parseLoginCredentials } from '../utils/loginInput.js';
+import { CODE_MAX_LENGTH, parseLoginCredentials, textField } from '../utils/loginInput.js';
 import { issueWsTicket } from '../services/wsTicketService.js';
 
 const router = Router();
-
-// ── Rate limiters for the users endpoints ─────────────────────────────────────
-// express-rate-limit keyed by a fixed route name + the spoof-resistant client IP: the key never
-// depends on the request path (an attacker could otherwise grow the store with one entry per URL)
-// and expired entries are evicted by the library's store.
-function rateLimit(name: string, maxReq: number, windowMs: number) {
-    return expressRateLimit({
-        windowMs,
-        limit: maxReq,
-        standardHeaders: 'draft-7',
-        legacyHeaders: false,
-        keyGenerator: (req) => `${name}:${resolveClientIp(req)}`,
-        validate: { trustProxy: false, keyGeneratorIpFallback: false },
-        message: { success: false, error: { code: 'RATE_LIMITED', message: 'Too many requests, please try again later' } },
-    });
-}
 
 /** Why a value is refused: the interface translates the code (serverErrors in the locales) */
 interface Refusal { code: string; message: string }
@@ -134,119 +118,87 @@ router.post('/login', rateLimit('login', 10, 60_000), asyncHandler(async (req, r
     // Get client IP address (handles Docker/proxy headers)
     const clientIp = getClientIp(req);
 
-    // Read before login() updates it: last address this account signed in from
-    const knownUser = UserRepository.findByUsername(username);
-    const lastIp = knownUser?.lastLoginIp;
-    const userKey = userLockKey(username);
-    const ipKey = clientIp ? ipLockKey(clientIp) : undefined;
+    const attempt = await beginLogin(username, UserRepository.findByUsername(username), clientIp);
 
-    // Check brute force protection for username. The address the account last signed in from
-    // is not held back by a username lock (only by its own IP lock): otherwise anyone could keep
-    // the admin locked out just by failing logins with that username.
-    if (bruteForceProtection.isBlocked(userKey) && !(clientIp && lastIp && clientIp === lastIp)) {
-        metricsCollector.recordAuthLogin('blocked');
-        const remainingTime = bruteForceProtection.getRemainingLockoutTime(userKey);
-        await securityNotificationService.notifyBlockedLogin(
-            username,
-            clientIp,
-            `Account temporarily locked. Try again in ${Math.ceil(remainingTime / 60)} minutes.`
-        );
-        throw createError(
-            `Too many failed login attempts. Please try again in ${Math.ceil(remainingTime / 60)} minutes.`,
-            429,
-            'ACCOUNT_LOCKED',
-            { minutes: Math.ceil(remainingTime / 60) }
-        );
-    }
-
-    // Check brute force protection for IP address
-    if (clientIp && ipKey && bruteForceProtection.isBlocked(ipKey)) {
-        metricsCollector.recordIpBlocked();
-        const remainingTime = bruteForceProtection.getRemainingLockoutTime(ipKey);
-        await securityNotificationService.notifyIpBlocked(
-            clientIp,
-            'Too many failed login attempts',
-            Math.ceil(remainingTime / 60)
-        );
-        throw createError(
-            `IP address blocked due to too many failed attempts. Please try again in ${Math.ceil(remainingTime / 60)} minutes.`,
-            429,
-            'IP_BLOCKED',
-            { minutes: Math.ceil(remainingTime / 60) }
-        );
-    }
-
+    let user: User;
     try {
-        // Attempt login
-        const result = await authService.login(username, password, clientIp);
+        user = await authService.checkCredentials(username, password);
+    } catch (error) {
+        await attempt.failed();
+        throw error;
+    }
 
-        // Success - reset brute force counters
-        bruteForceProtection.recordSuccessfulAttempt(userKey);
-        if (ipKey) {
-            bruteForceProtection.recordSuccessfulAttempt(ipKey);
-        }
-
-        // New address for this user (compared with the one before this login)
-        const isNewIp = Boolean(lastIp) && lastIp !== clientIp;
-
-        // Record metrics (aggregated, no username)
-        metricsCollector.recordAuthLogin('success');
-
-        // Notify successful login
-        await securityNotificationService.notifySuccessfulLogin(
-            result.user.id,
-            result.user.username,
-            clientIp,
-            isNewIp
-        );
-
-        // Log login
+    // Two-factor: the password alone opens nothing and clears no failure count, the code comes next
+    if (user.totp) {
+        attempt.passed();
+        await assertCodeUnlocked(user, clientIp);
+        // Kept in the log: never followed by a sign-in, it means that someone else has the password
         await loggingService.log({
-            action: 'user.login',
+            action: 'user.login.code_pending',
             resource: 'user',
-            resourceId: result.user.id.toString(),
-            username: result.user.username,
+            resourceId: user.id.toString(),
+            username: user.username,
             ipAddress: clientIp,
             userAgent: req.get('user-agent') || undefined,
             level: 'info'
         });
-
-        res.json({
-            success: true,
-            result: {
-                token: result.token,
-                user: result.user,
-                message: 'Login successful'
-            }
-        });
-    } catch (error) {
-        // Login failed - record failed attempt
-        const wasBlocked = bruteForceProtection.recordFailedAttempt(userKey, clientIp);
-        const stats = bruteForceProtection.getStats(userKey);
-        
-        await securityNotificationService.notifyFailedLogin(
-            username,
-            clientIp,
-            stats.count
-        );
-
-        // Also record IP-based attempt
-        if (ipKey) {
-            bruteForceProtection.recordFailedAttempt(ipKey, clientIp);
-        }
-
-        // If account is now blocked, notify
-        if (wasBlocked) {
-            await securityNotificationService.notifyBlockedLogin(
-                username,
-                clientIp,
-                `Account locked after ${stats.count} failed attempts`
-            );
-        }
-
-        // Re-throw the original error
-        throw error;
+        res.json({ success: true, result: { challenge: createChallenge(user.id, sessionFingerprint(user)) } });
+        return;
     }
+    await signIn(req, res, user, attempt);
+}));
+
+/** Every factor proven: opens the session, clears the failure counts, tells and logs it */
+async function signIn(req: Request, res: Response, user: User, attempt: Attempt): Promise<void> {
+    const clientIp = getClientIp(req);
+    // New address for this user (compared with the one before this login)
+    const isNewIp = Boolean(user.lastLoginIp) && user.lastLoginIp !== clientIp;
+    const result = authService.openSession(user, clientIp);
+    attempt.signedIn();
+
+    // Record metrics (aggregated, no username)
+    metricsCollector.recordAuthLogin('success');
+    await securityNotificationService.notifySuccessfulLogin(user.id, user.username, clientIp, isNewIp);
+    await loggingService.log({
+        action: 'user.login',
+        resource: 'user',
+        resourceId: user.id.toString(),
+        username: user.username,
+        ipAddress: clientIp,
+        userAgent: req.get('user-agent') || undefined,
+        level: 'info'
+    });
+
+    res.json({
+        success: true,
+        result: {
+            token: result.token,
+            user: result.user,
+            message: 'Login successful'
+        }
+    });
+}
+
+// POST /api/users/login/code - Second step with two-factor: a code from the app or a recovery code
+router.post('/login/code', rateLimit('loginCode', 10, 60_000), asyncHandler(async (req, res) => {
+    const token = textField(req.body, 'challenge', 64);
+    const code = textField(req.body, 'code', CODE_MAX_LENGTH);
+    const challenge = token ? findChallenge(token) : null;
+    const user = challenge ? UserRepository.findById(challenge.userId) : null;
+    // Password changed, two-factor removed or account disabled since the password was typed
+    const stillValid = user?.enabled && user.totp && challenge?.fingerprint === sessionFingerprint(user);
+    if (!token || !user || !stillValid) {
+        throw createError('Sign-in expired, type your password again', 401, 'CHALLENGE_EXPIRED');
+    }
+    const clientIp = getClientIp(req);
+    const attempt = await beginCode(user, clientIp);
+    if (!code || !proveCode(user.id, code, attempt)) {
+        failChallenge(token);
+        await attempt.failed();
+        throw createError('Wrong or expired code', 400, 'INVALID_CODE');
+    }
+    endChallenge(token);
+    await signIn(req, res, user, attempt);
 }));
 
 // POST /api/users/logout - Revoke current token
@@ -372,6 +324,21 @@ router.post('/', requireAuth, requireAdmin, asyncHandler(async (req: Authenticat
     });
 }), autoLog('user.create', 'user'));
 
+/** The current password counts like a sign-in: a session left open must not be enough to guess it */
+async function changePassword(req: AuthenticatedRequest, userId: number): Promise<void> {
+    const account = UserRepository.findById(userId);
+    if (!account) throw createError('User not found', 404, 'USER_NOT_FOUND');
+    const attempt = await beginCode(account, getClientIp(req));
+    try {
+        await authService.changePassword(userId, textField(req.body, 'oldPassword', 72) ?? '', req.body.password);
+    } catch (error) {
+        if ((error as { code?: string }).code === 'WRONG_PASSWORD') await attempt.failed();
+        else attempt.passed();
+        throw error;
+    }
+    attempt.passed();
+}
+
 // PUT /api/users/:id - Update user (admin only, or self for non-sensitive fields)
 router.put('/:id', rateLimit('update', 10, 60_000), requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
     const userId = Number.parseInt(req.params.id, 10);
@@ -419,7 +386,7 @@ router.put('/:id', rateLimit('update', 10, 60_000), requireAuth, asyncHandler(as
     let passwordChanged = false;
     if (req.body.password && req.body.oldPassword) {
         refuse(validatePassword(req.body.password));
-        await authService.changePassword(userId, req.body.oldPassword, req.body.password);
+        await changePassword(req, userId);
         passwordChanged = true;
     }
 

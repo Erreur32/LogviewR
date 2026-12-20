@@ -89,6 +89,19 @@ export function canonicalizeIp(ip: string): string | null {
 }
 
 /**
+ * What one client holds: its IPv4 address, or its IPv6 /64, where it can change address at will.
+ * The text is kept as is when it is not an address.
+ */
+export function clientNetwork(ip: string): string {
+    const clean = canonicalizeIp(ip);
+    if (clean === null) return ip;
+    const big = clean.includes(':') ? ipv6ToBigInt(clean) : null;
+    if (big === null) return clean;
+    const groups = [112n, 96n, 80n, 64n].map((shift) => ((big >> shift) & 0xffffn).toString(16));
+    return `${compressIpv6([...groups, '0', '0', '0', '0'])}/64`;
+}
+
+/**
  * RFC 5952 text form: the longest run of
  * two or more zero groups, the first one on a tie, becomes '::'.
  */

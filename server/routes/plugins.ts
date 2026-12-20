@@ -4,6 +4,7 @@
  * Handles plugin configuration, enabling/disabling, and stats retrieval
  */
 
+import { isReplacedPath } from '../services/listedFileTargets.js';
 import { checkLogFileAccess, checkLogDirAccess, type LogFileAccess, type LogDirAccess } from '../services/logFileAccess.js';
 import { resolveClientIp } from '../utils/clientIp.js';
 import { Router } from 'express';
@@ -462,8 +463,9 @@ router.post('/:id/test', requireAuth, requireAdmin, asyncHandler(async (req: Aut
 
 // POST /api/plugins/path-status: can LogviewR open these paths? Used by the plugin settings to warn
 // at once (and keep warning) when a logs folder or a hand-added file cannot be read.
-// Body: { files?: string[], dirs?: string[] } (absolute host paths, at most 100 each).
-// Returns: { files: { [path]: status }, dirs: { [path]: status } }; 'outside' = not under an allowed root.
+// Body: { files?: string[], dirs?: string[], pluginId?: string } (absolute host paths, at most 100 each).
+// Returns: { files: { [path]: status }, dirs: { [path]: status } }; 'outside' = not under an allowed root,
+// 'replaced' = chosen for this plugin, but it leads elsewhere since (see listedFileTargets.ts).
 const PATH_STATUS_MAX = 100;
 function pathList(v: unknown): string[] {
     if (v === undefined) return [];
@@ -474,16 +476,19 @@ function pathList(v: unknown): string[] {
 }
 const statusTarget = (p: string): string | null => (path.isAbsolute(p) && !p.includes('\0') ? containedHostPath(p) : null);
 router.post('/path-status', npmRouteRateLimit, requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
-    const body = (req.body ?? {}) as { files?: unknown; dirs?: unknown };
-    const files: Record<string, LogFileAccess | 'outside'> = {};
-    const dirs: Record<string, LogDirAccess | 'outside'> = {};
+    const body = (req.body ?? {}) as { files?: unknown; dirs?: unknown; pluginId?: unknown };
+    const files: Record<string, LogFileAccess | 'outside' | 'replaced'> = {};
+    const dirs: Record<string, LogDirAccess | 'outside' | 'replaced'> = {};
+    const replaced = (p: string): boolean => typeof body.pluginId === 'string' && isReplacedPath(body.pluginId, p);
     for (const p of pathList(body.files)) {
         const target = statusTarget(p);
-        files[p] = target === null ? 'outside' : await checkLogFileAccess(target);
+        if (replaced(p)) files[p] = 'replaced';
+        else files[p] = target === null ? 'outside' : await checkLogFileAccess(target);
     }
     for (const p of pathList(body.dirs)) {
         const target = statusTarget(p);
-        dirs[p] = target === null ? 'outside' : await checkLogDirAccess(target);
+        if (replaced(p)) dirs[p] = 'replaced';
+        else dirs[p] = target === null ? 'outside' : await checkLogDirAccess(target);
     }
     res.json({ success: true, result: { files, dirs } });
 }));

@@ -1,6 +1,6 @@
 /**
  * Logs received from other machines, kept under the data directory:
- * <data>/remote/<machine>/<stream>/<day>.log
+ * <data>/remote/<machine>/<stream>/<day>.log, then <day>.log.gz once the day is over
  *
  * The rest of LogviewR names such a log by a reference, /@remote/<machine>/<stream>/<name>.<day>,
  * used wherever a local log uses its path: it ends like a rotated log (access.log.20261219). Ids
@@ -11,6 +11,8 @@
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
 import { getRemoteDatabase, remoteLogsDirectory } from '../database/remoteDatabase.js';
 
 /** Stands for the machine LogviewR runs on, which has no row in `machines` */
@@ -49,6 +51,11 @@ const ORIGIN_PATH_RE = /^(?:\/[\w.@+-]+)+$/;
 const ORIGIN_PATH_MAX_CHARS = 512;
 const ID_RE = /^[0-9a-f]{16}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_FILE_RE = /^(\d{4}-\d{2}-\d{2})\.log(?:\.gz)?$/;
+const ARCHIVE_RE = /\/[0-9a-f]{16}\/[0-9a-f]{16}\/\d{4}-\d{2}-\d{2}\.log\.gz$/;
+/** Being compressed: not a log yet */
+const UNFINISHED = '.new';
+const DAY_MS = 24 * 60 * 60_000;
 
 const MAX_STREAMS_PER_MACHINE = 200;
 /** A machine silent for longer may send lines of days already counted when it is back */
@@ -69,6 +76,14 @@ export const machineLogKey = (machineId: string, originPath: string): string => 
 
 /** Machine of a log received from another one, undefined for a log of this machine */
 export const senderOf = (ref: string): string | undefined => REF_RE.exec(ref)?.[1];
+
+/**
+ * Past day of a received log, on disk. LogviewR compressed it itself: it is read whatever the
+ * "read compressed files" setting of the plugin, which is about the rotated logs of this machine.
+ */
+export const isReceivedArchive = (file: string): boolean => ARCHIVE_RE.test(file);
+
+const utcDay = (date: Date): string => date.toISOString().slice(0, 10);
 
 export function isRemoteRef(filePath: string): boolean {
     return filePath.startsWith(REF_PREFIX);
@@ -157,8 +172,8 @@ class RemoteLogStore {
         const stream = match && this.findStream(match[2]);
         if (!stream) return null;
         const day = `${match[4]}-${match[5]}-${match[6]}`;
-        const next = this.daysOf(stream.machineId, stream.id).filter((stored) => stored > day).at(-1);
-        return next ? buildRef(stream.machineId, stream.id, stream.originPath, next) : null;
+        const next = this.daysOf(stream.machineId, stream.id).reverse().find((stored) => stored.day > day);
+        return next ? buildRef(stream.machineId, stream.id, stream.originPath, next.day) : null;
     }
 
     /** Machine that sent the log of a reference; undefined for a log of this machine. */
@@ -176,8 +191,8 @@ class RemoteLogStore {
         const streams = getRemoteDatabase()
             .prepare('SELECT id, machine_id AS machineId, plugin_id AS pluginId, log_type AS logType, origin_path AS originPath FROM remote_streams WHERE machine_id = ? AND plugin_id = ? ORDER BY origin_path')
             .all(sender, pluginId) as RemoteStream[];
-        return streams.flatMap(({ id, machineId, logType, originPath }) => this.daysOf(machineId, id).map((day) => {
-            const { size = 0, mtime = new Date(0) } = fs.lstatSync(this.fileOf(machineId, id, day), { throwIfNoEntry: false }) ?? {}; // the receiver may be removing it
+        return streams.flatMap(({ id, machineId, logType, originPath }) => this.daysOf(machineId, id).map(({ day, file }) => {
+            const { size = 0, mtime = new Date(0) } = fs.lstatSync(file, { throwIfNoEntry: false }) ?? {}; // the receiver may be removing it
             return { path: buildRef(machineId, id, originPath, day), originPath, type: logType, size, modified: mtime };
         }));
     }
@@ -209,21 +224,20 @@ class RemoteLogStore {
         if (!this.findMachine(id)) throw new Error(`Unknown machine: ${id}`);
         const directory = directoryOf(id);
         getRemoteDatabase().prepare('DELETE FROM machines WHERE id = ?').run(id);
-        fs.rmSync(directory, { recursive: true, force: true });
+        fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 }); // the receiver may be compressing there
     }
 
     /** Removes the days that are too old, then the oldest ones of a machine that takes too much room. Today stays. */
     prune(limits: { days: number; bytesPerMachine: number }, now = new Date()): { files: number; bytes: number } {
-        const dayOf = (date: Date): string => date.toISOString().slice(0, 10);
-        const today = dayOf(now);
-        const oldest = dayOf(new Date(now.getTime() - limits.days * 24 * 60 * 60_000));
+        const today = utcDay(now);
+        const oldest = utcDay(new Date(now.getTime() - limits.days * DAY_MS));
         const removed = { files: 0, bytes: 0 };
         for (const { id } of this.listMachines()) {
             const files = this.dayFilesOf(id).sort((a, b) => a.day.localeCompare(b.day));
             let total = files.reduce((sum, file) => sum + file.size, 0);
-            for (const { streamId, day, size } of files) {
+            for (const { file, day, size } of files) {
                 if (day >= today || (day >= oldest && total <= limits.bytesPerMachine)) break;
-                fs.rmSync(this.fileOf(id, streamId, day), { force: true });
+                fs.rmSync(file, { force: true });
                 total -= size;
                 removed.files++;
                 removed.bytes += size;
@@ -231,6 +245,60 @@ class RemoteLogStore {
             this.forgetSilentStreams(id, oldest);
         }
         return removed;
+    }
+
+    /**
+     * Compresses the days that are over. Left as they are: today and yesterday (statistics still
+     * read them), and the newest day of each log, which may be followed live.
+     */
+    async compressPastDays(now = new Date()): Promise<{ files: number; saved: number }> {
+        const yesterday = utcDay(new Date(now.getTime() - DAY_MS));
+        const done = { files: 0, saved: 0 };
+        for (const { id } of this.listMachines()) {
+            for (const streamId of this.streamIdsOf(id)) {
+                this.removeUnfinished(directoryOf(id, streamId));
+                const [, ...older] = this.daysOf(id, streamId);
+                for (const { day, file } of older) {
+                    if (day >= yesterday || file.endsWith('.gz')) continue;
+                    const saved = await this.compress(file);
+                    if (saved === null) continue;
+                    done.files++;
+                    done.saved += saved;
+                }
+            }
+        }
+        return done;
+    }
+
+    /** Left by a stop in the middle of a compression */
+    private removeUnfinished(directory: string): void {
+        if (!fs.existsSync(directory)) return;
+        for (const name of fs.readdirSync(directory)) {
+            if (name.endsWith(UNFINISHED)) fs.rmSync(path.join(directory, name), { force: true });
+        }
+    }
+
+    /** Room saved, or null when the log was removed meanwhile. Whole under its name, or not there. */
+    private async compress(file: string): Promise<number | null> {
+        const archive = `${file}.gz`;
+        const unfinished = archive + UNFINISHED;
+        try {
+            const { size, atime, mtime } = fs.lstatSync(file);
+            await pipeline(
+                fs.createReadStream(file),
+                createGzip(),
+                fs.createWriteStream(unfinished, { flags: 'wx', mode: 0o600, flush: true })
+            );
+            fs.utimesSync(unfinished, atime, mtime); // the date of its last line
+            const saved = size - fs.lstatSync(unfinished).size;
+            fs.renameSync(unfinished, archive);
+            fs.rmSync(file, { force: true });
+            return saved;
+        } catch (error) {
+            fs.rmSync(unfinished, { force: true });
+            if (!fs.existsSync(file)) return null;
+            throw error;
+        }
     }
 
     /** A log with nothing left here gives its place back. If it ever returns, its agent is told to go on from position 0. */
@@ -243,9 +311,13 @@ class RemoteLogStore {
         }
     }
 
-    private dayFilesOf(machineId: string): { streamId: string; day: string; size: number }[] {
-        const streams = getRemoteDatabase().prepare('SELECT id FROM remote_streams WHERE machine_id = ?').all(machineId) as { id: string }[];
-        return streams.flatMap(({ id }) => this.daysOf(machineId, id).map((day) => ({ streamId: id, day, size: fs.lstatSync(this.fileOf(machineId, id, day), { throwIfNoEntry: false })?.size ?? 0 })));
+    private streamIdsOf(machineId: string): string[] {
+        return (getRemoteDatabase().prepare('SELECT id FROM remote_streams WHERE machine_id = ?').all(machineId) as { id: string }[]).map(({ id }) => id);
+    }
+
+    private dayFilesOf(machineId: string): { streamId: string; day: string; file: string; size: number }[] {
+        return this.streamIdsOf(machineId).flatMap((streamId) => this.storedFilesOf(machineId, streamId)
+            .map((stored) => ({ streamId, ...stored, size: fs.lstatSync(stored.file, { throwIfNoEntry: false })?.size ?? 0 })));
     }
 
     refOf(streamId: string, day: string): string {
@@ -277,18 +349,26 @@ class RemoteLogStore {
         const stream = this.findStream(streamId);
         if (stream?.machineId !== machineId || stream.pluginId !== pluginId || path.basename(stream.originPath) !== name) return null;
         // Path built from what is stored only, never from the text of the reference
-        const day = this.daysOf(stream.machineId, stream.id).find((stored) => stored === `${year}-${month}-${dayOfMonth}`);
-        return day === undefined ? null : { path: this.fileOf(stream.machineId, stream.id, day), originPath: stream.originPath, machineId };
+        const stored = this.daysOf(stream.machineId, stream.id).find(({ day }) => day === `${year}-${month}-${dayOfMonth}`);
+        return stored ? { path: stored.file, originPath: stream.originPath, machineId } : null;
     }
 
-    private daysOf(machineId: string, streamId: string): string[] {
+    /** One file per day received, newest day first */
+    private daysOf(machineId: string, streamId: string): { day: string; file: string }[] {
+        // Both forms of a day are there for a moment, or after a stop: the same lines, counted once
+        return this.storedFilesOf(machineId, streamId).filter(({ day }, i, all) => day !== all[i - 1]?.day);
+    }
+
+    /** Newest day first; for one day, the log before its archive */
+    private storedFilesOf(machineId: string, streamId: string): { day: string; file: string }[] {
         const dir = directoryOf(machineId, streamId);
         if (!fs.existsSync(dir)) return []; // announced, nothing received yet
         return fs.readdirSync(dir)
-            .filter((name) => name.endsWith('.log') && DAY_RE.test(name.slice(0, -4)))
-            .map((name) => name.slice(0, -4))
-            .sort()
-            .reverse();
+            .flatMap((name) => {
+                const day = DAY_FILE_RE.exec(name)?.[1];
+                return day ? [{ day, file: path.join(dir, name) }] : [];
+            })
+            .sort((a, b) => b.day.localeCompare(a.day) || a.file.length - b.file.length);
     }
 
     private findStream(id: string): RemoteStream | undefined {

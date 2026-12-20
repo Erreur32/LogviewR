@@ -18,7 +18,7 @@ LogviewR reads its environment variables from the process (`process.env`) at sta
 | `VITE_PORT` | `5175` | Port of the Vite dev server (`vite.config.ts`), also shown in the npm dev banner. |
 | `HOST_IP` | none | Host IP shown in the startup banner when running in Docker. Without it, LogviewR guesses from `/host/proc/net/route`, which may return the Docker gateway. |
 | `CORS_ORIGIN` | none (same-origin only) | Production only: an extra origin allowed by CORS, for a frontend served from another host. Ignored in dev. |
-| `TRUSTED_PROXY_IPS` | none (loopback `127.0.0.1`, `::1` always trusted) | Comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is trusted when resolving the client IP (rate limits, allowlists outside `/mcp`). |
+| `TRUSTED_PROXY_IPS` | none (loopback `127.0.0.1`, `::1` always trusted) | Comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is trusted when resolving the client IP (rate limits, allowlists outside `/mcp`). Adds up with the list of **Settings → Security → Network**. |
 | `GITHUB_TOKEN` | none | Optional token for the GitHub API in the update checker (`server/routes/updates.ts`), raises the rate limit. `scripts/check-docker-build.js` also accepts `GH_TOKEN`. |
 | `BANVIEWR_URL` | none | BanviewR base URL for the read-only fail2ban view. Wins over the value set in Administration > BanviewR. See [BANVIEWR.md](./BANVIEWR.md). |
 | `BANVIEWR_TOKEN` | none | BanviewR token with the `read` scope. Wins over the value set in Administration. |
@@ -27,7 +27,7 @@ LogviewR reads its environment variables from the process (`process.env`) at sta
 
 | Variable | Default | Effect |
 |---|---|---|
-| `JWT_SECRET` | none | Secret used to sign login tokens. If unset (or set to a known placeholder such as `change-me-in-production-please-use-strong-secret`), LogviewR generates a random secret and stores it in the database, so sessions survive restarts; a warning is logged and the security panel reports it. Set your own to control token invalidation: generate it with `openssl rand -base64 32` and put it in `.env`. Never commit it. |
+| `JWT_SECRET` | none | Secret used to sign login tokens. If unset (or set to a known placeholder such as `change-me-in-production-please-use-strong-secret`), LogviewR derives one from `data/secret.key`, so sessions survive restarts; a warning is logged and the security panel reports it. Set your own to control token invalidation: generate it with `openssl rand -base64 32` and put it in `.env`. Never commit it. |
 | `JWT_EXPIRES_IN` | `7d` | Login token lifetime. The value saved in Administration (`jwt_expires_in` in the database) wins over this variable. |
 | `REQUIRE_HTTPS` | `false` | Only `true` is recognized. Since v0.17.11 it is enforced: plain HTTP page loads are redirected to `https://`, API calls get 403 `HTTPS_REQUIRED`. HTTPS means a TLS socket, or `X-Forwarded-Proto: https` set by a trusted proxy (loopback or `TRUSTED_PROXY_IPS`); local calls without that header (Docker healthcheck) still pass. Make sure your proxy sends `X-Forwarded-Proto` before turning it on. |
 

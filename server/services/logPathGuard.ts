@@ -4,21 +4,18 @@
  * The log viewer routes take a file path from the request. Without a check, any logged-in
  * user could read any file the container can see (the host root is mounted at /host).
  * A path is readable only when it sits under a directory LogviewR was configured to read
- * for that plugin: the plugin base path (saved or default), /var/log, the base path of a
+ * for that plugin: the plugin base path (saved, else default), /var/log, the base path of a
  * log source of that plugin, or a file/directory listed in the plugin settings
  * (host-system logFiles / customFiles / systemBaseFiles...).
  */
 
 import type { LogSourcePlugin } from '../plugins/base/LogSourcePluginInterface.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
-import { LogSourceRepository } from '../database/models/LogSource.js';
-import { getConfiguredBasePath } from './logFileListService.js';
 import type { PathCheck } from './logReaderService.js';
 import { pluginManager } from './pluginManager.js';
-import { canonicalHostPath, listedFileRoots, toHostPath } from './listedFileTargets.js';
+import { canonicalHostPath, listedFileRoots, STANDARD_LOG_DIR, toHostPath } from './listedFileTargets.js';
+import { LogPathDeniedError } from './logPathErrors.js';
 import { isRemoteRef, remoteLogStore } from './remoteLogStore.js';
-
-const STANDARD_LOG_DIR = '/var/log';
 
 /** Same test as the log-viewer routes: the plugin can list and parse log files. */
 export function isLogSourcePlugin(plugin: unknown): plugin is LogSourcePlugin {
@@ -29,17 +26,17 @@ export function isLogSourcePlugin(plugin: unknown): plugin is LogSourcePlugin {
 
 /** Directories and files a plugin is allowed to read, as host paths. */
 export function allowedLogRoots(pluginId: string, plugin: LogSourcePlugin): string[] {
-    const roots = [
-        getConfiguredBasePath(pluginId, plugin),
-        plugin.getDefaultBasePath(),
-        STANDARD_LOG_DIR,
-        ...LogSourceRepository.findByPluginId(pluginId).map(s => s.basePath),
-    ];
     return [...new Set([
-        ...roots.filter(r => typeof r === 'string' && r.trim()).map(r => canonicalHostPath(r.trim())),
-        // Already resolved and checked: resolving them again would follow a file replaced since
-        ...listedFileRoots(pluginId, PluginConfigRepository.findByPluginId(pluginId)?.settings),
+        canonicalHostPath(STANDARD_LOG_DIR),
+        // Already resolved and checked: resolving them again would follow a path replaced since
+        ...listedFileRoots(pluginId, plugin, PluginConfigRepository.findByPluginId(pluginId)?.settings),
     ])];
+}
+
+/** Records where the folders of the log sources lead, after one was added, changed or removed. */
+export function rememberSourceTargets(pluginId: string): void {
+    const plugin = pluginManager.getPlugin(pluginId);
+    if (isLogSourcePlugin(plugin)) allowedLogRoots(pluginId, plugin);
 }
 
 /** True when `filePath` is one of the roots or inside one of them. */
@@ -106,10 +103,4 @@ export function assertReadableLogPath(pluginId: string, plugin: LogSourcePlugin,
     }
 }
 
-export class LogPathDeniedError extends Error {
-    readonly status = 403;
-    constructor() {
-        super('This file is outside the log directories configured for this plugin');
-        this.name = 'LogPathDeniedError';
-    }
-}
+export { LogPathDeniedError } from './logPathErrors.js';

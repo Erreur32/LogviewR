@@ -22,19 +22,28 @@ The Security tab needs an admin account to change anything. Click **Save setting
 
 ### How it works
 
-Every failed login on `POST /api/users/login` is counted twice: once for the **username** and once for the **client IP**. Each counter is independent.
+Every failed login, wrong password or wrong two-factor code, adds one to each of three counters (since v0.24.0):
 
-1. A counter starts at the first failure and lives for the **tracking window** (30 minutes from the first failure). When the window has passed, the next failure starts a new count at 1.
-2. When a counter reaches **Maximum login attempts** inside the window, that username or IP is locked for **Lockout duration** minutes.
-3. While locked, any login for that username, or from that IP, is refused with HTTP 429 before the password is even checked: `ACCOUNT_LOCKED` ("Too many failed login attempts. Please try again in N minutes.") or `IP_BLOCKED` ("IP address blocked due to too many failed attempts...").
-4. A successful login clears both counters (username and IP).
-5. Independently, the login route accepts at most 10 requests per minute per IP (HTTP 429 `RATE_LIMITED`, "Too many requests, please try again later"). Registration is limited to 5 per minute.
+| Counter | Lock after | What is refused | Name in the list |
+|---|---|---|---|
+| An account from one address | 5 failures (**Maximum login attempts**) | this account from this address | `login:<address> <username>` |
+| An address, all accounts together | 20 failures | every login from this address | `ip:<address>` |
+| An account from everywhere | 100 failures | this account | `user:<username>` |
 
-Counters and locks are kept **in memory**: a restart of LogviewR clears every lock.
+1. A counter lives for the **tracking window**: 30 minutes from its first failure. A lock lasts **Lockout duration** minutes, then the count starts again from zero.
+2. While locked, a login is refused with HTTP 429 before the password is even checked: `ACCOUNT_LOCKED` or `IP_BLOCKED`.
+3. An attempt is counted before it is checked, and taken back when it was right: requests sent together cannot slip under the limit.
+4. A complete sign-in clears the counters of the account, never the one of the address. With two-factor, the right password alone clears nothing.
+5. An IPv6 client counts by its /64 network.
+6. Independently, the login route accepts at most 10 requests per minute per IP (HTTP 429 `RATE_LIMITED`). Registration is limited to 5 per minute.
+
+Counters and locks are kept **in the database**: a restart lifts nothing.
+
+Behind a reverse proxy on another machine, declare it ([how](#client-ip-and-trusted_proxy_ips)): otherwise every visitor has the address of the proxy, and shares its counter.
 
 Since v0.17.11:
 
-- A **username** lock does not hold back the address that account last signed in from (that address is still subject to its own IP lock). Before, anyone could keep the admin locked out just by failing logins with the admin username.
+- The lock of a whole **account** does not hold back the address it last signed in from (that address keeps its own two limits). Before, anyone could keep the admin locked out just by failing logins with the admin username.
 - An unknown username and a wrong password get the same answer (`Invalid credentials`) in the same time; "account disabled" is only told when the password is right. The login form no longer reveals which usernames exist.
 
 ### Settings
@@ -43,29 +52,51 @@ Since v0.17.11:
 
 | Setting | Default | Effect |
 |---|---|---|
-| **Maximum login attempts** | 5 | Failures allowed (per username and per IP) before the lock. The field accepts 3 to 10. |
-| **Lockout duration** | 15 minutes | How long the username or IP stays locked. The field accepts 5 to 60. |
+| **Maximum login attempts** | 5 | Failures allowed for one account from one address, and wrong two-factor codes of an account. The field accepts 3 to 10. The limits of 20 per address and 100 per account do not change. |
+| **Lockout duration** | 15 minutes | How long a lock lasts. The field accepts 5 to 60. |
 | **Tracking window** | 30 minutes | Period over which failures are counted. Shown **(read-only)**: it cannot be changed. |
 
 The green **Protection active** box sums up the values in use.
 
-Important: these two values are only kept in memory. After a restart or a container update they go back to **5** and **15**, whatever you saved. Save them again after each restart if you use other values.
+Both values are kept in the database (since v0.24.0; before, a restart put them back to 5 and 15).
 
 The server checks the same bounds as the fields: `POST /api/system/security` with fewer than 3 or more than 10 attempts, or a lockout outside 5 to 60 minutes, is refused with HTTP 400 ("Login attempts must be 3 to 10 and lockout duration 5 to 60 minutes") and nothing is changed.
 
 ### Blocked IPs and accounts
 
-**Settings → Security → Protection → Blocked IPs and accounts** lists every username and IP locked right now, with the number of failures and the remaining time (**Blocked for:**). Click **Refresh** to reload the list.
+**Settings → Security → Protection → Blocked IPs and accounts** lists every lock right now, named as in the table above, with the number of failures and the remaining time (**Blocked for:**). Click **Refresh** to reload the list.
 
-To lift a lock, click **Unblock** on its line. The counter is erased, so the next failure starts again from 1. If both the username and the IP are locked, unblock both lines.
+To lift a lock, click **Unblock** on its line. The counter is erased, so the next failure starts again from 1. When several lines concern the same person, unblock each of them.
 
 ### Example
 
 With the defaults, someone tries 5 wrong passwords for `admin` from `203.0.113.7` within 30 minutes:
 
-- the list shows two lines, `admin` and `203.0.113.7`, each with 5 attempts and about 15 minutes left;
-- for 15 minutes, `admin` cannot log in from anywhere, and nobody can log in from `203.0.113.7`;
-- an admin already logged in can click **Unblock** on both lines to end it early.
+- the list shows one line, `login:203.0.113.7 admin`, with 5 attempts and about 15 minutes left;
+- for 15 minutes, `admin` cannot log in from `203.0.113.7`, but can from anywhere else;
+- with other usernames, `203.0.113.7` is locked as a whole at 20 failures;
+- an admin already logged in can click **Unblock** to end it early.
+
+## Two-factor sign-in
+
+Since v0.24.0, each account can ask for a 6 digit code after the password. It is off by default and changes nothing until it is turned on.
+
+**Turn it on:** profile page, **Two-factor sign-in**. Type the password, scan the QR code with an authenticator app (Aegis, Google Authenticator, Bitwarden...), type the code it shows, then write down the ten recovery codes, shown once. The other sessions of the account are closed.
+
+- **Recovery codes:** each one replaces a code of the app once. New ones, or turning two-factor off, need the password and a code.
+- **Wrong codes:** counted like wrong passwords, and also per account, whatever the address, with **Maximum login attempts**. That lock (`code:<account number>` in the list of blocked accounts) holds from every address, and typing the right password does not reset the count. A code works only once.
+- **Lost phone and recovery codes:** an admin removes it from **Settings → Security → Users**. If you are the only admin, run this on the server; the password stays the same:
+
+```bash
+docker exec -u node logviewr node_modules/.bin/tsx server/cli/disableTwoFactor.ts <username>
+```
+
+The QR code is drawn by LogviewR: the secret is never sent to another service. It is kept encrypted in the database (AES-256-GCM). The key is a file of its own next to it, `data/secret.key`, made at the first start and readable by LogviewR only.
+
+- **Back up `secret.key`, apart from the database:** a copy of the database alone does not give the codes, a copy of the whole `data` folder does.
+- **Key lost:** the sign-in says so. Use a recovery code, turn two-factor off with another one, then turn it on again. Putting the file back works at once, without a restart.
+
+ MCP and Prometheus tokens do not use it.
 
 ## Session lifetime
 
@@ -87,7 +118,7 @@ On a fresh install the first account created becomes admin. Since v0.17.9 regist
 
 Login tokens are signed with `JWT_SECRET`.
 
-- **Not set, or set to a known placeholder** (`change-me-in-production-please-use-strong-secret`, `dev_secret_change_in_production`): LogviewR generates a random 48-byte secret, stores it in the database, and keeps using it across restarts. That secret is strong: since v0.17.11 no warning is shown for it.
+- **Not set, or set to a known placeholder** (`change-me-in-production-please-use-strong-secret`, `dev_secret_change_in_production`): LogviewR derives a strong secret from `data/secret.key`, the same across restarts. Before v0.24.0 a generated secret was in the database, where a copy of it was enough to open a session: the update ends those sessions once, and everyone signs in again.
 - **Set to your own value**: that value is used. Changing it later logs out every user (all existing tokens become invalid). If it is shorter than 32 characters, a warning is logged at startup, sent as a security notification, and shown as **JWT_SECRET too short** on the login screen and in the Security tab.
 
 Generate one and put it in the `.env` next to your compose file:
@@ -170,9 +201,14 @@ Since v0.17.8 these places use the same rule (`clientIpFromChain` in `server/uti
 2. If it is a trusted proxy, read `X-Forwarded-For` **from right to left**. Proxies such as Nginx and NPM append the address they saw (`$proxy_add_x_forwarded_for`), so the rightmost entries were written by your proxies.
 3. Skip every entry that is a trusted proxy; the first one that is not is the client IP. The left part of the header, which the client can write, is never reached.
 
-Trusted proxies are loopback (`127.0.0.1`, `::1`) plus `TRUSTED_PROXY_IPS` (for `/mcp`: `MCP_TRUSTED_PROXY_IPS`), as IPs or CIDR ranges. `X-Real-IP` is no longer read.
+Trusted proxies are loopback (`127.0.0.1`, `::1`) plus the two lists below (for `/mcp`: `MCP_TRUSTED_PROXY_IPS` only), as IPs or CIDR ranges. `X-Real-IP` is no longer read.
 
-Set `TRUSTED_PROXY_IPS` only when the reverse proxy runs on another machine (for example `TRUSTED_PROXY_IPS=10.0.0.5`). See [VARIABLES_ENVIRONNEMENT.md](VARIABLES_ENVIRONNEMENT.md).
+Only a reverse proxy that runs on another machine has to be declared, in one place or the other (the lists add up):
+
+- **In the interface** (since v0.24.0): **Settings → Security → Network → Trusted reverse proxy**. The card shows the address LogviewR sees for you. When you come through a proxy that is not trusted yet, it names it and one button adds it. Used at once, no restart.
+- **In `docker-compose.yml`**: `TRUSTED_PROXY_IPS: 10.0.0.5`, then recreate the container. The interface shows these addresses but cannot remove them. See [VARIABLES_ENVIRONNEMENT.md](VARIABLES_ENVIRONNEMENT.md).
+
+The interface refuses a range wider than /8 (IPv6: /16): it would let clients choose their own address. With `REQUIRE_HTTPS=true` it also refuses to remove the proxy you come through, as nobody could open LogviewR any more. In that case, or if the proxy was never declared, use `docker-compose.yml`.
 
 Both proxy styles work: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` (the example file) or `proxy_set_header X-Forwarded-For $remote_addr;`. A forged `X-Forwarded-For` sent by a client cannot choose the IP that the login lockout counts.
 
@@ -211,14 +247,14 @@ An old compose file with `cap_add: NET_ADMIN` or the fail2ban socket mount still
 
 - [ ] Optional: set your own `JWT_SECRET` in `.env` (`openssl rand -base64 32`), at least 32 characters; otherwise the generated one is used. No **JWT_SECRET too short** warning must show.
 - [ ] Create the admin account right after the first start: the first account registered becomes admin, then registration closes (since v0.17.9) and only an admin can add accounts.
+- [ ] Turn on two-factor sign-in for every account, first of all the admins.
 - [ ] Put LogviewR behind a reverse proxy with HTTPS; do not publish port 7500 on the Internet.
 - [ ] Firewall port 7500 (`PORT`) so that only the proxy (or localhost) can reach it, since `network_mode: host` binds every interface.
 - [ ] Make the proxy set `X-Forwarded-For` (`$proxy_add_x_forwarded_for` or `$remote_addr`); it is read right to left, through trusted proxies only.
-- [ ] Set `TRUSTED_PROXY_IPS` (and `MCP_TRUSTED_PROXY_IPS` if you use `/mcp`) only if the proxy is on another machine.
+- [ ] Proxy on another machine: declare it in **Settings → Security → Network** or in `TRUSTED_PROXY_IPS` (and in `MCP_TRUSTED_PROXY_IPS` if you use `/mcp`).
 - [ ] Prometheus: leave the export off if you do not use it (`404`); otherwise add the scrape token to every scrape job (required since v0.17.8) and regenerate it if it leaks.
 - [ ] Leave **Settings → Security → Network → CORS configuration** empty unless a separate frontend needs it; never use `*`. CORS changes need a restart.
 - [ ] Lower **Session expiration delay** if the app is reachable from outside your LAN.
-- [ ] If you changed the lockout values (3 to 10 attempts, 5 to 60 minutes), save them again after each restart.
 - [ ] Give the admin role only to people who must change sources, regexes or update settings; plain users can read logs only under the configured log directories.
 - [ ] Watch `logviewr_auth_login_blocked_total` and `logviewr_security_blocked_ips_count`, or `docker logs logviewr | grep Security`.
 - [ ] Upgrading from v0.18.16 or older: remove `cap_add: NET_ADMIN`, the fail2ban socket mount and the rw `/etc/fail2ban` / `/var/lib/fail2ban` mounts from your compose file, and add `security_opt: no-new-privileges:true`. Use BanviewR ([BANVIEWR.md](BANVIEWR.md)) for fail2ban.
@@ -227,13 +263,13 @@ An old compose file with `cap_add: NET_ADMIN` or the fail2ban socket mount still
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Login refused with "Too many failed login attempts" | The username is locked. | Wait the lockout time, or have another admin click **Unblock**. If you are the only admin, restarting LogviewR clears all locks. |
-| "IP address blocked due to too many failed attempts" | Your IP is locked (maybe by someone else behind the same NAT or proxy). | **Unblock** the IP line, or restart. |
-| Every user is locked at once, the list shows the proxy IP | The proxy does not send `X-Forwarded-For`, or it runs on another machine that is not in `TRUSTED_PROXY_IPS`, so all logins share its address. | Add the header in the proxy, or add the proxy IP to `TRUSTED_PROXY_IPS` (see above). |
+| Login refused with "Too many failed login attempts" | The username is locked. | Wait the lockout time, or have another admin click **Unblock**. If you are the only admin, sign in from another address. A restart no longer clears the locks (since v0.24.0). |
+| "IP address blocked due to too many failed attempts" | Your IP is locked (maybe by someone else behind the same NAT or proxy). | **Unblock** the IP line, or wait the lockout time. |
+| Every user is locked at once, the list shows the proxy IP | The proxy does not send `X-Forwarded-For`, or it runs on another machine that is not in `TRUSTED_PROXY_IPS`, so all logins share its address. | Add the header in the proxy, or declare the proxy in Settings → Security → Network, or in `TRUSTED_PROXY_IPS` (see above). |
 | "Too many requests, please try again later" on login | More than 10 login requests per minute from one IP. | Wait one minute. |
-| Lockout values back to 5 and 15 | They are not stored; a restart resets them. | Save them again in **Attack protection**. |
 | `POST /api/system/security` answers 400 | Attempts outside 3 to 10, or lockout outside 5 to 60 minutes. | Send values inside these bounds. |
 | HTTP 403 "This file is outside the log directories configured for this plugin" | The file is not under the plugin's base path, `/var/log`, a log source base path or a file listed in the plugin settings. | Add the directory or file in the plugin settings (admin). |
+| "Replaced by a link" on a logs folder or a file in the plugin settings | It leads elsewhere than when an admin chose it, so LogviewR refuses to read it. | If the change is yours: save another folder then this one again, or remove the file and add it back. Otherwise, find out who replaced it. |
 | HTTP 403 on a log source or regex write | Admin only since v0.17.8. | Use an admin account. |
 | **JWT_SECRET too short** | `JWT_SECRET` is set to fewer than 32 characters. | Replace it in `.env` (`openssl rand -base64 32`), recreate the container. |
 | Everyone logged out after an update | `JWT_SECRET` changed (or the database with the generated secret was reset). | Expected; log in again. Keep the same `JWT_SECRET`. See [JWT_SECRET_FIX.md](JWT_SECRET_FIX.md). |

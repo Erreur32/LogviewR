@@ -379,10 +379,7 @@ const App: React.FC = () => {
     navigate('/settings');
   };
 
-  const handleAdminClick = () => {
-    sessionStorage.setItem('adminMode', 'true');
-    navigate('/settings');
-  };
+  const handleAdminClick = handleSettingsClick;
 
   const handleProfileClick = () => {
     navigate('/profile');
@@ -518,7 +515,6 @@ const App: React.FC = () => {
           onBack={() => navigate('/')}
           onOpenFile={(pluginId, filePath) => navigate(`/log/${pluginId}?file=${encodeURIComponent(filePath)}`)}
           onOpenSettings={user?.role === 'admin' ? () => {
-            sessionStorage.setItem('adminMode', 'true');
             sessionStorage.setItem('adminTab', 'analysis');
             navigate('/settings');
           } : undefined}
@@ -542,12 +538,10 @@ const App: React.FC = () => {
 
   // Render Settings page
   if (currentPage === 'settings') {
-    const showAdmin = sessionStorage.getItem('adminMode') === 'true' || false;
     const adminTab = sessionStorage.getItem('adminTab') as 'general' | 'users' | 'plugins' | 'security' | 'exporter' | 'theme' | 'debug' | 'info' | undefined;
     return wrapWithBackground(renderPageWithFooter(
       <SettingsPage
         onBack={() => navigate('/')}
-        mode={showAdmin ? 'administration' : undefined}
         initialAdminTab={adminTab ?? 'general'}
         onUsersClick={handleUsersClick}
         onSettingsClick={handleSettingsClick}
@@ -565,7 +559,6 @@ const App: React.FC = () => {
       <PluginsPage
         onBack={() => navigate('/')}
         onNavigateToSettings={() => {
-          sessionStorage.setItem('adminMode', 'true');
           sessionStorage.setItem('adminTab', 'plugins');
           navigate('/settings');
         }}

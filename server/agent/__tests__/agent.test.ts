@@ -366,6 +366,21 @@ describe('sending to the receiver', () => {
         assert.equal(received(), '');
     });
 
+    it('never follows a redirection with its secret', async () => {
+        let followed = 0;
+        const tls = makeCertificate();
+        const server = https.createServer(tls, (req, res) => {
+            if (req.url === '/elsewhere') followed++;
+            res.writeHead(307, { Location: '/elsewhere' }).end('{}');
+        });
+        server.listen(0, '127.0.0.1');
+        await new Promise<void>((r) => { server.once('listening', () => r()); });
+        const client = new ReceiverClient(new URL(`https://127.0.0.1:${(server.address() as AddressInfo).port}`), new X509Certificate(tls.cert));
+        assert.equal((await client.post('/v1/enroll', { authorization: 'Bearer x' }, Buffer.from('{}'))).status, 307);
+        assert.equal(followed, 0);
+        await new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections(); });
+    });
+
     it('sends nothing to a server with another certificate', async () => {
         let requests = 0;
         const other = https.createServer(makeCertificate(), (_req, res) => { requests++; res.end('{}'); });

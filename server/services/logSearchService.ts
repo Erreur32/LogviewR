@@ -10,6 +10,7 @@ import { logReaderService } from './logReaderService.js';
 import { locateListedLog } from './logPathGuard.js';
 import { LOCAL_MACHINE_ID, remoteLogStore, type Machine } from './remoteLogStore.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
+import { getConfiguredBasePath } from './logFileListService.js';
 import { logger } from '../utils/logger.js';
 import { compileSafeRegex } from '../utils/safeRegex.js';
 import { RegexMatcher, RegexTimeoutError } from '../utils/regexWorker.js';
@@ -53,14 +54,6 @@ function isLogSourcePlugin(plugin: unknown): plugin is LogSourcePlugin {
 }
 
 type PluginConfig = { settings?: Record<string, unknown>; enabled?: boolean } | null;
-
-function getEffectiveBasePath(plugin: LogSourcePlugin, config: PluginConfig): string {
-    const configured = config?.settings?.basePath;
-    if (configured && typeof configured === 'string' && configured.trim()) {
-        return configured.trim();
-    }
-    return plugin.getDefaultBasePath();
-}
 
 function isCompressedFile(filePath: string): boolean {
     return /\.(gz|bz2|xz)$/i.test(filePath);
@@ -208,12 +201,11 @@ async function resolveFilesForPlugin(
     plugin: LogSourcePlugin,
     config: PluginConfig
 ): Promise<{ path: string; type: string }[]> {
-    const basePath = getEffectiveBasePath(plugin, config);
     const patterns = plugin.getDefaultFilePatterns();
 
     if (pluginId !== 'host-system') {
         try {
-            return await plugin.scanLogFiles(basePath, patterns);
+            return await plugin.scanLogFiles(getConfiguredBasePath(pluginId, plugin), patterns);
         } catch (err) {
             logger.warn('LogSearch', `Failed to scan plugin ${pluginId}:`, err);
             return [];
@@ -227,7 +219,7 @@ async function resolveFilesForPlugin(
     }));
     const pathSet = new Set(declared.map((f) => f.path));
     try {
-        const scanned = await plugin.scanLogFiles(basePath, patterns);
+        const scanned = await plugin.scanLogFiles(getConfiguredBasePath(pluginId, plugin), patterns);
         for (const f of scanned) {
             if (!pathSet.has(f.path)) {
                 declared.push(f);

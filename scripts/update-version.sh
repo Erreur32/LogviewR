@@ -11,6 +11,7 @@
 #   4. server/index.ts            — fallback appVersion
 #   5. server/routes/system.ts    — fallback appVersion
 #   6. README.md                  — badge, release link, version text
+#      README.fr.md               badge
 #   7. sonar-project.properties   — sonar.projectVersion
 #
 # Commit message file (should be edited before committing):
@@ -53,6 +54,7 @@ VERSION_TS="$REPO_ROOT/src/constants/version.ts"
 SERVER_INDEX="$REPO_ROOT/server/index.ts"
 SERVER_SYSTEM="$REPO_ROOT/server/routes/system.ts"
 ROOT_README="$REPO_ROOT/README.md"
+FR_README="$REPO_ROOT/README.fr.md"
 SONAR_PROPS="$REPO_ROOT/sonar-project.properties"
 COMMIT_MSG_FILE="$REPO_ROOT/commit-message.txt"
 
@@ -188,6 +190,12 @@ if [ -f "$ROOT_README" ]; then
   echo -e "  ${G}✓${R} README.md                ${C}(badge + release link + version text)${R}"
 else
   echo -e "  ${RED}✗${R} README.md                ${RED}(file not found)${R}"
+fi
+
+# README.fr.md: badge
+if [ -f "$FR_README" ]; then
+  sedi "$FR_README" "s|badge/LogviewR-$SEMVER_PATTERN-|badge/LogviewR-$NEW-|"
+  echo -e "  ${G}✓${R} README.fr.md"
 fi
 
 # ── 7. sonar-project.properties — projectVersion ──────────────────────────

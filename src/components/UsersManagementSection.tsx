@@ -9,13 +9,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { AlertCircle, Loader2, RefreshCw, Trash2, Users } from 'lucide-react';
+import { AlertCircle, Loader2, RefreshCw, ShieldOff, Trash2, Users } from 'lucide-react';
 import { api } from '../api/client';
+import { useNotificationStore } from '../stores/notificationStore';
 import { useUserAuthStore, type User } from '../stores/userAuthStore';
 import { SettingsCard } from './settings/SettingsUi';
 
 /** Columns shared by the header row and the user rows (large screens). */
-const ROW_GRID = 'lg:grid lg:grid-cols-[minmax(0,1fr)_7rem_11rem_9rem_2.5rem] lg:items-center gap-x-4';
+const ROW_GRID = 'lg:grid lg:grid-cols-[minmax(0,1fr)_7rem_11rem_9rem_5rem] lg:items-center gap-x-4';
 
 /** Turn a network or API error into a readable message (socket and timeout errors get their own text). */
 function describeError(err: any, fallback: string, t: TFunction): string {
@@ -90,6 +91,18 @@ export const UsersManagementSection: React.FC = () => {
         }
     };
 
+    const handleTwoFactorReset = async (user: User) => {
+        if (!confirm(t('admin.general.users.twoFactorResetConfirm', { username: user.username }))) return;
+        const response = await api.delete(`/api/two-factor/users/${user.id}`);
+        useNotificationStore.getState().addAction(
+            response.success
+                ? t('admin.general.users.twoFactorResetDone', { username: user.username })
+                : response.error?.message ?? t('admin.general.users.connectionError'),
+            response.success
+        );
+        if (response.success) await fetchUsers();
+    };
+
     const formatLastLogin = (value: string) => {
         const d = new Date(value);
         return `${d.toLocaleDateString(dateLocale, { day: '2-digit', month: 'short', year: 'numeric' })} ${d.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' })}`;
@@ -162,6 +175,11 @@ export const UsersManagementSection: React.FC = () => {
                                                 {t('admin.general.users.admin')}
                                             </span>
                                         )}
+                                        {user.totp && (
+                                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[11px] text-emerald-300 whitespace-nowrap">
+                                                {t('admin.general.users.twoFactor')}
+                                            </span>
+                                        )}
                                     </div>
                                     <p className="text-xs text-gray-500 truncate">{user.email}</p>
                                 </div>
@@ -187,6 +205,17 @@ export const UsersManagementSection: React.FC = () => {
 
                             {/* Actions */}
                             <div className="flex justify-end">
+                                {user.totp && user.id !== currentUser?.id && (
+                                    <button
+                                        type="button"
+                                        onClick={() => handleTwoFactorReset(user)}
+                                        className="p-2 rounded-lg text-amber-400 hover:text-amber-300 hover:bg-amber-500/10 transition-colors"
+                                        title={t('admin.general.users.twoFactorReset')}
+                                        aria-label={`${t('admin.general.users.twoFactorReset')} ${user.username}`}
+                                    >
+                                        <ShieldOff size={16} />
+                                    </button>
+                                )}
                                 {user.id !== currentUser?.id && (
                                     <button
                                         type="button"

@@ -9,8 +9,10 @@ import bcrypt from 'bcrypt';
 import { UserRepository, type User, type CreateUserInput } from '../database/models/User.js';
 import { logger } from '../utils/logger.js';
 import crypto from 'node:crypto';
-import { getDatabase } from '../database/connection.js';
+import { databasePath, getDatabase } from '../database/connection.js';
+import { sessionKey } from '../database/fieldEncryption.js';
 import { createError } from '../middleware/errorHandler.js';
+import { sessionSalt } from './twoFactorService.js';
 
 /** `openssl rand -base64 32` gives 44 characters; anything under 32 is easy to brute-force offline */
 export const MIN_JWT_SECRET_LENGTH = 32;
@@ -24,7 +26,7 @@ export interface TokenPayload {
     userId: number;
     username: string;
     role: string;
-    /** Fingerprint of the password hash at login: a password change invalidates older tokens */
+    /** See sessionFingerprint */
     pwv?: string;
 }
 
@@ -34,9 +36,13 @@ export interface SessionUser {
     role: 'admin' | 'user' | 'viewer';
 }
 
-/** Short, non-reversible fingerprint of a bcrypt hash, embedded in JWTs */
-export function passwordFingerprint(passwordHash: string): string {
-    return crypto.createHash('sha256').update(passwordHash).digest('hex').slice(0, 16);
+/**
+ * Short, non-reversible fingerprint embedded in JWTs: a new password, or two-factor turned on or
+ * off, ends the sessions opened before. Accounts that never used two-factor have no salt.
+ */
+export function sessionFingerprint(user: Pick<User, 'id' | 'passwordHash'>): string {
+    const salt = sessionSalt(user.id);
+    return crypto.createHash('sha256').update(salt ? `${user.passwordHash}:${salt}` : user.passwordHash).digest('hex').slice(0, 16);
 }
 
 export class AuthService {
@@ -61,13 +67,9 @@ export class AuthService {
                 logger.warn('Auth', `JWT_SECRET is shorter than ${MIN_JWT_SECRET_LENGTH} characters: use \`openssl rand -base64 32\`.`);
             }
         } else {
-            // No env secret (or default placeholder) — persist a generated one in the DB
-            // so it survives container restarts without requiring env var configuration
-            this.jwtSecret = this.getOrCreatePersistedSecret();
-            if (!envSecret || defaultSecrets.includes(envSecret)) {
-                logger.warn('Auth', 'JWT_SECRET not set — using auto-generated secret persisted in database.');
-                logger.warn('Auth', 'Set JWT_SECRET in .env for full control over token invalidation.');
-            }
+            this.jwtSecret = this.ownSecret();
+            logger.warn('Auth', 'JWT_SECRET not set: sessions are signed with a key derived from data/secret.key.');
+            logger.warn('Auth', 'Set JWT_SECRET in .env for full control over token invalidation.');
         }
 
         // Load JWT expiration from database, fallback to environment variable, then default
@@ -81,27 +83,22 @@ export class AuthService {
         setInterval(() => this.cleanupRevokedTokens(), 10 * 60 * 1000).unref();
     }
 
-    /**
-     * Get persisted JWT secret from database, or generate and store a new one.
-     * This ensures the same secret is reused across container restarts.
-     */
-    private getOrCreatePersistedSecret(): string {
+    /** The same at each start. Until v0.24.0 it was in the database: that one no longer opens anything. */
+    private ownSecret(): string {
         try {
-            const db = getDatabase();
-            const row = db.prepare('SELECT value FROM app_config WHERE key = ?').get('jwt_secret_generated') as { value: string } | undefined;
-            if (row?.value) {
-                return row.value;
-            }
-            // First run — generate and persist
-            const generated = crypto.randomBytes(48).toString('base64');
-            db.prepare(`INSERT INTO app_config (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`)
-                .run('jwt_secret_generated', generated);
-            return generated;
-        } catch {
-            // DB not ready yet (startup race) — generate ephemeral secret; will be replaced on next call
+            const secret = sessionKey(databasePath());
+            this.forgetStoredSecret();
+            return secret;
+        } catch (error) {
+            logger.error('Auth', 'No key for the sessions, they will end at the next restart:', error);
             return crypto.randomBytes(48).toString('base64');
         }
+    }
+
+    private forgetStoredSecret(): void {
+        try {
+            getDatabase().prepare("DELETE FROM app_config WHERE key = 'jwt_secret_generated'").run();
+        } catch { /* new database: no table yet, and nothing to forget */ }
     }
 
     /**
@@ -232,22 +229,33 @@ export class AuthService {
     }
 
     /**
-     * Login user and return JWT token
+     * First factor: the account of a right username and password. Opens nothing by itself.
      */
-    async login(username: string, password: string, ipAddress?: string): Promise<LoginResult> {
+    async checkCredentials(username: string, password: string): Promise<User> {
         // Find user by username. Unknown user and wrong password take the same time and give the
         // same answer (a bcrypt compare runs either way), and "disabled" is only told to someone
         // who knows the password: no account enumeration.
         const user = UserRepository.findByUsername(username);
         const valid = await this.verifyPassword(password, user?.passwordHash ?? (await this.dummyHash()));
         if (!user || !valid) {
-            throw new Error('Invalid credentials');
+            throw createError('Invalid credentials', 401, 'INVALID_CREDENTIALS');
         }
 
         if (!user.enabled) {
-            throw new Error('User account is disabled');
+            throw createError('User account is disabled', 403, 'ACCOUNT_DISABLED');
         }
+        return user;
+    }
 
+    /** Password alone: refused for an account with two-factor, which needs its code too */
+    async login(username: string, password: string, ipAddress?: string): Promise<LoginResult> {
+        const user = await this.checkCredentials(username, password);
+        if (user.totp) throw createError('A two-factor code is required', 403, 'CODE_REQUIRED');
+        return this.openSession(user, ipAddress);
+    }
+
+    /** Session of an account whose factors are all proven */
+    openSession(user: User, ipAddress?: string): LoginResult {
         // Update last login and IP
         UserRepository.updateLastLogin(user.id, ipAddress);
 
@@ -268,7 +276,7 @@ export class AuthService {
             userId: user.id,
             username: user.username,
             role: user.role,
-            pwv: passwordFingerprint(user.passwordHash)
+            pwv: sessionFingerprint(user)
         };
         return jwt.sign(payload, this.jwtSecret, {
             algorithm: 'HS256',
@@ -378,7 +386,7 @@ export class AuthService {
         const user = UserRepository.findById(payload.userId);
         if (!user) throw new Error('User not found');
         if (!user.enabled) throw new Error('User account is disabled');
-        if (payload.pwv !== passwordFingerprint(user.passwordHash)) {
+        if (payload.pwv !== sessionFingerprint(user)) {
             throw new Error('Session expired, please log in again');
         }
         return { userId: user.id, username: user.username, role: user.role as SessionUser['role'] };

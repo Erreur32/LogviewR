@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import { isTrustedProxy } from './utils/clientIp.js';
+import { loadTrustedProxies } from './services/trustedProxies.js';
 import { responseCompression } from './middleware/responseCompression.js';
 import { routeWebSocketUpgrades } from './utils/wsUpgrade.js';
 import { compileSafeRegex } from './utils/safeRegex.js';
@@ -30,6 +32,7 @@ const __dirname = path.dirname(__filename);
 
 // Routes
 import usersRoutes from './routes/users.js';
+import twoFactorRoutes from './routes/twoFactor.js';
 import pluginsRoutes from './routes/plugins.js';
 import systemRoutes from './routes/system.js';
 import systemServerRoutes from './routes/systemServer.js';
@@ -53,6 +56,7 @@ initializeDatabase();
 // Initialize database performance configuration (after schema is ready)
 import { initializeDatabaseConfig } from './database/dbConfig.js';
 initializeDatabaseConfig();
+loadTrustedProxies();
 
 
 // Reload logger config after database is initialized
@@ -86,9 +90,8 @@ initializePlugins();
 
 const app = express();
 
-// Trust proxy - Required for correct IP detection in Docker/reverse proxy environments
-// This allows Express to use X-Forwarded-For and X-Real-IP headers
-app.set('trust proxy', true);
+// X-Forwarded-* headers count only when they come from a declared proxy (TRUSTED_PROXY_IPS, settings, loopback)
+app.set('trust proxy', isTrustedProxy);
 
 // Middleware - CORS Configuration
 // Get CORS config from database, fallback to defaults
@@ -217,6 +220,7 @@ mqttService.initialize().catch(err => logger.error('Server', 'MQTT init failed:'
 logAnalyticsRollupService.start();
 
 app.use('/api/users', usersRoutes);
+app.use('/api/two-factor', twoFactorRoutes);
 app.use('/api/plugins', pluginsRoutes);
 
 // Mount plugin-specific routes (plugins that implement getRoutes())
@@ -623,7 +627,7 @@ server.listen(port, host, () => {
   };
 
   // Read app version from package.json
-  let appVersion = '0.23.7'; // Default fallback
+  let appVersion = '0.24.0'; // Default fallback
   try {
     const packageJsonPath = path.join(__dirname, '..', 'package.json');
     const packageJson = JSON.parse(fsSync.readFileSync(packageJsonPath, 'utf8'));

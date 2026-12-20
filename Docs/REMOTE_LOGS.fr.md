@@ -62,6 +62,8 @@ L'agent lit ce que le groupe `adm` peut lire. L'installeur nomme les fichiers il
 | Première copie d'un fichier : sa fin | 50 Mo | |
 | Première copie du journal | 10 000 entrées | |
 
+Les jours passés sont compressés au bout de deux jours, et se lisent comme avant. La place par machine compte les fichiers tels qu'ils sont sur le disque.
+
 Là où des lignes manquent, une ligne qui commence par `[logviewr-agent]` le dit.
 
 Les jours sont coupés à minuit UTC, à la réception des lignes.

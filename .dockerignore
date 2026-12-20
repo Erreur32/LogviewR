@@ -41,8 +41,7 @@ data/
 # Configuration files (sensitive)
 config/logviewr.conf
 config/*.conf
-!config/*.example
-!config/*.example.conf
+# No exception here (a line starting with !): Docker would then walk through every folder, mnt included
 
 # Freebox tokens
 .freebox_token
@@ -73,6 +72,8 @@ scripts/
 # Logs
 logs
 *.log
+# Real logs of other machines, mounted here for the tests
+mnt
 
 # Test files
 *.test.ts

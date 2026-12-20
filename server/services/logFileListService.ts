@@ -7,6 +7,8 @@
 import { pluginManager } from './pluginManager.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import type { LogSourcePlugin } from '../plugins/base/LogSourcePluginInterface.js';
+import { isReplacedPath, rememberListedTargets } from './listedFileTargets.js';
+import { LogFolderReplacedError } from './logPathErrors.js';
 
 export interface ListedLogFile {
     path: string;
@@ -30,13 +32,17 @@ export function isLogSourcePlugin(plugin: unknown): plugin is LogSourcePlugin {
     );
 }
 
-/** Base path saved in the plugin settings, else the plugin default. */
+/**
+ * Base path saved in the plugin settings, else the plugin default. Throws when it was replaced by
+ * a link since it was chosen: even the names of the files there are not listed.
+ */
 export function getConfiguredBasePath(pluginId: string, plugin: LogSourcePlugin): string {
-    const configured = PluginConfigRepository.findByPluginId(pluginId)?.settings?.basePath;
-    if (configured && typeof configured === 'string' && configured.trim()) {
-        return configured.trim();
-    }
-    return plugin.getDefaultBasePath();
+    const settings = PluginConfigRepository.findByPluginId(pluginId)?.settings;
+    const configured = settings?.basePath;
+    const basePath = typeof configured === 'string' && configured.trim() ? configured.trim() : plugin.getDefaultBasePath();
+    rememberListedTargets(pluginId, plugin, settings);
+    if (isReplacedPath(pluginId, basePath)) throw new LogFolderReplacedError();
+    return basePath;
 }
 
 const isCompressedFile = (filePath: string): boolean => /\.(gz|bz2|xz)$/i.test(filePath);

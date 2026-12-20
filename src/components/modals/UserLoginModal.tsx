@@ -4,7 +4,7 @@
  * Modal for user authentication (JWT-based)
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, LogIn, AlertCircle, AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUserAuthStore } from '../../stores/userAuthStore';
@@ -18,9 +18,10 @@ interface UserLoginModalProps {
 
 export const UserLoginModal: React.FC<UserLoginModalProps> = ({ isOpen, onClose, onSuccess }) => {
     const { t } = useTranslation();
-    const { login, isLoading, error, clearError } = useUserAuthStore();
+    const { login, verifyCode, cancelCode, challenge, isLoading, error, clearError } = useUserAuthStore();
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
+    const [code, setCode] = useState('');
     const [jwtSecretWarning, setJwtSecretWarning] = useState<{ isDefault: boolean; message: string } | null>(null);
     
     // Check JWT_SECRET status when modal opens
@@ -48,13 +49,22 @@ export const UserLoginModal: React.FC<UserLoginModalProps> = ({ isOpen, onClose,
         }
     }, [isOpen]);
 
+    // Ready to type in the first field of each step
+    const firstField = useRef<HTMLInputElement>(null);
+    useEffect(() => { firstField.current?.focus(); }, [isOpen, challenge]);
+
     if (!isOpen) return null;
+
+    const submitLabel = challenge ? t('login.codeSubmit') : t('login.submit');
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         clearError();
 
-        const success = await login(username, password);
+        const success = challenge ? await verifyCode(code.trim()) : await login(username, password);
+        setCode('');
+        // Right password, code awaited: no need to keep the password any longer
+        if (useUserAuthStore.getState().challenge) setPassword('');
         if (success) {
             setUsername('');
             setPassword('');
@@ -69,7 +79,7 @@ export const UserLoginModal: React.FC<UserLoginModalProps> = ({ isOpen, onClose,
                 <div className="flex items-center justify-between mb-6">
                     <h2 className="text-xl font-semibold text-white flex items-center gap-2">
                         <LogIn size={20} />
-                        {t('login.title')}
+                        {challenge ? t('login.codeTitle') : t('login.title')}
                     </h2>
                     <button
                         onClick={onClose}
@@ -129,51 +139,75 @@ export const UserLoginModal: React.FC<UserLoginModalProps> = ({ isOpen, onClose,
                         </div>
                     )}
 
-                    <div>
-                        <label htmlFor="username" className="block text-sm text-gray-400 mb-2">
-                            {t('login.username')}
-                        </label>
-                        <input
-                            id="username"
-                            name="username"
-                            type="text"
-                            value={username}
-                            onChange={(e) => setUsername(e.target.value)}
-                            className="w-full bg-[#1a1a1a] border border-gray-700 rounded px-3 py-2 text-white focus:outline-none focus:outline-none"
-                            required
-                            autoFocus
-                        />
-                    </div>
+                    {challenge ? (
+                        <div>
+                            <p className="text-sm text-gray-300 mb-4">{t('login.codeIntro')}</p>
+                            <label htmlFor="login-code" className="block text-sm text-gray-400 mb-2">
+                                {t('login.code')}
+                            </label>
+                            <input
+                                ref={firstField}
+                                id="login-code"
+                                name="code"
+                                type="text"
+                                value={code}
+                                onChange={(e) => setCode(e.target.value)}
+                                autoComplete="one-time-code"
+                                maxLength={32}
+                                className="w-full bg-[#1a1a1a] border border-gray-700 rounded px-3 py-2 text-white font-mono tracking-widest focus:outline-none"
+                                required
+                            />
+                            <p className="text-xs text-gray-500 mt-2">{t('login.codeHint')}</p>
+                        </div>
+                    ) : (
+                        <>
+                            <div>
+                                <label htmlFor="username" className="block text-sm text-gray-400 mb-2">
+                                    {t('login.username')}
+                                </label>
+                                <input
+                                    ref={firstField}
+                                    id="username"
+                                    name="username"
+                                    type="text"
+                                    value={username}
+                                    onChange={(e) => setUsername(e.target.value)}
+                                    className="w-full bg-[#1a1a1a] border border-gray-700 rounded px-3 py-2 text-white focus:outline-none focus:outline-none"
+                                    required
+                                />
+                            </div>
 
-                    <div>
-                        <label htmlFor="password" className="block text-sm text-gray-400 mb-2">
-                            {t('login.password')}
-                        </label>
-                        <input
-                            id="password"
-                            name="password"
-                            type="password"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            className="w-full bg-[#1a1a1a] border border-gray-700 rounded px-3 py-2 text-white focus:outline-none focus:outline-none"
-                            required
-                        />
-                    </div>
+                            <div>
+                                <label htmlFor="password" className="block text-sm text-gray-400 mb-2">
+                                    {t('login.password')}
+                                </label>
+                                <input
+                                    id="password"
+                                    name="password"
+                                    type="password"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    className="w-full bg-[#1a1a1a] border border-gray-700 rounded px-3 py-2 text-white focus:outline-none focus:outline-none"
+                                    required
+                                />
+                            </div>
+                        </>
+                    )}
 
                     <div className="flex gap-3 pt-2">
                         <button
                             type="button"
-                            onClick={onClose}
+                            onClick={challenge ? cancelCode : onClose}
                             className="flex-1 px-4 py-2 bg-[#1a1a1a] border border-gray-700 rounded text-gray-300 hover:bg-[#252525] transition-colors"
                         >
-                            {t('login.cancel')}
+                            {challenge ? t('login.codeBack') : t('login.cancel')}
                         </button>
                         <button
                             type="submit"
                             disabled={isLoading}
                             className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded text-white font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                            {isLoading ? t('login.submitting') : t('login.submit')}
+                            {isLoading ? t('login.submitting') : submitLabel}
                         </button>
                     </div>
                 </form>

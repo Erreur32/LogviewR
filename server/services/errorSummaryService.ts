@@ -18,6 +18,7 @@ import { logReaderService } from './logReaderService.js';
 import { remoteLogStore } from './remoteLogStore.js';
 import { locateListedLog, LogPathDeniedError } from './logPathGuard.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
+import { getConfiguredBasePath } from './logFileListService.js';
 import { logger } from '../utils/logger.js';
 import { getErrorAnalysisConfig, DEPTH_TO_LINES, type ErrorAnalysisConfig } from '../config/errorAnalysisConfig.js';
 import { normalizeErrorMessage } from '../utils/errorMessageNormalizer.js';
@@ -30,15 +31,6 @@ function isLogSourcePlugin(plugin: unknown): plugin is LogSourcePlugin {
         typeof (plugin as LogSourcePlugin).getDefaultBasePath === 'function' &&
         typeof (plugin as LogSourcePlugin).getDefaultFilePatterns === 'function'
     );
-}
-
-function getEffectiveBasePath(pluginId: string, plugin: LogSourcePlugin): string {
-    const pluginConfig = PluginConfigRepository.findByPluginId(pluginId);
-    const configured = pluginConfig?.settings?.basePath;
-    if (configured && typeof configured === 'string' && configured.trim()) {
-        return configured.trim();
-    }
-    return plugin.getDefaultBasePath();
 }
 
 /**
@@ -430,7 +422,7 @@ interface ScannedFile {
 
 async function listLocalFiles(pluginId: string, plugin: LogSourcePlugin): Promise<ScannedFile[]> {
     try {
-        const files = await plugin.scanLogFiles(getEffectiveBasePath(pluginId, plugin), plugin.getDefaultFilePatterns());
+        const files = await plugin.scanLogFiles(getConfiguredBasePath(pluginId, plugin), plugin.getDefaultFilePatterns());
         return files.map(({ path, type, size }) => ({ path, type, size, originPath: path }));
     } catch (e) {
         logger.warn('ErrorSummaryService', `Plugin ${pluginId} scan failed: ${e}`);

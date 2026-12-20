@@ -70,12 +70,14 @@ mkdir -p /app/data/remote
 
 # Fix permissions for /app/data directory
 # This is necessary because Docker volumes are created with root ownership
-# Directories 750 and files 640: the database holds password hashes, the JWT secret and
+# Directories 750 and files 640: the database holds password hashes and
 # plugin credentials, so other users of the container get no access (was 755/644)
 chown -Rh ${NODE_UID}:${NODE_GID} /app/data /app/config 2>/dev/null || true
 # remote/ holds the key of the receiver: for that user alone, whatever its group on the host
 find /app/data -path /app/data/remote -prune -o -type d -exec chmod 750 {} \; 2>/dev/null || true
 find /app/data -path /app/data/remote -prune -o -type f -exec chmod 640 {} \; 2>/dev/null || true
+# Key of the two-factor secrets and of the sessions (server/database/fieldEncryption.ts): its owner only
+[ ! -f /app/data/secret.key ] || chmod 600 /app/data/secret.key
 find /app/data/remote -type d -exec chmod 700 {} \; 2>/dev/null || true
 find /app/data/remote -type f -exec chmod 600 {} \; 2>/dev/null || true
 

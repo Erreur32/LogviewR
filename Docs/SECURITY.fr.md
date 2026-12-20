@@ -22,19 +22,28 @@ L'onglet Sécurité demande un compte admin pour modifier quoi que ce soit. Cliq
 
 ### Fonctionnement
 
-Chaque échec de connexion sur `POST /api/users/login` est compté deux fois : une fois pour le **nom d'utilisateur** et une fois pour l'**IP du client**. Les deux compteurs sont indépendants.
+Chaque échec de connexion, mauvais mot de passe ou mauvais code de double authentification, ajoute un à chacun de ces trois compteurs (depuis la v0.24.0) :
 
-1. Un compteur démarre au premier échec et vit pendant la **fenêtre de suivi** (30 minutes à partir du premier échec). Une fois la fenêtre passée, l'échec suivant repart à 1.
-2. Quand un compteur atteint **Tentatives de connexion maximum** dans la fenêtre, ce nom d'utilisateur ou cette IP est bloqué pendant **Durée de blocage** minutes.
-3. Pendant le blocage, toute connexion pour ce nom d'utilisateur, ou depuis cette IP, est refusée en HTTP 429 avant même la vérification du mot de passe : `ACCOUNT_LOCKED` (« Too many failed login attempts. Please try again in N minutes. ») ou `IP_BLOCKED` (« IP address blocked due to too many failed attempts... »).
-4. Une connexion réussie remet à zéro les deux compteurs (nom d'utilisateur et IP).
-5. En plus, la route de connexion accepte au plus 10 requêtes par minute et par IP (HTTP 429 `RATE_LIMITED`, « Too many requests, please try again later »). L'inscription est limitée à 5 par minute.
+| Compteur | Blocage après | Ce qui est refusé | Nom dans la liste |
+|---|---|---|---|
+| Un compte depuis une adresse | 5 échecs (**Tentatives de connexion maximum**) | ce compte depuis cette adresse | `login:<adresse> <nom d'utilisateur>` |
+| Une adresse, tous comptes confondus | 20 échecs | toute connexion depuis cette adresse | `ip:<adresse>` |
+| Un compte depuis partout | 100 échecs | ce compte | `user:<nom d'utilisateur>` |
 
-Les compteurs et les blocages sont gardés **en mémoire** : un redémarrage de LogviewR lève tous les blocages.
+1. Un compteur vit pendant la **fenêtre de suivi** : 30 minutes à partir de son premier échec. Un blocage dure **Durée de blocage** minutes, puis le compte repart de zéro.
+2. Pendant le blocage, la connexion est refusée en HTTP 429 avant même la vérification du mot de passe : `ACCOUNT_LOCKED` ou `IP_BLOCKED`.
+3. Une tentative est comptée avant d'être vérifiée, et retirée si elle était juste : des requêtes envoyées ensemble ne passent pas sous la limite.
+4. Une connexion complète efface les compteurs du compte, jamais celui de l'adresse. Avec la double authentification, le bon mot de passe seul n'efface rien.
+5. Un client IPv6 est compté par son réseau /64.
+6. En plus, la route de connexion accepte au plus 10 requêtes par minute et par IP (HTTP 429 `RATE_LIMITED`). L'inscription est limitée à 5 par minute.
+
+Les compteurs et les blocages sont gardés **en base** : un redémarrage ne lève rien.
+
+Derrière un proxy inverse placé sur une autre machine, déclarez-le ([comment](#ip-du-client-et-trusted_proxy_ips)) : sinon tous les visiteurs ont l'adresse du proxy et partagent son compteur.
 
 Depuis la v0.17.11 :
 
-- Le blocage d'un **nom d'utilisateur** ne retient pas l'adresse depuis laquelle ce compte s'est connecté la dernière fois (cette adresse reste soumise à son propre blocage par IP). Avant, n'importe qui pouvait garder l'admin bloqué en ratant des connexions avec son nom.
+- Le blocage d'un **compte** entier ne retient pas l'adresse depuis laquelle il s'est connecté la dernière fois (cette adresse garde ses deux limites). Avant, n'importe qui pouvait garder l'admin bloqué en ratant des connexions avec son nom.
 - Un nom inconnu et un mauvais mot de passe reçoivent la même réponse (`Invalid credentials`) dans le même temps ; « compte désactivé » n'est dit que si le mot de passe est juste. Le formulaire de connexion ne révèle plus quels noms existent.
 
 ### Réglages
@@ -43,29 +52,51 @@ Depuis la v0.17.11 :
 
 | Réglage | Défaut | Effet |
 |---|---|---|
-| **Tentatives de connexion maximum** | 5 | Échecs permis (par nom d'utilisateur et par IP) avant le blocage. Le champ accepte de 3 à 10. |
-| **Durée de blocage** | 15 minutes | Durée pendant laquelle le nom d'utilisateur ou l'IP reste bloqué. Le champ accepte de 5 à 60. |
+| **Tentatives de connexion maximum** | 5 | Échecs permis pour un compte depuis une adresse, et codes faux d'un compte. Le champ accepte de 3 à 10. Les limites de 20 par adresse et 100 par compte ne changent pas. |
+| **Durée de blocage** | 15 minutes | Durée d'un blocage. Le champ accepte de 5 à 60. |
 | **Fenêtre de suivi** | 30 minutes | Période sur laquelle les échecs sont comptés. Affichée **(lecture seule)** : non modifiable. |
 
 L'encadré vert **Protection active** résume les valeurs en vigueur.
 
-Important : ces deux valeurs ne sont gardées qu'en mémoire. Après un redémarrage ou une mise à jour du conteneur, elles reviennent à **5** et **15**, quoi que vous ayez enregistré. Enregistrez-les de nouveau après chaque redémarrage si vous utilisez d'autres valeurs.
+Ces deux valeurs sont gardées en base (depuis la v0.24.0 ; avant, un redémarrage les remettait à 5 et 15).
 
 Le serveur vérifie les mêmes bornes que les champs : `POST /api/system/security` avec moins de 3 ou plus de 10 tentatives, ou un blocage hors de 5 à 60 minutes, est refusé en HTTP 400 (« Login attempts must be 3 to 10 and lockout duration 5 to 60 minutes ») et rien n'est modifié.
 
 ### IPs et comptes bloqués
 
-**Paramètres → Sécurité → Protection → IPs et comptes bloqués** liste chaque nom d'utilisateur et chaque IP bloqués en ce moment, avec le nombre d'échecs et le temps restant (**Bloqué pendant encore :**). Cliquez sur **Actualiser** pour recharger la liste.
+**Paramètres → Sécurité → Protection → IPs et comptes bloqués** liste les blocages en cours, nommés comme dans le tableau ci-dessus, avec le nombre d'échecs et le temps restant (**Bloqué pendant encore :**). Cliquez sur **Actualiser** pour recharger la liste.
 
-Pour lever un blocage, cliquez sur **Débloquer** sur sa ligne. Le compteur est effacé, l'échec suivant repart donc de 1. Si le nom d'utilisateur et l'IP sont tous deux bloqués, débloquez les deux lignes.
+Pour lever un blocage, cliquez sur **Débloquer** sur sa ligne. Le compteur est effacé, l'échec suivant repart donc de 1. Quand plusieurs lignes concernent la même personne, débloquez chacune.
 
 ### Exemple
 
 Avec les valeurs par défaut, quelqu'un essaie 5 mauvais mots de passe pour `admin` depuis `203.0.113.7` en moins de 30 minutes :
 
-- la liste affiche deux lignes, `admin` et `203.0.113.7`, chacune avec 5 tentatives et environ 15 minutes restantes ;
-- pendant 15 minutes, `admin` ne peut se connecter depuis nulle part, et personne ne peut se connecter depuis `203.0.113.7` ;
-- un admin déjà connecté peut cliquer sur **Débloquer** sur les deux lignes pour y mettre fin plus tôt.
+- la liste affiche une ligne, `login:203.0.113.7 admin`, avec 5 tentatives et environ 15 minutes restantes ;
+- pendant 15 minutes, `admin` ne peut pas se connecter depuis `203.0.113.7`, mais le peut d'ailleurs ;
+- avec d'autres noms, `203.0.113.7` est bloquée entièrement à 20 échecs ;
+- un admin déjà connecté peut cliquer sur **Débloquer** pour y mettre fin plus tôt.
+
+## Double authentification
+
+Depuis la v0.24.0, chaque compte peut demander un code à 6 chiffres après le mot de passe. Elle est désactivée par défaut et ne change rien tant qu'on ne l'active pas.
+
+**L'activer :** page de profil, **Double authentification**. Tapez le mot de passe, scannez le QR code avec une application (Aegis, Google Authenticator, Bitwarden...), tapez le code affiché, puis notez les dix codes de secours, montrés une seule fois. Les autres sessions du compte sont fermées.
+
+- **Codes de secours :** chacun remplace une fois un code de l'application. En obtenir de nouveaux, ou désactiver la double authentification, demande le mot de passe et un code.
+- **Codes faux :** comptés comme de mauvais mots de passe, et en plus par compte, quelle que soit l'adresse, avec **Tentatives de connexion maximum**. Ce blocage (`code:<numéro du compte>` dans la liste des comptes bloqués) vaut depuis toutes les adresses, et retaper le bon mot de passe ne remet pas le compteur à zéro. Un code ne sert qu'une fois.
+- **Téléphone et codes de secours perdus :** un admin la retire depuis **Paramètres → Sécurité → Utilisateurs**. Si vous êtes le seul admin, lancez ceci sur le serveur ; le mot de passe reste le même :
+
+```bash
+docker exec -u node logviewr node_modules/.bin/tsx server/cli/disableTwoFactor.ts <username>
+```
+
+Le QR code est dessiné par LogviewR : le secret n'est jamais envoyé à un autre service. Il est gardé chiffré dans la base (AES-256-GCM). La clé est un fichier à part, à côté : `data/secret.key`, créé au premier démarrage et lisible par LogviewR seulement.
+
+- **Sauvegardez `secret.key`, à part de la base :** une copie de la base seule ne donne pas les codes, une copie de tout le dossier `data` si.
+- **Clé perdue :** la connexion le dit. Utilisez un code de secours, désactivez la double authentification avec un autre, puis réactivez-la. Remettre le fichier en place marche tout de suite, sans redémarrage.
+
+ Les jetons MCP et Prometheus ne l'utilisent pas.
 
 ## Durée des sessions
 
@@ -87,7 +118,7 @@ Sur une installation neuve, le premier compte créé devient admin. Depuis la v0
 
 Les jetons de connexion sont signés avec `JWT_SECRET`.
 
-- **Non défini, ou égal à une valeur d'exemple connue** (`change-me-in-production-please-use-strong-secret`, `dev_secret_change_in_production`) : LogviewR génère un secret aléatoire de 48 octets, le stocke en base et le réutilise d'un redémarrage à l'autre. Ce secret est solide : depuis la v0.17.11, aucun avertissement ne s'affiche pour lui.
+- **Non défini, ou égal à une valeur d'exemple connue** (`change-me-in-production-please-use-strong-secret`, `dev_secret_change_in_production`) : LogviewR dérive un secret solide de `data/secret.key`, le même d'un redémarrage à l'autre. Avant la v0.24.0, un secret généré était en base, où une copie suffisait pour ouvrir une session : la mise à jour ferme ces sessions une fois, et chacun se reconnecte.
 - **Défini avec votre propre valeur** : cette valeur est utilisée. La changer plus tard déconnecte tous les utilisateurs (tous les jetons existants deviennent invalides). Si elle fait moins de 32 caractères, un avertissement est écrit au démarrage, envoyé en notification de sécurité, et affiché comme **JWT_SECRET trop court** sur l'écran de connexion et dans l'onglet Sécurité.
 
 Générez-en un et placez-le dans le `.env` à côté de votre fichier compose :
@@ -170,9 +201,14 @@ Depuis la v0.17.8, ces endroits appliquent la même règle (`clientIpFromChain` 
 2. S'il est un proxy de confiance, `X-Forwarded-For` est lu **de droite à gauche**. Les proxys comme Nginx et NPM ajoutent l'adresse qu'ils ont vue (`$proxy_add_x_forwarded_for`), donc les entrées les plus à droite ont été écrites par vos proxys.
 3. Chaque entrée qui est un proxy de confiance est sautée ; la première qui ne l'est pas est l'IP du client. La partie gauche de l'en-tête, que le client peut écrire, n'est jamais atteinte.
 
-Les proxys de confiance sont la boucle locale (`127.0.0.1`, `::1`) plus `TRUSTED_PROXY_IPS` (pour `/mcp` : `MCP_TRUSTED_PROXY_IPS`), en IP ou en plages CIDR. `X-Real-IP` n'est plus lu.
+Les proxys de confiance sont la boucle locale (`127.0.0.1`, `::1`) plus les deux listes ci-dessous (pour `/mcp` : `MCP_TRUSTED_PROXY_IPS` seulement), en IP ou en plages CIDR. `X-Real-IP` n'est plus lu.
 
-Ne définissez `TRUSTED_PROXY_IPS` que si le reverse proxy tourne sur une autre machine (par exemple `TRUSTED_PROXY_IPS=10.0.0.5`). Voir [VARIABLES_ENVIRONNEMENT.fr.md](VARIABLES_ENVIRONNEMENT.fr.md).
+Seul un reverse proxy qui tourne sur une autre machine est à déclarer, à un endroit ou à l'autre (les listes s'ajoutent) :
+
+- **Dans l'interface** (depuis la v0.24.0) : **Paramètres → Sécurité → Réseau → Proxy inverse de confiance**. La carte montre l'adresse que LogviewR voit pour vous. Si vous passez par un proxy qui n'est pas encore de confiance, elle le nomme et un bouton l'ajoute. Pris en compte tout de suite, sans redémarrage.
+- **Dans `docker-compose.yml`** : `TRUSTED_PROXY_IPS: 10.0.0.5`, puis recréez le conteneur. L'interface montre ces adresses mais ne peut pas les retirer. Voir [VARIABLES_ENVIRONNEMENT.fr.md](VARIABLES_ENVIRONNEMENT.fr.md).
+
+L'interface refuse une plage plus large que /8 (IPv6 : /16) : les clients pourraient choisir leur adresse. Avec `REQUIRE_HTTPS=true`, elle refuse aussi de retirer le proxy par lequel vous passez, car plus personne ne pourrait ouvrir LogviewR. Dans ce cas, ou si le proxy n'a jamais été déclaré, passez par `docker-compose.yml`.
 
 Les deux styles de proxy fonctionnent : `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` (le fichier d'exemple) ou `proxy_set_header X-Forwarded-For $remote_addr;`. Un `X-Forwarded-For` falsifié envoyé par un client ne permet pas de choisir l'IP que compte le blocage des connexions.
 
@@ -209,14 +245,14 @@ Un ancien fichier compose avec `cap_add: NET_ADMIN` ou le montage du socket fail
 
 - [ ] Facultatif : définir votre propre `JWT_SECRET` dans `.env` (`openssl rand -base64 32`), d'au moins 32 caractères ; sinon le secret généré est utilisé. Aucun avertissement **JWT_SECRET trop court** ne doit s'afficher.
 - [ ] Créer le compte admin juste après le premier démarrage : le premier compte inscrit devient admin, puis l'inscription se ferme (depuis la v0.17.9) et seul un admin peut ajouter des comptes.
+- [ ] Activer la double authentification sur chaque compte, en commençant par les admins.
 - [ ] Placer LogviewR derrière un reverse proxy en HTTPS ; ne pas publier le port 7500 sur Internet.
 - [ ] Filtrer le port 7500 (`PORT`) au pare-feu pour que seul le proxy (ou localhost) l'atteigne, puisque `network_mode: host` écoute sur toutes les interfaces.
 - [ ] Faire renseigner `X-Forwarded-For` par le proxy (`$proxy_add_x_forwarded_for` ou `$remote_addr`) ; il est lu de droite à gauche, à travers les seuls proxys de confiance.
-- [ ] Définir `TRUSTED_PROXY_IPS` (et `MCP_TRUSTED_PROXY_IPS` si vous utilisez `/mcp`) seulement si le proxy est sur une autre machine.
+- [ ] Proxy sur une autre machine : le déclarer dans **Paramètres → Sécurité → Réseau** ou dans `TRUSTED_PROXY_IPS` (et dans `MCP_TRUSTED_PROXY_IPS` si vous utilisez `/mcp`).
 - [ ] Prometheus : laisser l'export désactivé si vous ne l'utilisez pas (`404`) ; sinon ajouter le jeton de collecte à chaque job de scrape (obligatoire depuis la v0.17.8) et le régénérer s'il a fuité.
 - [ ] Laisser **Paramètres → Sécurité → Réseau → Configuration CORS** vide sauf si un frontend séparé en a besoin ; ne jamais utiliser `*`. Les changements CORS demandent un redémarrage.
 - [ ] Réduire le **Délai d'expiration de session** si l'application est joignable depuis l'extérieur de votre réseau local.
-- [ ] Si vous avez changé les valeurs de blocage (3 à 10 tentatives, 5 à 60 minutes), les enregistrer de nouveau après chaque redémarrage.
 - [ ] Ne donner le rôle admin qu'aux personnes qui doivent modifier les sources, les regex ou les réglages de mise à jour ; les simples utilisateurs ne lisent les logs que sous les répertoires de logs configurés.
 - [ ] Surveiller `logviewr_auth_login_blocked_total` et `logviewr_security_blocked_ips_count`, ou `docker logs logviewr | grep Security`.
 - [ ] Mise à jour depuis la v0.18.16 ou avant : retirer de votre fichier compose `cap_add: NET_ADMIN`, le montage du socket fail2ban et les montages rw `/etc/fail2ban` / `/var/lib/fail2ban`, et ajouter `security_opt: no-new-privileges:true`. Utiliser BanviewR ([BANVIEWR.fr.md](BANVIEWR.fr.md)) pour fail2ban.
@@ -225,13 +261,13 @@ Un ancien fichier compose avec `cap_add: NET_ADMIN` ou le montage du socket fail
 
 | Symptôme | Cause | Solution |
 |---|---|---|
-| Connexion refusée avec « Too many failed login attempts » | Le nom d'utilisateur est bloqué. | Attendre la durée de blocage, ou demander à un autre admin de cliquer sur **Débloquer**. Si vous êtes le seul admin, redémarrer LogviewR lève tous les blocages. |
-| « IP address blocked due to too many failed attempts » | Votre IP est bloquée (peut-être par quelqu'un d'autre derrière le même NAT ou proxy). | **Débloquer** la ligne de l'IP, ou redémarrer. |
-| Tous les utilisateurs bloqués d'un coup, la liste montre l'IP du proxy | Le proxy n'envoie pas `X-Forwarded-For`, ou il tourne sur une autre machine absente de `TRUSTED_PROXY_IPS`, et toutes les connexions partagent son adresse. | Ajouter l'en-tête dans le proxy, ou ajouter l'IP du proxy à `TRUSTED_PROXY_IPS` (voir plus haut). |
+| Connexion refusée avec « Too many failed login attempts » | Le nom d'utilisateur est bloqué. | Attendre la durée de blocage, ou demander à un autre admin de cliquer sur **Débloquer**. Si vous êtes le seul admin, connectez-vous depuis une autre adresse. Un redémarrage ne lève plus les blocages (depuis la v0.24.0). |
+| « IP address blocked due to too many failed attempts » | Votre IP est bloquée (peut-être par quelqu'un d'autre derrière le même NAT ou proxy). | **Débloquer** la ligne de l'IP, ou attendre la durée de blocage. |
+| Tous les utilisateurs bloqués d'un coup, la liste montre l'IP du proxy | Le proxy n'envoie pas `X-Forwarded-For`, ou il tourne sur une autre machine absente de `TRUSTED_PROXY_IPS`, et toutes les connexions partagent son adresse. | Ajouter l'en-tête dans le proxy, ou déclarer le proxy dans Paramètres → Sécurité → Réseau, ou dans `TRUSTED_PROXY_IPS` (voir plus haut). |
 | « Too many requests, please try again later » à la connexion | Plus de 10 requêtes de connexion par minute depuis une IP. | Attendre une minute. |
-| Valeurs de blocage revenues à 5 et 15 | Elles ne sont pas stockées ; un redémarrage les remet à zéro. | Les enregistrer de nouveau dans **Protection contre les attaques**. |
 | `POST /api/system/security` répond 400 | Tentatives hors de 3 à 10, ou blocage hors de 5 à 60 minutes. | Envoyer des valeurs dans ces bornes. |
 | HTTP 403 « This file is outside the log directories configured for this plugin » | Le fichier n'est ni sous le chemin de base du plugin, ni sous `/var/log`, ni sous le chemin de base d'une source de logs, ni listé dans les réglages du plugin. | Ajouter le répertoire ou le fichier dans les réglages du plugin (admin). |
+| « Remplacé par un lien » sur un dossier de logs ou un fichier dans les réglages du plugin | Il ne mène plus au même endroit que lorsqu'un admin l'a choisi : LogviewR refuse de le lire. | Si le changement vient de vous : enregistrer un autre dossier puis remettre celui-ci, ou retirer le fichier et le rajouter. Sinon, chercher qui l'a remplacé. |
 | HTTP 403 sur une écriture de source ou de regex | Réservé aux admins depuis la v0.17.8. | Utiliser un compte admin. |
 | **JWT_SECRET trop court** | `JWT_SECRET` fait moins de 32 caractères. | Le remplacer dans `.env` (`openssl rand -base64 32`), recréer le conteneur. |
 | Tout le monde déconnecté après une mise à jour | `JWT_SECRET` a changé (ou la base contenant le secret généré a été réinitialisée). | Normal ; se reconnecter. Garder le même `JWT_SECRET`. Voir [JWT_SECRET_FIX.fr.md](JWT_SECRET_FIX.fr.md). |

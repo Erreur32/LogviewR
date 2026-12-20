@@ -17,6 +17,8 @@ export interface User {
     lastLogin?: Date;
     lastLoginIp?: string;
     avatar?: string;
+    /** Two-factor sign-in is on (the secret itself never leaves twoFactorService) */
+    totp: boolean;
 }
 
 export interface CreateUserInput {
@@ -79,7 +81,8 @@ export class UserRepository {
             createdAt: new Date(row.created_at),
             lastLogin: row.last_login ? new Date(row.last_login) : undefined,
             lastLoginIp: row.last_login_ip || undefined,
-            avatar: row.avatar || undefined
+            avatar: row.avatar || undefined,
+            totp: Boolean(row.totp_secret && row.totp_enabled_at)
         };
     }
 
@@ -103,7 +106,8 @@ export class UserRepository {
             createdAt: new Date(row.created_at),
             lastLogin: row.last_login ? new Date(row.last_login) : undefined,
             lastLoginIp: row.last_login_ip || undefined,
-            avatar: row.avatar || undefined
+            avatar: row.avatar || undefined,
+            totp: Boolean(row.totp_secret && row.totp_enabled_at)
         };
     }
 
@@ -127,7 +131,8 @@ export class UserRepository {
             createdAt: new Date(row.created_at),
             lastLogin: row.last_login ? new Date(row.last_login) : undefined,
             lastLoginIp: row.last_login_ip || undefined,
-            avatar: row.avatar || undefined
+            avatar: row.avatar || undefined,
+            totp: Boolean(row.totp_secret && row.totp_enabled_at)
         };
     }
 
@@ -149,7 +154,8 @@ export class UserRepository {
             createdAt: new Date(row.created_at),
             lastLogin: row.last_login ? new Date(row.last_login) : undefined,
             lastLoginIp: row.last_login_ip || undefined,
-            avatar: row.avatar || undefined
+            avatar: row.avatar || undefined,
+            totp: Boolean(row.totp_secret && row.totp_enabled_at)
         }));
     }
 

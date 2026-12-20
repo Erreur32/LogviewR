@@ -12,6 +12,7 @@ import { logReaderService } from './logReaderService.js';
 import { locateListedLog, LogPathDeniedError } from './logPathGuard.js';
 import { LOCAL_MACHINE_ID, remoteLogStore, senderOf } from './remoteLogStore.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
+import { getConfiguredBasePath } from './logFileListService.js';
 import type { LogSourcePlugin, LogFileInfo } from '../plugins/base/LogSourcePluginInterface.js';
 import { logger } from '../utils/logger.js';
 import { apacheVhostsByLogFile } from './apacheVhosts.js';
@@ -162,15 +163,6 @@ function isLogSourcePlugin(plugin: unknown): plugin is LogSourcePlugin {
     );
 }
 
-function getEffectiveBasePath(pluginId: string, plugin: LogSourcePlugin): string {
-    const pluginConfig = PluginConfigRepository.findByPluginId(pluginId);
-    const configured = pluginConfig?.settings?.basePath;
-    if (configured && typeof configured === 'string' && configured.trim()) {
-        return configured.trim();
-    }
-    return plugin.getDefaultBasePath();
-}
-
 export function isCompressedFile(path: string): boolean {
     return /\.(gz|bz2|xz)$/i.test(path);
 }
@@ -257,7 +249,7 @@ export async function planFilesToScan(
 
         try {
             const scannedFiles: LogFileInfo[] = machineId === LOCAL_MACHINE_ID
-                ? await plugin.scanLogFiles(getEffectiveBasePath(pluginId, plugin), plugin.getDefaultFilePatterns())
+                ? await plugin.scanLogFiles(getConfiguredBasePath(pluginId, plugin), plugin.getDefaultFilePatterns())
                 : remoteLogStore.listFiles(machineId, pluginId);
 
             const matchedFiles = scannedFiles.filter(

@@ -11,6 +11,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { handleUpgradeWith, WS_MAX_PAYLOAD_BYTES } from '../utils/wsUpgrade.js';
 import { clientReady, sendBounded } from '../utils/wsBackpressure.js';
+import { resolveClientIp } from '../utils/clientIp.js';
 import { logger } from '../utils/logger.js';
 import { logParserService } from './logParserService.js';
 import { logReaderService, STREAM_BACKLOG_MAX_LINES, type PathCheck } from './logReaderService.js';
@@ -159,7 +160,7 @@ class LogViewerWebSocketService {
                 return;
             }
 
-            logger.info('LogViewerWS', `Authenticated client connected from: ${req.socket.remoteAddress}`);
+            logger.info('LogViewerWS', `Authenticated client connected from: ${resolveClientIp(req)}`);
             ws.isAlive = true;
             ws.subscriptions = new Map();
 
@@ -171,7 +172,7 @@ class LogViewerWebSocketService {
 
             ws.on('message', async (data: Buffer) => {
                 if (overRateLimit(ws, Date.now())) {
-                    logger.warn('LogViewerWS', `Rate limit exceeded for ${req.socket.remoteAddress}`);
+                    logger.warn('LogViewerWS', `Rate limit exceeded for ${resolveClientIp(req)}`);
                     closeSocket(ws, 4429, 'Too many messages');
                     return;
                 }
@@ -389,15 +390,15 @@ class LogViewerWebSocketService {
 
     /**
      * Follows a log received from another machine: it has one file per day, so the follow goes on
-     * with the next one. A log of the past, already followed by another day, stays on its day.
+     * with the next one. A day of the past, already followed by another one, gets no more lines.
      */
     private async followDays(ws: ClientWebSocket, fileId: string, subscription: Subscription): Promise<void> {
         const { follow, pluginId } = subscription;
-        const isPast = remoteLogStore.nextDayOf(subscription.asked) !== null;
+        if (remoteLogStore.nextDayOf(subscription.asked) !== null) return;
         while (!follow.signal.aborted) {
             const dayEnded = new AbortController();
             let seen = false;
-            const timer = isPast ? undefined : setInterval(() => {
+            const timer = setInterval(() => {
                 const hasNext = remoteLogStore.nextDayOf(subscription.asked) !== null;
                 // One more turn once it is there: the last lines of the day are sent first
                 if (hasNext && seen) dayEnded.abort();

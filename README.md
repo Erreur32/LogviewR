@@ -4,7 +4,7 @@
 
 **Real-time log viewer and log analytics for Apache, Nginx, Nginx Proxy Manager and system logs,<br>with a read-only fail2ban view through BanviewR.**
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.23.7-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.24.0-111827?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-111827?style=for-the-badge&logo=typescript&logoColor=60a5fa)
@@ -32,7 +32,7 @@
 | **Dashboard** | Statistics per plugin, largest log files, favorites opened in one click, search across all logs |
 | **fail2ban** | Read-only view through [BanviewR](Docs/BANVIEWR.md): bans, history, threats, IP panel with whois and web log hits |
 | **Integrations** | Read-only MCP server for AI agents, Prometheus, InfluxDB, MQTT / Home Assistant |
-| **Security** | JWT auth with roles, login lockout, audit log, host mounted read-only, no root and no sudo in the container |
+| **Security** | JWT auth with roles, two-factor sign-in, login lockout, audit log, host mounted read-only, no root and no sudo in the container |
 
 ---
 
@@ -45,11 +45,13 @@ wget -O docker-compose.yml https://raw.githubusercontent.com/Erreur32/LogviewR/m
 docker compose up -d
 ```
 
-Open `http://your-ip:7500`. The container uses `network_mode: host` and listens on `7500` (set `PORT` in `.env` to change it); put a [reverse proxy](#reverse-proxy) in front of it.
+Open `http://your-ip:7500` right away and create the administrator account: the first one to sign up gets it. The container uses `network_mode: host` and listens on `7500` (set `PORT` in `.env` to change it); put a [reverse proxy](#reverse-proxy) in front of it.
 
 Nothing else is needed for Apache, Nginx, NPM and system logs. fail2ban is optional: connect a [BanviewR](Docs/BANVIEWR.md) instance, nothing to set up on the host.
 
 > **Upgrading from v0.18.16 or older:** `docker-compose.fail2ban.yml` is gone. Old lines such as `cap_add: NET_ADMIN`, the fail2ban socket mount or the rw `/etc/fail2ban` mounts still start but are useless and can be removed.
+>
+> **Upgrading to v0.24.0:** no change needed in the compose file. `data/secret.key` is new, it encrypts the two-factor secrets: add it to your backups, apart from the database ([details](Docs/SECURITY.md#two-factor-sign-in)).
 >
 > **Your compose file is older than v0.20.0?** `docker compose pull` does not change it. To receive the logs of other machines, copy the `logviewr-receiver` service from the current [`docker-compose.yml`](docker-compose.yml) into yours.
 
@@ -112,7 +114,8 @@ LogviewR reads fail2ban from a [BanviewR](https://github.com/Erreur32/BanviewR) 
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `JWT_SECRET` | **Required.** Secret used to sign JWT tokens | none |
+| `JWT_SECRET` | Recommended, 32 characters or more: signs the sessions. Not set: LogviewR makes its own key, in `data/secret.key` | none |
+| `TRUSTED_PROXY_IPS` | Reverse proxy on another machine (see [Reverse proxy](#reverse-proxy)); can also be set in the interface | none |
 | `PORT` | Listen port on the host (`network_mode: host`) | `7500` (compose), `3000` (image) |
 | `DASHBOARD_PORT` | Host port, only with a `ports:` mapping (bridge mode) | none |
 | `HOST_IP` | Host machine IP | auto |
@@ -148,6 +151,8 @@ To change the port, set `PORT=8080` in `.env` and point the reverse proxy to it.
 
 With `network_mode: host` there is no Docker port mapping: the proxy targets `127.0.0.1:7500` (or your `PORT`). WebSocket upgrade headers are required for live logs.
 
+**Proxy on another machine, or in its own Docker network?** Point it to the IP of the LogviewR host instead of `127.0.0.1`, then declare the proxy: *Settings > Security > Network* names it and one click trusts it, no restart (or `TRUSTED_PROXY_IPS` in the compose file). Otherwise every visitor has the address of the proxy, and shares its failed logins.
+
 <details>
 <summary><strong>Nginx Proxy Manager</strong></summary>
 
@@ -173,7 +178,6 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
@@ -284,7 +288,7 @@ Since v0.18.3 the app runs as uid / gid **65532**, a uid no host account normall
 | [Log viewer](Docs/LOG_VIEWER.md) | Sources, filters, live tail, global search, regex generator, error summary |
 | [Log Analytics](Docs/LOG_ANALYTICS.md) | Architecture and data flow of the analytics dashboard |
 | [Logs of other machines](Docs/REMOTE_LOGS.md) | Logs of other machines: receiver, agent, limits |
-| [Security](Docs/SECURITY.md) | Login lockout, audit log, trusted IPs, reverse proxy, hardening |
+| [Security](Docs/SECURITY.md) | Login lockout, two-factor sign-in, audit log, trusted proxies, reverse proxy, hardening |
 | [Exporters](Docs/EXPORTERS.md) | Prometheus, InfluxDB, MQTT / Home Assistant |
 | [Database](Docs/DATABASE.md) | Where data lives, vacuum, health, backups |
 | [Favicons](Docs/FAVICONS.md) | Domain icons fetched by the server, API and MCP tool |

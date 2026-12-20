@@ -10,12 +10,42 @@ import { useTranslation } from 'react-i18next';
 import { Shield, ShieldAlert, Ban, Lock, AlertTriangle, Save, Loader2, CheckCircle, Info, Trash2, RefreshCw, Plus, Globe, ListChecks } from 'lucide-react';
 import { Section } from './SettingsSection';
 import { SettingsCard, SettingRow, SettingBlock, NumberField, MasterBar, Switch, FIELD_CLASS } from './settings/SettingsUi';
+import { TrustedProxiesCard } from './settings/TrustedProxiesCard';
 import { api } from '../api/client';
 import { useUserAuthStore } from '../stores/userAuthStore';
 
 /** Method and header presets shown as toggle chips in the CORS view. */
 const CORS_METHOD_PRESETS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS', 'HEAD'];
 const CORS_HEADER_PRESETS = ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin', 'Cache-Control', 'X-CSRF-Token', 'X-Api-Key'];
+
+interface CorsConfig {
+    allowedOrigins?: string[];
+    allowCredentials?: boolean;
+    allowedMethods?: string[];
+    allowedHeaders?: string[];
+}
+
+interface LoginSettings {
+    maxLoginAttempts: number;
+    lockoutDuration: number;
+    sessionTimeoutHours: number;
+}
+
+const inOrder = (list?: string[]): string => JSON.stringify(list?.slice().sort((a, b) => a.localeCompare(b)));
+
+const sameList = (a?: string[], b?: string[]): boolean => inOrder(a) === inOrder(b);
+
+/** `saved` is null until it is loaded: nothing to save yet */
+const loginChanged = (current: LoginSettings, saved: LoginSettings | null): boolean => saved !== null
+    && !(current.maxLoginAttempts === saved.maxLoginAttempts
+        && current.lockoutDuration === saved.lockoutDuration
+        && current.sessionTimeoutHours === saved.sessionTimeoutHours);
+
+const corsChanged = (current: CorsConfig | null, saved: CorsConfig | null): boolean => current !== null && saved !== null
+    && !(current.allowCredentials === saved.allowCredentials
+        && sameList(current.allowedOrigins, saved.allowedOrigins)
+        && sameList(current.allowedMethods, saved.allowedMethods)
+        && sameList(current.allowedHeaders, saved.allowedHeaders));
 
 export const SecuritySection: React.FC<{ view?: 'protection' | 'auth' | 'network' }> = ({ view }) => {
     const { t } = useTranslation();
@@ -41,42 +71,19 @@ export const SecuritySection: React.FC<{ view?: 'protection' | 'auth' | 'network
     const [isLoadingBlockedIPs, setIsLoadingBlockedIPs] = useState(false);
     
     // CORS configuration state
-    const [corsConfig, setCorsConfig] = useState<{
-        allowedOrigins?: string[];
-        allowCredentials?: boolean;
-        allowedMethods?: string[];
-        allowedHeaders?: string[];
-    } | null>(null);
+    const [corsConfig, setCorsConfig] = useState<CorsConfig | null>(null);
     const [newOrigin, setNewOrigin] = useState('');
     const [newMethod, setNewMethod] = useState('');
     const [newHeader, setNewHeader] = useState('');
 
     // Track initial values to detect unsaved changes
-    const [initialSecuritySettings, setInitialSecuritySettings] = useState<{
-        maxLoginAttempts: number;
-        lockoutDuration: number;
-        sessionTimeoutHours: number;
-    } | null>(null);
-    const [initialCorsConfig, setInitialCorsConfig] = useState<{
-        allowedOrigins?: string[];
-        allowCredentials?: boolean;
-        allowedMethods?: string[];
-        allowedHeaders?: string[];
-    } | null>(null);
+    const [initialSecuritySettings, setInitialSecuritySettings] = useState<LoginSettings | null>(null);
+    const [initialCorsConfig, setInitialCorsConfig] = useState<CorsConfig | null>(null);
 
     // Check if there are unsaved changes
-    const hasUnsavedSecurityChanges = initialSecuritySettings && (
-        maxLoginAttempts !== initialSecuritySettings.maxLoginAttempts ||
-        lockoutDuration !== initialSecuritySettings.lockoutDuration ||
-        sessionTimeoutHours !== initialSecuritySettings.sessionTimeoutHours
-    );
+    const hasUnsavedSecurityChanges = loginChanged({ maxLoginAttempts, lockoutDuration, sessionTimeoutHours }, initialSecuritySettings);
 
-    const hasUnsavedCorsChanges = initialCorsConfig && corsConfig && (
-        JSON.stringify(corsConfig.allowedOrigins?.sort()) !== JSON.stringify(initialCorsConfig.allowedOrigins?.sort()) ||
-        corsConfig.allowCredentials !== initialCorsConfig.allowCredentials ||
-        JSON.stringify(corsConfig.allowedMethods?.sort()) !== JSON.stringify(initialCorsConfig.allowedMethods?.sort()) ||
-        JSON.stringify(corsConfig.allowedHeaders?.sort()) !== JSON.stringify(initialCorsConfig.allowedHeaders?.sort())
-    );
+    const hasUnsavedCorsChanges = corsChanged(corsConfig, initialCorsConfig);
 
     const hasUnsavedChanges = hasUnsavedSecurityChanges || hasUnsavedCorsChanges;
 
@@ -548,6 +555,8 @@ export const SecuritySection: React.FC<{ view?: 'protection' | 'auth' | 'network
                     </div>
                 </SettingsCard>
             )}
+
+            {(!view || view === 'network') && user?.role === 'admin' && <TrustedProxiesCard />}
 
             {/* CORS */}
             {(!view || view === 'network') && (() => {

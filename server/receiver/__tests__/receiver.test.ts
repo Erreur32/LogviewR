@@ -11,7 +11,7 @@ import net from 'node:net';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'logviewr-receiver-')));
@@ -21,6 +21,7 @@ process.env.REMOTE_LOGS_DIR = dir;
 
 const { remoteLogStore } = await import('../../services/remoteLogStore.js');
 const { remoteAgents } = await import('../../services/remoteAgents.js');
+const { logReaderService } = await import('../../services/logReaderService.js');
 const { closeRemoteDatabase, getRemoteDatabase } = await import('../../database/remoteDatabase.js');
 const { createReceiver, RECEIVER_LIMITS } = await import('../receiver.js');
 
@@ -202,6 +203,59 @@ describe('reception of the logs of other machines', () => {
         assert.deepEqual(await append(4, 'two\n'), { status: 409, body: { error: 'POSITION', position: 0 } });
     });
 
+    describe('compression of the past days', () => {
+        const now = new Date('2026-12-20T12:00:00Z');
+        const log = () => ({ machineId: agent.machineId, pluginId: 'nginx', logType: 'access', originPath: '/var/log/nginx/access.log' });
+        const days = (list: string[]): string => {
+            const { id } = remoteLogStore.createStream(log());
+            for (const day of list) remoteLogStore.append(id, day, Buffer.from(`first ${day}\nlast ${day}\n`));
+            return path.join(dir, agent.machineId, id);
+        };
+        const compress = () => remoteLogStore.compressPastDays(now);
+
+        it('leaves today and yesterday, and reads the others under the same reference', async () => {
+            const folder = days(['2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20']);
+            const date = new Date('2026-12-17T23:59:00Z');
+            fs.utimesSync(path.join(folder, '2026-12-17.log'), date, date);
+            const before = remoteLogStore.listFiles(agent.machineId, 'nginx');
+            await compress();
+            assert.deepEqual(fs.readdirSync(folder).sort(), ['2026-12-17.log.gz', '2026-12-18.log.gz', '2026-12-19.log', '2026-12-20.log']);
+            const after = remoteLogStore.listFiles(agent.machineId, 'nginx');
+            assert.deepEqual(after.map((file) => file.path), before.map((file) => file.path));
+            assert.equal(after.at(-1)!.modified.getTime(), date.getTime());
+            assert.equal(fs.statSync(path.join(folder, '2026-12-17.log.gz')).mode & 0o777, 0o600);
+            const { path: stored } = remoteLogStore.locate('nginx', after.at(-1)!.path)!;
+            // The plugin setting about .gz files is off by default: it does not hide these days
+            const page = await logReaderService.readLogPage(stored, { maxLines: 1 });
+            assert.deepEqual(page.lines, ['last 2026-12-17']);
+            assert.deepEqual((await logReaderService.readLogPage(stored, { maxLines: 1, before: page.olderCursor! })).lines, ['first 2026-12-17']);
+            assert.deepEqual((await logReaderService.readLastLines(stored, 10)).map(({ line }) => line), ['first 2026-12-17', 'last 2026-12-17']);
+        });
+
+        it('leaves the newest day of a silent log, which may be followed', async () => {
+            const folder = days(['2026-12-01', '2026-12-02']);
+            await compress();
+            assert.deepEqual(fs.readdirSync(folder).sort(), ['2026-12-01.log.gz', '2026-12-02.log']);
+        });
+
+        it('starts again after a stop in the middle, and counts a day once', async () => {
+            const folder = days(['2026-12-10', '2026-12-20']);
+            fs.writeFileSync(path.join(folder, '2026-12-10.log.gz.new'), 'half');
+            fs.writeFileSync(path.join(folder, '2026-12-10.log.gz'), gzipSync('first\n'));
+            assert.equal(remoteLogStore.listFiles(agent.machineId, 'nginx').length, 2);
+            await compress();
+            assert.deepEqual(fs.readdirSync(folder).sort(), ['2026-12-10.log.gz', '2026-12-20.log']);
+            assert.equal(gunzipSync(fs.readFileSync(path.join(folder, '2026-12-10.log.gz'))).toString(), 'first 2026-12-10\nlast 2026-12-10\n');
+        });
+
+        it('removes the old archives like the logs', async () => {
+            const folder = days(['2026-11-01', '2026-12-10', '2026-12-20']);
+            await compress();
+            remoteLogStore.prune({ days: 30, bytesPerMachine: 1e9 }, now);
+            assert.deepEqual(fs.readdirSync(folder).sort(), ['2026-12-10.log.gz', '2026-12-20.log']);
+        });
+    });
+
     it('never follows an id that is not one of ours', () => {
         const kept = path.join(dir, '..', `${path.basename(dir)}-kept`);
         fs.mkdirSync(kept);
@@ -233,5 +287,6 @@ describe('reception of the logs of other machines', () => {
         for (let i = 0; i <= RECEIVER_LIMITS.failuresPerMinute; i++) ({ status } = await enroll('wrong'));
         assert.equal(status, 429);
         assert.equal((await append(0, 'one\n')).status, 200, 'a known machine at the same address is not kept out');
+        assert.equal((await enroll(remoteAgents.createEnrollCode('newcomer').code)).status, 200, 'nor is a good code');
     });
 });

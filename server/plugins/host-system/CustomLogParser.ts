@@ -7,6 +7,7 @@
 
 import { parsableLine } from '../base/ParserUtils.js';
 import type { ParsedLogEntry } from '../base/LogSourcePluginInterface.js';
+import { parseTimestamp } from './TimestampParser.js';
 
 export interface CustomParserConfig {
     regex: string;
@@ -79,7 +80,7 @@ export class CustomLogParser {
         for (const [fieldName, groupIndex] of Object.entries(config.groups ?? {})) {
             const value = groupIndex === undefined ? undefined : match[groupIndex];
             if (!value) continue;
-            if (fieldName === 'timestamp') result.timestamp = this.parseTimestamp(value);
+            if (fieldName === 'timestamp') result.timestamp = parseTimestamp(value);
             else if (fieldName === 'level') result.level = config.levelMapping?.[value] || this.normalizeLevel(value);
             else if (fieldName === 'message') result.message = value.trim();
             else result[fieldName] = value;
@@ -93,7 +94,7 @@ export class CustomLogParser {
         // Try common timestamp formats
         const timestampPatterns = [
             // ISO 8601
-            /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/,
+            /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?/,
             // Syslog format
             /\w{1,9}\s{1,9}\d{1,2}\s{1,9}\d{1,2}:\d{1,2}:\d{1,2}/,
             // Unix timestamp
@@ -103,14 +104,8 @@ export class CustomLogParser {
         for (const pattern of timestampPatterns) {
             const match = line.match(pattern);
             if (match) {
-                const timestamp = match[0];
-                // Try to parse as ISO 8601
-                const isoDate = new Date(timestamp);
-                if (!Number.isNaN(isoDate.getTime())) {
-                    return isoDate;
-                }
-                // Try to parse as syslog format
-                return this.parseTimestamp(timestamp);
+                // Not new Date(): it reads a syslog date, which has no year, as 2001
+                return parseTimestamp(match[0]);
             }
         }
 
@@ -156,48 +151,5 @@ export class CustomLogParser {
         }
         
         return 'info';
-    }
-
-    /**
-     * Parse timestamp string to Date
-     * Format: "Jan 1 12:00:00" or "Jan 01 12:00:00"
-     */
-    private static parseTimestamp(timestamp: string): Date {
-        const now = new Date();
-        const currentYear = now.getFullYear();
-        
-        // Try to parse: "Jan 1 12:00:00"
-        const dateMatch = timestamp.match(/(\w{1,9})\s+(\d{1,2})\s+(\d{1,2}):(\d+):(\d+)/);
-        
-        if (dateMatch) {
-            const [, month, day, hour, minute, second] = dateMatch;
-            const monthMap: Record<string, number> = {
-                'Jan': 0, 'Feb': 1, 'Mar': 2, 'Apr': 3, 'May': 4, 'Jun': 5,
-                'Jul': 6, 'Aug': 7, 'Sep': 8, 'Oct': 9, 'Nov': 10, 'Dec': 11
-            };
-            
-            const monthIndex = monthMap[month] ?? 0;
-            const date = new Date(
-                currentYear,
-                monthIndex,
-                Number.parseInt(day, 10),
-                Number.parseInt(hour, 10),
-                Number.parseInt(minute, 10),
-                Number.parseInt(second, 10)
-            );
-            
-            return date;
-        }
-        
-        // Try Unix timestamp
-        const unixTimestamp = Number.parseInt(timestamp, 10);
-        if (!Number.isNaN(unixTimestamp)) {
-            // If timestamp is in seconds, convert to milliseconds
-            const timestampMs = unixTimestamp < 10000000000 ? unixTimestamp * 1000 : unixTimestamp;
-            return new Date(timestampMs);
-        }
-        
-        // Fallback to current date
-        return new Date();
     }
 }

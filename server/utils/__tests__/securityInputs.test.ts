@@ -1,7 +1,6 @@
 /**
  * Regression tests for the security audit fixes on user input (run-2: login body types,
- * client glob patterns, search regex cost; run-3: regex worker budget, brute-force key
- * namespaces, reverse-DNS cache keys).
+ * client glob patterns, search regex cost; run-3: regex worker budget, reverse-DNS cache keys).
  *
  * Uses Node.js built-in test runner (node:test + node:assert).
  */
@@ -12,7 +11,6 @@ import { parseLoginCredentials } from '../loginInput.js';
 import { globToLogRegex, globToRegexStr, sanitizeClientPatterns } from '../globToRegex.js';
 import { compileSafeRegex, countUnboundedQuantifiers } from '../safeRegex.js';
 import { RegexMatcher, RegexTimeoutError, MAX_CONCURRENT_REGEX_WORKERS } from '../regexWorker.js';
-import { bruteForceProtection, userLockKey, ipLockKey } from '../../services/bruteForceProtection.js';
 import { reverseDns, dnsCacheSize } from '../../services/ipLookupService.js';
 import { detectSampleSize } from '../queryParams.js';
 
@@ -131,29 +129,6 @@ describe('regex worker (run-3: search regex bypasses of the static cap)', () => 
         } finally {
             for (const m of started) m.close();
         }
-    });
-});
-
-describe('brute-force key namespaces (run-3)', () => {
-    it('failed logins with an IP string as username never lock that address', () => {
-        const ip = '192.0.2.10';
-        const { maxAttempts } = bruteForceProtection.getConfig();
-        try {
-            for (let i = 0; i < maxAttempts; i++) bruteForceProtection.recordFailedAttempt(userLockKey(ip), '198.51.100.7');
-            assert.equal(bruteForceProtection.isBlocked(userLockKey(ip)), true);
-            assert.equal(bruteForceProtection.isBlocked(ipLockKey(ip)), false);
-        } finally {
-            bruteForceProtection.unblock(userLockKey(ip));
-        }
-    });
-    it('lists the prefixed key, which unblock accepts', () => {
-        const ip = '192.0.2.11';
-        const { maxAttempts } = bruteForceProtection.getConfig();
-        for (let i = 0; i < maxAttempts; i++) bruteForceProtection.recordFailedAttempt(ipLockKey(ip), ip);
-        const listed = bruteForceProtection.getBlockedIdentifiers().map((b) => b.identifier);
-        assert.ok(listed.includes(`ip:${ip}`));
-        assert.equal(bruteForceProtection.unblock(`ip:${ip}`), true);
-        assert.equal(bruteForceProtection.isBlocked(ipLockKey(ip)), false);
     });
 });
 

@@ -18,7 +18,7 @@ LogviewR lit ses variables d'environnement dans le processus (`process.env`) au 
 | `VITE_PORT` | `5175` | Port du serveur de dev Vite (`vite.config.ts`), aussi affiché dans le bandeau npm dev. |
 | `HOST_IP` | aucune | IP de l'hôte affichée dans le bandeau de démarrage sous Docker. Sans elle, LogviewR la devine depuis `/host/proc/net/route`, ce qui peut renvoyer la passerelle Docker. |
 | `CORS_ORIGIN` | aucune (même origine seulement) | Production seulement : une origine supplémentaire autorisée par CORS, pour un frontend servi depuis un autre hôte. Ignorée en dev. |
-| `TRUSTED_PROXY_IPS` | aucune (boucle locale `127.0.0.1`, `::1` toujours de confiance) | IP ou CIDR, séparés par des virgules, des reverse proxies dont le `X-Forwarded-For` est cru pour trouver l'IP du client (limites de débit, listes d'autorisation hors `/mcp`). |
+| `TRUSTED_PROXY_IPS` | aucune (boucle locale `127.0.0.1`, `::1` toujours de confiance) | IP ou CIDR, séparés par des virgules, des reverse proxies dont le `X-Forwarded-For` est cru pour trouver l'IP du client (limites de débit, listes d'autorisation hors `/mcp`). S'ajoute à la liste de **Paramètres → Sécurité → Réseau**. |
 | `GITHUB_TOKEN` | aucune | Jeton facultatif pour l'API GitHub du vérificateur de mises à jour (`server/routes/updates.ts`), relève la limite de requêtes. `scripts/check-docker-build.js` accepte aussi `GH_TOKEN`. |
 | `BANVIEWR_URL` | aucune | URL de base de BanviewR pour la vue fail2ban en lecture seule. L'emporte sur la valeur saisie dans Administration > BanviewR. Voir [BANVIEWR.fr.md](./BANVIEWR.fr.md). |
 | `BANVIEWR_TOKEN` | aucune | Jeton BanviewR avec la portée `read`. L'emporte sur la valeur saisie dans Administration. |
@@ -27,7 +27,7 @@ LogviewR lit ses variables d'environnement dans le processus (`process.env`) au 
 
 | Variable | Défaut | Effet |
 |---|---|---|
-| `JWT_SECRET` | aucune | Secret de signature des jetons de connexion. Si elle est absente (ou égale à un exemple connu comme `change-me-in-production-please-use-strong-secret`), LogviewR génère un secret aléatoire et l'enregistre en base, donc les sessions survivent aux redémarrages ; un avertissement est journalisé et le panneau sécurité le signale. Définissez la vôtre pour maîtriser l'invalidation des jetons : générez-la avec `openssl rand -base64 32` et mettez-la dans `.env`. Ne la commitez jamais. |
+| `JWT_SECRET` | aucune | Secret de signature des jetons de connexion. Si elle est absente (ou égale à un exemple connu comme `change-me-in-production-please-use-strong-secret`), LogviewR en dérive un de `data/secret.key`, donc les sessions survivent aux redémarrages ; un avertissement est journalisé et le panneau sécurité le signale. Définissez la vôtre pour maîtriser l'invalidation des jetons : générez-la avec `openssl rand -base64 32` et mettez-la dans `.env`. Ne la commitez jamais. |
 | `JWT_EXPIRES_IN` | `7d` | Durée de vie du jeton de connexion. La valeur enregistrée dans Administration (`jwt_expires_in` en base) l'emporte sur cette variable. |
 | `REQUIRE_HTTPS` | `false` | Seule la valeur `true` est reconnue. Depuis la v0.17.11 elle est appliquée : les pages demandées en HTTP simple sont redirigées vers `https://`, les appels d'API reçoivent 403 `HTTPS_REQUIRED`. HTTPS veut dire une connexion TLS, ou `X-Forwarded-Proto: https` posé par un proxy de confiance (boucle locale ou `TRUSTED_PROXY_IPS`) ; les appels locaux sans cet en-tête (healthcheck Docker) passent toujours. Vérifiez que votre proxy envoie `X-Forwarded-Proto` avant de l'activer. |
 

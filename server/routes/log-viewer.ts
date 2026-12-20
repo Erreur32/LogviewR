@@ -23,7 +23,7 @@ import { compileSafeRegex } from '../utils/safeRegex.js';
 import { AppConfigRepository } from '../database/models/AppConfig.js';
 import { requireAuth, requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { sanitizeClientPatterns } from '../utils/globToRegex.js';
-import { allowedLogRoots, isPathUnderRoots, locateLog, LogPathDeniedError, openedPathCheck } from '../services/logPathGuard.js';
+import { allowedLogRoots, isPathUnderRoots, locateLog, LogPathDeniedError, openedPathCheck, rememberSourceTargets } from '../services/logPathGuard.js';
 import { deleteFileRegex, fileRegexOf, localRegexes, normalizeLogFilePath, saveFileRegex } from '../services/fileRegexes.js';
 import { isRemoteRef, LOCAL_MACHINE_ID, remoteLogStore, senderOf, type Machine } from '../services/remoteLogStore.js';
 import { servicesByMachine } from '../services/machineServices.js';
@@ -93,9 +93,7 @@ const logViewerRateLimit = expressRateLimit({
     max: 150,
     standardHeaders: true,
     legacyHeaders: false,
-    // Keyed on resolveClientIp (proxy-aware, spoof-resistant), not the default req.ip, which
-    // inherits the app-wide permissive `trust proxy: true` setting (server/index.ts) — without
-    // this, a caller could evade their own rate limit by sending a fake X-Forwarded-For header.
+    // Same address as everywhere else, see clientIp.ts
     // Same pattern as server/mcp/httpAuth.ts's mcpHttpRateLimit.
     keyGenerator: (req) => resolveClientIp(req),
     validate: { trustProxy: false },
@@ -199,6 +197,7 @@ router.get('/plugins/:pluginId/files', async (req, res) => {
             }))
         });
     } catch (error) {
+        if (refusedFile(res, error)) return;
         logger.error('LogViewer', 'Error listing files:', error);
         res.status(500).json({ 
             error: 'Failed to list log files',
@@ -372,6 +371,7 @@ router.post('/sources', requireAdmin, async (req, res) => {
     try {
         const input = req.body;
         const source = LogSourceRepository.create(input);
+        rememberSourceTargets(source.pluginId);
         res.status(201).json({ source });
     } catch (error) {
         logger.error('LogViewer', 'Error creating source:', error);
@@ -419,6 +419,7 @@ router.put('/sources/:id', requireAdmin, async (req, res) => {
             return res.status(404).json({ error: `Log source not found: ${id}` });
         }
 
+        rememberSourceTargets(source.pluginId);
         res.json({ source });
     } catch (error) {
         logger.error('LogViewer', 'Error updating source:', error);
@@ -436,7 +437,9 @@ router.put('/sources/:id', requireAdmin, async (req, res) => {
 router.delete('/sources/:id', requireAdmin, async (req, res) => {
     try {
         const { id } = req.params;
+        const pluginId = LogSourceRepository.findById(Number.parseInt(id, 10))?.pluginId;
         const deleted = LogSourceRepository.delete(Number.parseInt(id, 10));
+        if (pluginId) rememberSourceTargets(pluginId);
         
         if (!deleted) {
             return res.status(404).json({ error: `Log source not found: ${id}` });
@@ -469,6 +472,7 @@ router.get('/files', async (req, res) => {
         
         res.json({ files });
     } catch (error) {
+        if (refusedFile(res, error)) return;
         logger.error('LogViewer', 'Error listing files:', error);
         res.status(500).json({ 
             error: 'Failed to list log files',
@@ -814,6 +818,7 @@ router.get('/plugins/:pluginId/files-direct', async (req, res) => {
             }
         });
     } catch (error) {
+        if (refusedFile(res, error)) return;
         logger.error('LogViewer', 'Error listing files directly:', error);
         res.status(500).json({ 
             error: 'Failed to list log files',
@@ -1321,11 +1326,10 @@ router.get('/plugins/:pluginId/stats', async (req, res) => {
         const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
 
         // Use saved plugin config basePath (same as files-direct) so dashboard/footer stats match configured path
-        const basePath = getEffectiveBasePath(pluginId, plugin, undefined);
         const patterns = plugin.getDefaultFilePatterns();
 
         // Scan for log files
-        const allFiles = counted.local ? await plugin.scanLogFiles(basePath, patterns) : [];
+        const allFiles = counted.local ? await plugin.scanLogFiles(getEffectiveBasePath(pluginId, plugin, undefined), patterns) : [];
         const receivedFiles = counted.machines.flatMap((machine) => remoteLogStore.listFiles(machine.id, pluginId));
 
         // Helper function to check if a file is compressed
@@ -1439,6 +1443,7 @@ router.get('/plugins/:pluginId/stats', async (req, res) => {
         setCachedPluginStats(cacheKey, statsResult);
         res.json({ success: true, result: statsResult });
     } catch (error) {
+        if (refusedFile(res, error)) return;
         logger.error('LogViewer', 'Error getting plugin stats:', error);
         res.status(500).json({ 
             error: 'Failed to get plugin stats',

@@ -10,6 +10,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { handleUpgradeWith, WS_MAX_PAYLOAD_BYTES } from '../utils/wsUpgrade.js';
 import { sendBounded } from '../utils/wsBackpressure.js';
+import { resolveClientIp } from '../utils/clientIp.js';
 import { logger } from '../utils/logger.js';
 import { logBuffer } from '../utils/logBuffer.js';
 import { authService } from './authService.js';
@@ -63,7 +64,7 @@ class LogsWebSocketService {
         return;
       }
 
-      logger.info('LogsWS', `Authenticated client connected from: ${req.socket.remoteAddress}`);
+      logger.info('LogsWS', `Authenticated client connected from: ${resolveClientIp(req)}`);
       ws.isAlive = true;
 
       // Send recent logs immediately (limited to 50 to prevent memory issues)
@@ -108,7 +109,7 @@ class LogsWebSocketService {
         }
         ws.msgCount = (ws.msgCount ?? 0) + 1;
         if (ws.msgCount > WS_RATE_LIMIT) {
-          logger.warn('LogsWS', `Rate limit exceeded for ${req.socket.remoteAddress} (${ws.msgCount} msgs in ${WS_RATE_WINDOW / 1000}s)`);
+          logger.warn('LogsWS', `Rate limit exceeded for ${resolveClientIp(req)} (${ws.msgCount} msgs in ${WS_RATE_WINDOW / 1000}s)`);
           ws.close(4429, 'Too many messages');
         }
       });

@@ -5,6 +5,47 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-20
+
+Updating from an older version? Nothing to change in your `docker-compose.yml`, unless you want the logs of other machines or already receive them: see "Before you update" in 0.23.1 below.
+
+### For users
+
+- **Two-factor sign-in:** each account can ask for a 6 digit code after the password. Profile page, **Two-factor sign-in**: type your password, scan the QR code with an authenticator app (Aegis, Google Authenticator, Bitwarden...), type the code, and write down the ten recovery codes, shown once. Off by default: nothing changes until you turn it on.
+- **Phone lost:** a recovery code replaces the app, once. An admin can remove two-factor from someone else's account (Settings, Security, Users), and a command on the server does it for a lone admin: see [Security](Docs/SECURITY.md#two-factor-sign-in).
+- **Login:** a wrong password, or a disabled account, is named as such. The screen said that the server could not be reached.
+- **Failed logins:** an account is locked from one address after 5 failures, an address after 20, an account from everywhere after 100. Someone failing with your name no longer locks you out. Wrong two-factor codes count too, a restart no longer lifts the locks, and the two settings of the Protection tab are kept.
+- **Password change:** a wrong current password counts as a failed login too, so a session left open is not enough to guess it.
+- **Live view during a log rotation:** the lines written while the web server still uses the renamed file are shown, they were lost. A line is shown once it is whole, no longer in two pieces.
+- **Logs of other machines:** past days are compressed two days later, so the same room keeps more of them. They are read and searched as before, whatever the setting for compressed files.
+- **Two-factor secrets are encrypted:** the key is a new file, `data/secret.key`. Back it up, apart from the database.
+- **`JWT_SECRET` not set:** the key of the sessions leaves the database for that same file. Everyone signs in again once after the update. Nothing changes when `JWT_SECRET` is set.
+- **Reverse proxy on another machine:** LogviewR must know its address, otherwise all the visitors share the one of the proxy, and its failed logins. New in Settings, Security, Network: it names the proxy you come through, one click trusts it, without a restart. `TRUSTED_PROXY_IPS` in `docker-compose.yml` still works, the two lists add up.
+- **Footer:** the number of files and their size are shown on the log pages only, for the chosen machine, instead of every page for all the machines.
+- **Custom log formats:** without groups, a date without a year (`Dec 19 10:00:00`) is read with the right year instead of 2001.
+- **System logs:** dates written with a time zone (`2026-12-20T10:00:00Z`, `+02:00`) are no longer shifted when the server is not in UTC.
+- **Logs folder replaced by a link:** LogviewR refuses to read or list a logs folder that leads elsewhere than when it was chosen, and the plugin settings say so. If you moved the folder yourself, save another one, then this one again. A folder that was a link from the start works as before, and `/var/log` is not concerned.
+- **Plugin options:** the logs folder is saved when you leave the field, or press Enter: no scan of a half written path while typing.
+- **Messages:** saved, refused, failed... they now show in the administration and on the profile page too, and long ones are no longer cut.
+- **Administration:** a page opened by its address (`/settings/security`, a bookmark, a new tab) is no longer empty.
+
+### Technical
+
+- `POST /api/users/login` returns `{ challenge }` instead of a token for an account with two-factor; the code goes to the new `POST /api/users/login/code`. New routes `/api/two-factor/*`. Accounts have a `totp` field.
+- A wrong password answers 401 `INVALID_CREDENTIALS`, a disabled account 403 `ACCOUNT_DISABLED` (both were 500).
+- TOTP is written on `node:crypto` and checked against the RFC 6238 vectors; the QR code is drawn on the server (`uqr`, no dependency of its own). Same design as BanviewR.
+- `listedFileTargets.ts` also keeps the target of the plugin base path and of the log sources. `POST /api/plugins/path-status` takes an optional `pluginId` and has a new status, `replaced`. Listing a replaced folder answers 403.
+- `POST /api/log-viewer/sources` always failed (a boolean given to SQLite): fixed.
+- `loginGuard.ts`, `bruteForceProtection.ts`: attempts counted before they are checked, in the new table `login_failures`; IPv6 by /64. Keys of `GET /api/security/blocked`: `login:`, `ip:`, `user:`, `code:`.
+- Express `trust proxy` is the declared list instead of `true`; the WebSocket logs show the real client address.
+- New routes `GET` and `PUT /api/security/trusted-proxies` (admin). Ranges wider than /8 (IPv6: /16) are refused, and so is the removal of the proxy in use when `REQUIRE_HTTPS=true`.
+- `fieldEncryption.ts`: AES-256-GCM, bound to the account; secrets in clear are encrypted at startup. New error `TWO_FACTOR_KEY_LOST` (503).
+- Receiver: wrong codes from an address no longer keep a good installation code out.
+- `followedFile.ts`: a live tail keeps the renamed file open until nothing was added to it for 30 s.
+- `remoteLogStore.compressPastDays()`, run every hour by the receiver: `<day>.log` becomes `<day>.log.gz`, except today, yesterday and the newest day of each log. The references of the logs do not change.
+- `.dockerignore`: `mnt/` is left out, and the exceptions (`!`) are gone: with them Docker walks through every folder, so `docker build .` failed on the logs mounted there.
+- New columns in `users` and new table `recovery_codes`, added at startup. Turning two-factor on or off ends the older sessions of the account.
+
 ## [0.23.7] - 2026-12-19
 
 Updating from an older version? Nothing to change in your `docker-compose.yml`, unless you want the logs of other machines or already receive them: see "Before you update" in 0.23.1 below.
