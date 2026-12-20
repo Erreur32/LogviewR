@@ -27,6 +27,7 @@ import { LOCAL_MACHINE_ID, remoteLogStore } from './remoteLogStore.js';
 import {
     LOG_SOURCE_PLUGINS,
     computeTop,
+    toDate,
     isStaticFileUrl,
     type ParsedAccessEntry,
     type AnalyticsTopItem
@@ -101,7 +102,7 @@ export function aggregateEntries(entries: ParsedAccessEntry[], partial = false):
         if (e.ip) ips.add(e.ip);
         if (typeof e.size === 'number') agg.totalBytes += e.size;
         if (isStaticFileUrl(e.url)) agg.staticFiles++;
-        const ts = e.timestamp instanceof Date ? e.timestamp : (e.timestamp ? new Date(e.timestamp) : null);
+        const ts = toDate(e.timestamp);
         if (ts && !Number.isNaN(ts.getTime())) timestamps.push(ts);
 
         const bucket = statusBucket(e.status);

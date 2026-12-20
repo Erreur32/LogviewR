@@ -219,10 +219,11 @@ describe('reception of the logs of other machines', () => {
     });
 
     it('never closes a signed connection for those that did not sign in, over TLS', async () => {
-        const secure = createReceiver((handler) => https.createServer(makeCertificate(), handler));
+        const pair = makeCertificate();
+        const secure = createReceiver((handler) => https.createServer(pair, handler));
         secure.listen(0, '127.0.0.1');
         await new Promise<void>((r) => { secure.once('listening', () => r()); });
-        const target = { port: (secure.address() as AddressInfo).port, host: '127.0.0.1', rejectUnauthorized: false };
+        const target = { port: (secure.address() as AddressInfo).port, host: '127.0.0.1', ca: pair.cert, checkServerIdentity: () => undefined }; // trusts this certificate only, like an agent
         const body = gzipSync('one\n');
         const strangers: tls.TLSSocket[] = [];
         try {

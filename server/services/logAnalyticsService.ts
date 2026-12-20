@@ -327,6 +327,9 @@ export interface ParsedLines {
     cutAt?: Date;
 }
 
+const isWellBefore = (ts: Date | null, from: Date | undefined): boolean =>
+    ts !== null && from !== undefined && ts.getTime() < from.getTime() - MTIME_MARGIN_MS;
+
 /**
  * Entries of one file within [dateFrom, dateTo), from its newest line until the room given is used.
  * `isCut`: the lines are not the whole file, older ones were not read.
@@ -352,8 +355,7 @@ export async function parseNewestLines(
         const ts = toDate(entry.timestamp);
         oldest = ts ?? oldest;
         // Logs are written in order: well before the period, the older lines hold nothing of it
-        const isOld = ts !== null && period.from !== undefined && ts.getTime() < period.from.getTime() - MTIME_MARGIN_MS;
-        oldLines = isOld ? oldLines + 1 : 0;
+        oldLines = isWellBefore(ts, period.from) ? oldLines + 1 : 0;
         if (oldLines >= OLD_LINES_TO_STOP) break;
         if (!isWithinDateRange(ts, period.from, period.to)) continue;
         if (entries.length >= room.entries || chars + lines[i].length > room.chars) {
@@ -397,7 +399,10 @@ export interface CollectedEntries {
 }
 
 /** The later of two times, either may be missing */
-export const latest = (a: Date | undefined, b: Date | undefined): Date | undefined => (a && b ? (a > b ? a : b) : a ?? b);
+export function latest(a: Date | undefined, b: Date | undefined): Date | undefined {
+    if (!a || !b) return a ?? b;
+    return a > b ? a : b;
+}
 
 /**
  * Collect and parse access logs from plugin(s), then aggregate into analytics data.

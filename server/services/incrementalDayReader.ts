@@ -85,6 +85,9 @@ interface DayFile {
     room: ScanRoom;
 }
 
+/** Name with the largest weight; the list is never empty */
+const heaviestOf = <T>(weights: (readonly [T, number])[]): T => weights.reduce((a, b) => (b[1] > a[1] ? b : a), weights[0])[0];
+
 export class IncrementalDayReader {
     private readonly cache = new Map<string, CachedFile>();
     private touched = new Set<string>();
@@ -132,12 +135,11 @@ export class IncrementalDayReader {
             for (const { machineId, entries, chars } of this.cache.values()) {
                 weights.set(machineId, (weights.get(machineId) ?? 0) + weight({ entries: entries.length, chars }));
             }
-            const [heaviest] = [...weights].reduce((a, b) => (b[1] > a[1] ? b : a));
-            const [key] = [...this.cache]
+            const heaviest = heaviestOf([...weights]);
+            const ofMachine = [...this.cache]
                 .filter(([, cached]) => cached.machineId === heaviest)
-                .map(([name, cached]) => [name, weight({ entries: cached.entries.length, chars: cached.chars })] as const)
-                .reduce((a, b) => (b[1] > a[1] ? b : a));
-            this.cache.delete(key);
+                .map(([name, cached]) => [name, weight({ entries: cached.entries.length, chars: cached.chars })] as const);
+            this.cache.delete(heaviestOf(ofMachine));
         }
     }
 

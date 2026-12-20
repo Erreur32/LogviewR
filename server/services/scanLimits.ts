@@ -48,7 +48,7 @@ let lastTurn: Promise<unknown> = Promise.resolve();
 export function sharedScan<T>(what: object, scan: () => Promise<T>): Promise<T> {
     const key = JSON.stringify(what);
     const same = scans.get(key) as Promise<T> | undefined;
-    if (same) return same;
+    if (same !== undefined) return same;
     if (scans.size >= MAX_WAITING_SCANS) return Promise.reject(createError('Too many statistics are being computed, try again in a moment', 503, 'TOO_MANY_SCANS'));
     const run = lastTurn.then(scan).finally(() => scans.delete(key));
     scans.set(key, run);
