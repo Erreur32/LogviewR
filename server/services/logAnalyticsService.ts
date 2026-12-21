@@ -267,7 +267,7 @@ export async function planFilesToScan(
             const perPluginLimit = Math.floor(MAX_FILES_TOTAL / pluginIds.length);
             let accessFiles: LogFileInfo[];
             if (fileScope === 'latest') {
-                matchedFiles.sort((a, b) => (b.modified instanceof Date ? b.modified.getTime() : 0) - (a.modified instanceof Date ? a.modified.getTime() : 0));
+                matchedFiles.sort((a, b) => modifiedMs(b) - modifiedMs(a));
                 accessFiles = matchedFiles.slice(0, 1);
             } else {
                 const chosen = selectFilesRoundRobin(matchedFiles, perPluginLimit);

@@ -18,6 +18,8 @@ const PRIMARY = 'px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacit
 const SECONDARY = 'px-4 py-1.5 border border-gray-700 hover:border-gray-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-gray-300 text-sm transition-colors';
 const DANGER = 'px-4 py-1.5 bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-white text-sm font-medium transition-colors';
 
+const OLD_CODES_STEPS = ['twoFactor.oldCodesStep1', 'twoFactor.oldCodesStep2', 'twoFactor.oldCodesStep3'] as const;
+
 const notify = (message: string, ok = true) => useNotificationStore.getState().addAction(message, ok);
 
 export const TwoFactorCard: React.FC = () => {
@@ -167,9 +169,7 @@ export const TwoFactorCard: React.FC = () => {
                             <p className="text-sm font-medium text-amber-300">{t('twoFactor.oldCodesTitle')}</p>
                             <p>{t('twoFactor.oldCodes')}</p>
                             <ol className="list-decimal space-y-0.5 pl-4">
-                                <li>{t('twoFactor.oldCodesStep1')}</li>
-                                <li>{t('twoFactor.oldCodesStep2')}</li>
-                                <li>{t('twoFactor.oldCodesStep3')}</li>
+                                {OLD_CODES_STEPS.map((key) => <li key={key}>{t(key)}</li>)}
                             </ol>
                         </div>
                     </div>

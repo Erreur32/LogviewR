@@ -15,10 +15,16 @@ const { selectFilesRoundRobin, MAX_FILES_TOTAL } = await import('../logAnalytics
 const DAY = 86_400_000;
 const now = Date.UTC(2026, 11, 21, 12);
 
+/** Suffix of the i-th file of a site: '' (current), '.1', then '.2.gz', '.3.gz'... */
+function rotationSuffix(i: number): string {
+    if (i === 0) return '';
+    return i === 1 ? '.1' : `.${i}.gz`;
+}
+
 /** One site with its current file and `rotations` older ones (.1, .2.gz, ...) */
 function site(name: string, rotations: number): { path: string; size: number; modified: Date }[] {
     return Array.from({ length: rotations + 1 }, (_, i) => ({
-        path: `/logs/${name}_access.log${i === 0 ? '' : i === 1 ? '.1' : `.${i}.gz`}`,
+        path: `/logs/${name}_access.log${rotationSuffix(i)}`,
         size: 1000,
         modified: new Date(now - i * DAY)
     }));
