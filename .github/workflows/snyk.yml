@@ -12,11 +12,8 @@ permissions: {}
 
 jobs:
   snyk-code:
-    # Disabled 2026-09-14: Snyk Code (SAST) is not enabled on the erreur32
-    # Snyk organization (SNYK-CODE-0005 "Snyk Code is not enabled"), a plan/
-    # config issue on Snyk's side, not a code or CI bug. Re-enable once
-    # Snyk Code is activated at Settings > Snyk Code on app.snyk.io.
-    if: false
+    # Snyk Code enabled on the Snyk organization on 2026-12-21.
+    if: github.actor != 'dependabot[bot]'  # no SNYK_TOKEN on Dependabot PRs
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -32,7 +29,7 @@ jobs:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         with:
           command: code test
-          args: --sarif-file-output=snyk-code.sarif
+          args: --severity-threshold=high --sarif-file-output=snyk-code.sarif
 
       - name: Upload Snyk Code results to GitHub
         uses: github/codeql-action/upload-sarif@3b1a19a80ab047f35cbb237b5bd9bdc1e14f166c # v3
