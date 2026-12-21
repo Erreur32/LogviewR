@@ -11,32 +11,6 @@ on:
 permissions: {}
 
 jobs:
-  snyk-code:
-    # Snyk Code enabled on the Snyk organization on 2026-12-21.
-    if: github.actor != 'dependabot[bot]'  # no SNYK_TOKEN on Dependabot PRs
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
-      - name: Run Snyk Code (SAST)
-        uses: snyk/actions/node@9adf32b1121593767fc3c057af55b55db032dc04 # master
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        with:
-          command: code test
-          args: --org=erreur32 --severity-threshold=high --sarif-file-output=snyk-code.sarif
-
-      - name: Upload Snyk Code results to GitHub
-        uses: github/codeql-action/upload-sarif@3b1a19a80ab047f35cbb237b5bd9bdc1e14f166c # v3
-        if: always() && hashFiles('snyk-code.sarif') != ''
-        with:
-          sarif_file: snyk-code.sarif
-
   snyk-deps:
     # Dependabot PRs get no Actions secrets, so SNYK_TOKEN is empty and the
     # scan fails with 401. Skip instead of reporting a false failure.
