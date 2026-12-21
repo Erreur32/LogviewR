@@ -1150,7 +1150,7 @@
     "noPluginEnabled": "No log plugin enabled",
     "enablePluginHint": "Enable at least one log plugin to see statistics.",
     "largestFilesTitle": "Largest log files",
-    "largestFilesDesc": "Top 10 largest files",
+    "largestFilesDesc": "Top 10 largest files, all machines mixed",
     "loading": "Loading...",
     "noFilesFound": "No files found",
     "tablePlugin": "Plugin",
@@ -1171,7 +1171,8 @@
     "tooltipDomain": "Domain",
     "moreFiles": "+{{count}} more file(s)",
     "filesDisplayed": "{{count}} file(s) displayed",
-    "machineHelp": "Machine these system logs come from"
+    "machineHelp": "Machine these system logs come from",
+    "machineFilter": "Machine shown"
   },
   "logViewer": {
     "latestLinesOnly_one": "Only the latest line of this log is loaded.",

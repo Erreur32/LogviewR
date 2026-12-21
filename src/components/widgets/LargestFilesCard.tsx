@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { HardDrive, RefreshCw, Archive, AlertTriangle, Server } from 'lucide-react';
+import { HardDrive, RefreshCw, Archive, AlertTriangle, Server, ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react';
 import { api } from '../../api/client';
 import { getPluginIcon } from '../../utils/pluginIcons';
 import { Tooltip } from '../ui/Tooltip';
@@ -8,9 +8,9 @@ import { formatBytes } from '../../utils/constants';
 import { displayPath, isReceivedLog, logFileName } from '../../utils/logPath';
 import { InfoTooltip, TT } from '../ui/InfoTooltip';
 import { MachineBadge } from '../ui/MachineBadge';
-import { shareOfEach } from '../../stores/machinesStore';
+import { ALL_MACHINES, LOCAL_MACHINE_ID, machineIdOf, useMachinesStore } from '../../stores/machinesStore';
+import { DEFAULT_FILE_SORT, nextSort, sortFiles, type FileSort, type FileSortKey } from '../../utils/fileSort';
 import { DomainInitial } from '../ui/DomainInitial';
-import { Switch } from '../settings/SettingsUi';
 import { CollapsibleCard } from '../settings/SettingsUi';
 
 /** Colour of each family of log types */
@@ -82,6 +82,76 @@ const ArchiveBadge: React.FC<{ file: { path: string; isCompressed: boolean } }> 
 };
 
 const LARGE_FILE_THRESHOLD = 50 * 1024 * 1024; // 50 MB
+const SHOWN_FIRST = 10;
+
+/** Thin on/off pill of the filter bar */
+const FilterToggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label: string }> = ({ checked, onChange, label }) => (
+    <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={`group inline-flex items-center gap-2 h-7 pl-1.5 pr-3 rounded-full border text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/50 ${checked ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'lv-border text-gray-400 hover:text-gray-200 hover:border-gray-500/60'}`}
+    >
+        <span className={`relative inline-flex h-3.5 w-6 shrink-0 rounded-full transition-colors ${checked ? 'bg-emerald-500/80' : 'bg-gray-600/70'}`}>
+            <span className={`absolute top-0.5 left-0.5 h-2.5 w-2.5 rounded-full bg-white shadow-sm transition-transform duration-200 ${checked ? 'translate-x-2.5' : ''}`} />
+        </span>
+        {label}
+    </button>
+);
+
+/** Choice of one machine among those of the list (segmented pills) */
+const MachinePills: React.FC<{ ids: string[]; value: string; onChange: (id: string) => void }> = ({ ids, value, onChange }) => {
+    const { t } = useTranslation();
+    const machines = useMachinesStore((s) => s.machines);
+    const localName = useMachinesStore((s) => s.localName);
+    const nameOf = (id: string) => id === LOCAL_MACHINE_ID ? localName || t('machines.local') : machines.find((m) => m.id === id)?.name ?? t('machines.unknown');
+    return (
+        <div role="radiogroup" aria-label={t('analytics.machineFilter')} className="inline-flex items-center p-0.5 rounded-full border lv-border lv-inset">
+            {[ALL_MACHINES, ...ids].map((id) => (
+                <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={value === id}
+                    onClick={() => onChange(id)}
+                    className={`inline-flex items-center gap-1 h-6 px-2.5 rounded-full text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/50 ${value === id ? 'bg-cyan-500/15 text-cyan-300' : 'text-gray-400 hover:text-gray-200'}`}
+                >
+                    {id !== ALL_MACHINES && <Server size={10} aria-hidden />}
+                    {id === ALL_MACHINES ? t('machines.all') : nameOf(id)}
+                </button>
+            ))}
+        </div>
+    );
+};
+
+/** Column title that sorts the table on click */
+const SortHeader: React.FC<{ label: string; column: FileSortKey; sort: FileSort; onSort: (key: FileSortKey) => void; align?: 'left' | 'right' | 'center' }> = ({ label, column, sort, onSort, align = 'left' }) => {
+    const active = sort.key === column;
+    const ascending = sort.dir === 'asc';
+    let Icon = ChevronsUpDown;
+    let ariaSort: 'ascending' | 'descending' | 'none' = 'none';
+    if (active) {
+        Icon = ascending ? ChevronUp : ChevronDown;
+        ariaSort = ascending ? 'ascending' : 'descending';
+    }
+    const justify = { left: 'justify-start', right: 'justify-end', center: 'justify-center' }[align];
+    return (
+        <th
+            aria-sort={ariaSort}
+            className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wide"
+        >
+            <button
+                type="button"
+                onClick={() => onSort(column)}
+                className={`inline-flex items-center gap-1 w-full ${justify} uppercase tracking-wide transition-colors ${active ? 'text-gray-200' : 'text-gray-500 hover:text-gray-300'}`}
+            >
+                {label}
+                <Icon size={12} className={active ? 'text-cyan-400' : 'opacity-50'} aria-hidden />
+            </button>
+        </th>
+    );
+};
 
 
 interface LargestFileEntry {
@@ -115,6 +185,11 @@ export const LargestFilesCard: React.FC<Props> = ({ machineId, limit = 20 }) => 
     const [hideGz, setHideGz] = useState(false);
     const [hideRotated, setHideRotated] = useState(false);
     const [showAll, setShowAll] = useState(false);
+    const [sort, setSort] = useState<FileSort>(DEFAULT_FILE_SORT);
+    const [shownMachine, setShownMachine] = useState(ALL_MACHINES);
+
+    // A new machine chosen on the dashboard starts with all of its files again
+    useEffect(() => { setShownMachine(ALL_MACHINES); }, [machineId]);
 
     useEffect(() => {
         let cancelled = false;
@@ -143,14 +218,20 @@ export const LargestFilesCard: React.FC<Props> = ({ machineId, limit = 20 }) => 
         return () => { cancelled = true; };
     }, [limit, machineId]);
 
-    const filtered = files.filter(f => {
+    // Machines present in the list (sent largest first by the server): the selector only shows when there are several
+    const machineIds = useMemo(() => [...new Set(files.map((f) => machineIdOf(f.path)))], [files]);
+    const machineShown = machineIds.includes(shownMachine) ? shownMachine : ALL_MACHINES;
+
+    const filtered = useMemo(() => sortFiles(files.filter(f => {
         const lower = f.path.toLowerCase();
+        if (machineShown !== ALL_MACHINES && machineIdOf(f.path) !== machineShown) return false;
         if (hideGz && (lower.endsWith('.gz') || lower.endsWith('.tgz'))) return false;
         if (hideRotated && !isReceivedLog(f.path) && /\.log\.\d+$/.test(lower)) return false;
         return true;
-    });
+    }), sort), [files, machineShown, hideGz, hideRotated, sort]);
 
-    const displayed = showAll ? filtered : shareOfEach(filtered, 10);
+    const displayed = showAll ? filtered : filtered.slice(0, SHOWN_FIRST);
+    const onSort = (key: FileSortKey) => setSort((current) => nextSort(current, key));
     const filesOverThreshold = filtered.filter(f => f.size > LARGE_FILE_THRESHOLD);
     const thresholdLabel = formatBytes(LARGE_FILE_THRESHOLD);
 
@@ -172,18 +253,20 @@ export const LargestFilesCard: React.FC<Props> = ({ machineId, limit = 20 }) => 
             onToggle={() => setIsExpanded(prev => !prev)}
         >
                     {/* Filter bar */}
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 py-3.5">
+                    <div className="flex flex-wrap items-center gap-2 py-3.5">
                         {([
                             [showAll, setShowAll, t('analytics.showAll')],
                             [hideGz, setHideGz, t('analytics.hideGz')],
                             [hideRotated, setHideRotated, t('analytics.hideRotated')],
                         ] as const).map(([checked, set, label]) => (
-                            <label key={label} className="flex items-center gap-2 cursor-pointer select-none">
-                                <Switch enabled={checked} onChange={set} label={label} />
-                                <span className="text-sm text-gray-300">{label}</span>
-                            </label>
+                            <FilterToggle key={label} checked={checked} onChange={set} label={label} />
                         ))}
-                        {isLoading && <RefreshCw size={13} className="text-gray-500 animate-spin ml-auto" />}
+                        {machineIds.length > 1 && (
+                            <div className="ml-auto">
+                                <MachinePills ids={machineIds} value={machineShown} onChange={setShownMachine} />
+                            </div>
+                        )}
+                        {isLoading && <RefreshCw size={13} className={`text-gray-500 animate-spin ${machineIds.length > 1 ? '' : 'ml-auto'}`} />}
                     </div>
 
                     <div className="py-3.5">
@@ -203,11 +286,11 @@ export const LargestFilesCard: React.FC<Props> = ({ machineId, limit = 20 }) => 
                                     <thead className="lv-muted border-b lv-border">
                                         <tr>
                                             <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">#</th>
-                                            <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">{t('analytics.tablePlugin')}</th>
-                                            <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">{t('analytics.tablePath')}</th>
-                                            <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">{t('analytics.tableDomain')}</th>
-                                            <th className="px-4 py-2.5 text-right text-xs font-semibold text-gray-500 uppercase tracking-wide">{t('analytics.tableSize')}</th>
-                                            <th className="px-4 py-2.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wide">{t('analytics.tableType')}</th>
+                                            <SortHeader label={t('analytics.tablePlugin')} column="plugin" sort={sort} onSort={onSort} />
+                                            <SortHeader label={t('analytics.tablePath')} column="path" sort={sort} onSort={onSort} />
+                                            <SortHeader label={t('analytics.tableDomain')} column="domain" sort={sort} onSort={onSort} />
+                                            <SortHeader label={t('analytics.tableSize')} column="size" sort={sort} onSort={onSort} align="right" />
+                                            <SortHeader label={t('analytics.tableType')} column="type" sort={sort} onSort={onSort} align="center" />
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y lv-divide">
@@ -293,14 +376,14 @@ export const LargestFilesCard: React.FC<Props> = ({ machineId, limit = 20 }) => 
                                                 </td>
                                             </tr>
                                         );})}
-                                        {!showAll && filtered.length > 10 && (
+                                        {!showAll && filtered.length > SHOWN_FIRST && (
                                             <tr>
                                                 <td colSpan={6} className="px-4 py-2 text-center">
                                                     <button
                                                         onClick={() => setShowAll(true)}
                                                         className="text-xs text-gray-500 hover:text-gray-300 transition-colors"
                                                     >
-                                                        {t('analytics.moreFiles', { count: filtered.length - 10 })}
+                                                        {t('analytics.moreFiles', { count: filtered.length - SHOWN_FIRST })}
                                                     </button>
                                                 </td>
                                             </tr>

@@ -5,6 +5,16 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.1] - 2026-12-21
+
+### For users
+
+- **Largest files card:** the files of all the machines are mixed by their real size, largest first (before, each machine got an equal share of the 10 lines). A selector in the card shows the files of one machine only. Every column sorts on a click, a second click reverses it. The filter switches are thinner.
+
+### Technical
+
+- `src/utils/fileSort.ts` sorts the table (with tests); `shareOfEach` is removed.
+
 ## [0.25.0] - 2026-12-20
 
 ### For users

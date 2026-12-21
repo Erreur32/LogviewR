@@ -1149,7 +1149,7 @@
     "noPluginEnabled": "Aucun plugin de logs activé",
     "enablePluginHint": "Activez au moins un plugin de logs pour voir les statistiques.",
     "largestFilesTitle": "Plus gros fichiers de logs",
-    "largestFilesDesc": "Top 10 des fichiers les plus volumineux",
+    "largestFilesDesc": "Top 10 des fichiers les plus volumineux, toutes machines confondues",
     "loading": "Chargement...",
     "noFilesFound": "Aucun fichier trouvé",
     "tablePlugin": "Plugin",
@@ -1170,7 +1170,8 @@
     "tooltipDomain": "Domaine",
     "moreFiles": "+{{count}} fichier(s) supplémentaire(s)",
     "filesDisplayed": "{{count}} fichier(s) affiché(s)",
-    "machineHelp": "Machine d'où viennent ces logs système"
+    "machineHelp": "Machine d'où viennent ces logs système",
+    "machineFilter": "Machine affichée"
   },
   "logViewer": {
     "latestLinesOnly_one": "Seule la dernière ligne de ce log est chargée.",
