@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Technical
 
+- CI: the Claude Code security review on pull requests (`security-review.yml`) is removed. CodeQL, SonarCloud and Snyk already cover it, and it needed a paid API key.
 - `MAX_FILES_TOTAL` 100 to 500: memory is bounded by the scan room (`scanLimits.ts`), the count only bounds the time.
 - `planFilesToScan` returns `{ files, completeAfter }`; `selectFilesRoundRobin` gives the last modification of the newest file left out, which marks the statistics and the daily rollup partial.
 - The second cut after the size sort is removed: with a rounded share per plugin it could drop the largest files.
