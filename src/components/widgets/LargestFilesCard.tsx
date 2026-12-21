@@ -128,11 +128,17 @@ const MachinePills: React.FC<{ ids: string[]; value: string; onChange: (id: stri
 /** Column title that sorts the table on click */
 const SortHeader: React.FC<{ label: string; column: FileSortKey; sort: FileSort; onSort: (key: FileSortKey) => void; align?: 'left' | 'right' | 'center' }> = ({ label, column, sort, onSort, align = 'left' }) => {
     const active = sort.key === column;
-    const Icon = active ? (sort.dir === 'asc' ? ChevronUp : ChevronDown) : ChevronsUpDown;
+    const ascending = sort.dir === 'asc';
+    let Icon = ChevronsUpDown;
+    let ariaSort: 'ascending' | 'descending' | 'none' = 'none';
+    if (active) {
+        Icon = ascending ? ChevronUp : ChevronDown;
+        ariaSort = ascending ? 'ascending' : 'descending';
+    }
     const justify = { left: 'justify-start', right: 'justify-end', center: 'justify-center' }[align];
     return (
         <th
-            aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+            aria-sort={ariaSort}
             className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wide"
         >
             <button

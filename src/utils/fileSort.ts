@@ -38,7 +38,7 @@ export function sortFiles<T extends SortableFile>(files: T[], sort: FileSort): T
     const text = textOf[sort.key];
     return [...files].sort((a, b) => {
         const [ta, tb] = [text(a), text(b)];
-        if (!ta !== !tb) return ta ? -1 : 1;
+        if (Boolean(ta) !== Boolean(tb)) return ta ? -1 : 1;
         return sign * ta.localeCompare(tb, undefined, { sensitivity: 'base', numeric: true }) || bySize(a, b);
     });
 }
