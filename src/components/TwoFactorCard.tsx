@@ -5,7 +5,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, ShieldCheck } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { api } from '../api/client';
 import { useNotificationStore } from '../stores/notificationStore';
 import { FIELD_CLASS, SettingRow, SettingsCard } from './settings/SettingsUi';
@@ -17,6 +17,8 @@ interface Changed { recoveryCodes?: string[] }
 const PRIMARY = 'px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-white text-sm font-medium transition-colors';
 const SECONDARY = 'px-4 py-1.5 border border-gray-700 hover:border-gray-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-gray-300 text-sm transition-colors';
 const DANGER = 'px-4 py-1.5 bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-white text-sm font-medium transition-colors';
+
+const OLD_CODES_STEPS = ['twoFactor.oldCodesStep1', 'twoFactor.oldCodesStep2', 'twoFactor.oldCodesStep3'] as const;
 
 const notify = (message: string, ok = true) => useNotificationStore.getState().addAction(message, ok);
 
@@ -160,7 +162,18 @@ export const TwoFactorCard: React.FC = () => {
                 <p className="py-3.5 text-xs text-gray-400">
                     {t('twoFactor.codesLeft', { count: status.recoveryCodesLeft })} {t('twoFactor.changeHelp')}
                 </p>
-                {status.oldRecoveryCodes && <p className="py-3.5 text-xs text-amber-300">{t('twoFactor.oldCodes')}</p>}
+                {status.oldRecoveryCodes && (
+                    <div className="my-3.5 flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200" role="status">
+                        <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-400" />
+                        <div className="min-w-0 space-y-1.5">
+                            <p className="text-sm font-medium text-amber-300">{t('twoFactor.oldCodesTitle')}</p>
+                            <p>{t('twoFactor.oldCodes')}</p>
+                            <ol className="list-decimal space-y-0.5 pl-4">
+                                {OLD_CODES_STEPS.map((key) => <li key={key}>{t(key)}</li>)}
+                            </ol>
+                        </div>
+                    </div>
+                )}
                 {passwordRow}
                 {codeRow(t('twoFactor.code'))}
                 <div className="flex flex-wrap justify-end gap-2 py-3.5">

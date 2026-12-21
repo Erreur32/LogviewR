@@ -111,7 +111,7 @@ Footer button (Stats Logs)
 
 ## Performance Limits
 
-- **MAX_FILES_TOTAL**: 100 files per analysis (`server/services/logAnalyticsService.ts`), split evenly between the selected plugins; no per-file line cap
+- **MAX_FILES_TOTAL**: 500 files per analysis (`server/services/logAnalyticsService.ts`), split evenly between the selected plugins, each site's newest file first. Memory is bounded by `server/services/scanLimits.ts`, whatever the number of files. When files are left out, the result is marked partial
 - Only **non-compressed** access logs are processed (`.gz` excluded unless `readCompressed` is enabled)
 - Supported plugins: **npm**, **nginx**, **apache** (host-system logs are syslog, not HTTP access format)
 

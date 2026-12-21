@@ -5,6 +5,20 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.2] - 2026-12-21
+
+### For users
+
+- **Statistics of machines with many logs:** a scan read at most 100 files (50 per plugin), so on a machine with many sites some were left out without notice. It now reads up to 500, the newest file of every site first, and the page says the result is partial when some files still had to be left out.
+- **Old recovery codes:** the reminder on the profile page is now a framed warning that says why to renew them and the three steps to do it.
+
+### Technical
+
+- CI: the Claude Code security review on pull requests (`security-review.yml`) is removed. CodeQL, SonarCloud and Snyk already cover it, and it needed a paid API key.
+- `MAX_FILES_TOTAL` 100 to 500: memory is bounded by the scan room (`scanLimits.ts`), the count only bounds the time.
+- `planFilesToScan` returns `{ files, completeAfter }`; `selectFilesRoundRobin` gives the last modification of the newest file left out, which marks the statistics and the daily rollup partial.
+- The second cut after the size sort is removed: with a rounded share per plugin it could drop the largest files.
+
 ## [0.25.1] - 2026-12-21
 
 ### For users

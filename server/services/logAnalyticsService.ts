@@ -21,10 +21,10 @@ import { extractVhostFromLogPath, baseLogName } from './logFileDomain.js';
 
 /** Web access log plugins only (NPM, Apache). Nginx excluded for now - focus on NPM first. */
 export const LOG_SOURCE_PLUGINS = ['npm', 'apache'] as const;
-// 20 was plenty for a handful of vhosts, but multi-vhost Apache installs (one access.log
-// per site) can have hundreds of matching files; round-robin selection (selectFilesRoundRobin)
-// distributes this cap across vhosts fairly, so it's raised to give real per-vhost depth.
-export const MAX_FILES_TOTAL = 100;
+// Files read by one statistics scan, shared between the plugins. Memory is bounded by the scan
+// room (scanLimits.ts), so this only bounds the time; round-robin selection (selectFilesRoundRobin)
+// shares it across sites, and the files left out make the result partial.
+export const MAX_FILES_TOTAL = 500;
 export const MTIME_MARGIN_MS = 60 * 60_000;
 
 /** Lines read from the end of each file, scaled to the period. scanLimits.ts bounds the memory. */
@@ -167,6 +167,24 @@ function rotationFamilyKey(filePath: string): string {
     return filePath.replace(/\.\d+(\.(?:gz|bz2|xz))?$/i, '').replace(/\.(?:gz|bz2|xz)$/i, '');
 }
 
+type ScannableFile = Pick<LogFileInfo, 'path' | 'originPath' | 'modified'>;
+
+const modifiedMs = (f: ScannableFile): number => (f.modified instanceof Date ? f.modified.getTime() : 0);
+
+/** Groups files by rotation family and sorts each family newest-first. */
+function groupFilesByFamily<F extends ScannableFile>(files: F[]): F[][] {
+    const families = new Map<string, F[]>();
+    for (const f of files) {
+        const key = rotationFamilyKey(f.originPath ?? f.path);
+        const arr = families.get(key);
+        if (arr) arr.push(f); else families.set(key, [f]);
+    }
+    for (const arr of families.values()) {
+        arr.sort((a, b) => modifiedMs(b) - modifiedMs(a));
+    }
+    return Array.from(families.values());
+}
+
 /**
  * Select up to `limit` files, favoring breadth across distinct log "families" (e.g. one
  * access.log per vhost) over depth in a single family. A flat most-recent-first sort would
@@ -175,25 +193,13 @@ function rotationFamilyKey(filePath: string): string {
  * ~1 day on multi-vhost installs regardless of the requested date range or readCompressed
  * setting. Round-robining each family's own rotations (newest first) guarantees every family
  * gets a fair share of the cap instead of all-or-nothing.
+ * `completeAfter`: last modification of the newest file left out. Its lines are missing up to
+ * then, so the counts are only complete after it.
  */
-/** Groups files by rotation family and sorts each family newest-first. */
-function groupFilesByFamily(files: LogFileInfo[]): LogFileInfo[][] {
-    const families = new Map<string, LogFileInfo[]>();
-    for (const f of files) {
-        const key = rotationFamilyKey(f.originPath ?? f.path);
-        const arr = families.get(key);
-        if (arr) arr.push(f); else families.set(key, [f]);
-    }
-    for (const arr of families.values()) {
-        arr.sort((a, b) => (b.modified instanceof Date ? b.modified.getTime() : 0) - (a.modified instanceof Date ? a.modified.getTime() : 0));
-    }
-    return Array.from(families.values());
-}
-
-function selectFilesRoundRobin(files: LogFileInfo[], limit: number): LogFileInfo[] {
+export function selectFilesRoundRobin<F extends ScannableFile>(files: F[], limit: number): { selected: F[]; completeAfter?: Date } {
     const familyArrays = groupFilesByFamily(files);
     const maxRounds = Math.max(0, ...familyArrays.map((arr) => arr.length));
-    const selected: LogFileInfo[] = [];
+    const selected: F[] = [];
     for (let round = 0; round < maxRounds && selected.length < limit; round++) {
         for (const arr of familyArrays) {
             if (round >= arr.length) continue;
@@ -201,7 +207,10 @@ function selectFilesRoundRobin(files: LogFileInfo[], limit: number): LogFileInfo
             if (selected.length >= limit) break;
         }
     }
-    return selected;
+    if (selected.length === files.length) return { selected };
+    const kept = new Set<F>(selected);
+    const newestLeftOut = Math.max(...files.filter((f) => !kept.has(f)).map(modifiedMs));
+    return { selected, completeAfter: new Date(newestLeftOut) };
 }
 
 function hasAccessFields(entry: ParsedAccessEntry): boolean {
@@ -223,6 +232,9 @@ export type IncludeCompressedOption = boolean;
 
 export type PlannedFile = { pluginId: string; file: LogFileInfo; readCompressed: boolean };
 
+/** Files to read, and from when the counts are complete when some had to be left out */
+export type ScanPlan = { files: PlannedFile[]; completeAfter?: Date };
+
 /** Resolves, scans, and selects which files to read for each plugin (planning phase of collectParsedEntries). */
 export async function planFilesToScan(
     pluginIds: string[],
@@ -231,8 +243,9 @@ export async function planFilesToScan(
     /** Skip files last modified before this time (ms), before the per-plugin cap is applied. */
     modifiedFloor: number | null = null,
     machineId: string = LOCAL_MACHINE_ID
-): Promise<PlannedFile[]> {
+): Promise<ScanPlan> {
     const planned: PlannedFile[] = [];
+    let completeAfter: Date | undefined;
 
     for (const pluginId of pluginIds) {
         const plugin = pluginManager.getPlugin(pluginId);
@@ -251,13 +264,15 @@ export async function planFilesToScan(
                 (f) => (f.type || 'access') === 'access' && (canReadCompressed || !isCompressedFile(f.path))
                     && (modifiedFloor === null || !(f.modified instanceof Date) || f.modified.getTime() >= modifiedFloor)
             );
-            const perPluginLimit = Math.ceil(MAX_FILES_TOTAL / pluginIds.length);
+            const perPluginLimit = Math.floor(MAX_FILES_TOTAL / pluginIds.length);
             let accessFiles: LogFileInfo[];
             if (fileScope === 'latest') {
-                matchedFiles.sort((a, b) => (b.modified instanceof Date ? b.modified.getTime() : 0) - (a.modified instanceof Date ? a.modified.getTime() : 0));
+                matchedFiles.sort((a, b) => modifiedMs(b) - modifiedMs(a));
                 accessFiles = matchedFiles.slice(0, 1);
             } else {
-                accessFiles = selectFilesRoundRobin(matchedFiles, perPluginLimit);
+                const chosen = selectFilesRoundRobin(matchedFiles, perPluginLimit);
+                accessFiles = chosen.selected;
+                completeAfter = latest(completeAfter, chosen.completeAfter);
             }
 
             for (const file of accessFiles) {
@@ -268,7 +283,7 @@ export async function planFilesToScan(
         }
     }
 
-    return planned;
+    return { files: planned, completeAfter };
 }
 
 /** dateTo is excluded: a line at midnight belongs to one day only. */
@@ -407,7 +422,7 @@ export function latest(a: Date | undefined, b: Date | undefined): Date | undefin
 /**
  * Collect and parse access logs from plugin(s), then aggregate into analytics data.
  * - fileScope 'latest': only the most recent file per plugin (access.log or access.log.1)
- * - fileScope 'all': up to MAX_FILES_TOTAL files per plugin (includes rotated .1, .2, etc.)
+ * - fileScope 'all': MAX_FILES_TOTAL files shared by the plugins (includes rotated .1, .2, etc.)
  * - includeCompressed: when true and plugin has readCompressed enabled, include .gz/.bz2/.xz files
  */
 export async function collectParsedEntries(
@@ -418,7 +433,6 @@ export async function collectParsedEntries(
 ): Promise<CollectedEntries> {
     const allEntries: ParsedAccessEntry[] = [];
     let filesAnalyzed = 0;
-    let completeAfter: Date | undefined;
     const fileScope = options?.fileScope ?? 'all';
     const includeCompressed = options?.includeCompressed ?? false;
     const onProgress = options?.onProgress;
@@ -428,15 +442,17 @@ export async function collectParsedEntries(
     // the files that matter (NPM keeps 1500 files; the cap used to keep only the smallest ones).
     // One hour of margin for clock or timezone drift.
     const modifiedFloor = dateFrom ? dateFrom.getTime() - MTIME_MARGIN_MS : null;
-    const planned = await planFilesToScan(pluginIds, fileScope, includeCompressed, modifiedFloor, options?.machineId);
+    const plan = await planFilesToScan(pluginIds, fileScope, includeCompressed, modifiedFloor, options?.machineId);
+    const files = plan.files;
+    let completeAfter = plan.completeAfter;
 
     // Process smallest files first across all plugins: cheap files finish fast so the
     // progress UI fills up quickly instead of stalling on the very first large file.
-    planned.sort((a, b) => a.file.size - b.file.size);
+    files.sort((a, b) => a.file.size - b.file.size);
 
     onProgress?.({
         type: 'init',
-        files: planned.map((p) => ({
+        files: files.map((p) => ({
             pluginId: p.pluginId,
             fileName: path.basename(p.file.path),
             sizeBytes: p.file.size
@@ -445,8 +461,6 @@ export async function collectParsedEntries(
 
     const tailCap = tailCapForPeriod(dateFrom, dateTo);
     const room = fullRoom();
-    const files = planned.slice(0, MAX_FILES_TOTAL);
-
     for (const [index, { pluginId, file, readCompressed }] of files.entries()) {
         const fileName = path.basename(file.path);
         try {

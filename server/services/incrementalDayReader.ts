@@ -22,7 +22,6 @@ import { locateListedLog, LogPathDeniedError, type LocatedLog } from './logPathG
 import {
     isCompressedFile,
     latest,
-    MAX_FILES_TOTAL,
     MTIME_MARGIN_MS,
     parseNewestLines,
     parsePlannedFile,
@@ -148,12 +147,11 @@ export class IncrementalDayReader {
      * identifies the day. `completeAfter` is set when the logs of that day did not fit.
      */
     async collect(pluginId: string, start: Date, end: Date, label: string, machineId?: string): Promise<{ entries: ParsedAccessEntry[]; completeAfter?: Date }> {
-        const planned = await planFilesToScan([pluginId], 'all', true, start.getTime() - MTIME_MARGIN_MS, machineId);
-        planned.sort((a, b) => a.file.size - b.file.size);
-        const files = planned.slice(0, MAX_FILES_TOTAL);
+        const plan = await planFilesToScan([pluginId], 'all', true, start.getTime() - MTIME_MARGIN_MS, machineId);
+        const files = plan.files.sort((a, b) => a.file.size - b.file.size);
         const room = fullRoom();
         const all: ParsedAccessEntry[] = [];
-        let completeAfter: Date | undefined;
+        let completeAfter = plan.completeAfter;
         for (const [index, { file, readCompressed }] of files.entries()) {
             const key = `${label}\0${file.path}`;
             try {
@@ -177,7 +175,7 @@ export class IncrementalDayReader {
                 logger.warn('LogAnalyticsRollup', `Failed to read ${file.path}:`, err);
             }
         }
-        if (completeAfter) logger.warn('LogAnalyticsRollup', `Logs of ${pluginId} on ${label} too large: counted from ${completeAfter.toISOString()} only`);
+        if (completeAfter) logger.warn('LogAnalyticsRollup', `Logs of ${pluginId} on ${label} not all read (too large or too many files): counted from ${completeAfter.toISOString()} only`);
         return { entries: all, completeAfter };
     }
 
