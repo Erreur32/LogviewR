@@ -5,7 +5,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, ShieldCheck } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { api } from '../api/client';
 import { useNotificationStore } from '../stores/notificationStore';
 import { FIELD_CLASS, SettingRow, SettingsCard } from './settings/SettingsUi';
@@ -160,7 +160,20 @@ export const TwoFactorCard: React.FC = () => {
                 <p className="py-3.5 text-xs text-gray-400">
                     {t('twoFactor.codesLeft', { count: status.recoveryCodesLeft })} {t('twoFactor.changeHelp')}
                 </p>
-                {status.oldRecoveryCodes && <p className="py-3.5 text-xs text-amber-300">{t('twoFactor.oldCodes')}</p>}
+                {status.oldRecoveryCodes && (
+                    <div className="my-3.5 flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200" role="status">
+                        <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-400" />
+                        <div className="min-w-0 space-y-1.5">
+                            <p className="text-sm font-medium text-amber-300">{t('twoFactor.oldCodesTitle')}</p>
+                            <p>{t('twoFactor.oldCodes')}</p>
+                            <ol className="list-decimal space-y-0.5 pl-4">
+                                <li>{t('twoFactor.oldCodesStep1')}</li>
+                                <li>{t('twoFactor.oldCodesStep2')}</li>
+                                <li>{t('twoFactor.oldCodesStep3')}</li>
+                            </ol>
+                        </div>
+                    </div>
+                )}
                 {passwordRow}
                 {codeRow(t('twoFactor.code'))}
                 <div className="flex flex-wrap justify-end gap-2 py-3.5">

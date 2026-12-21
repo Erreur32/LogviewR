@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### For users
 
 - **Statistics of machines with many logs:** a scan read at most 100 files (50 per plugin), so on a machine with many sites some were left out without notice. It now reads up to 500, the newest file of every site first, and the page says the result is partial when some files still had to be left out.
+- **Old recovery codes:** the reminder on the profile page is now a framed warning that says why to renew them and the three steps to do it.
 
 ### Technical
 
