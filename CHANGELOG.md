@@ -10,12 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### For users
 
 - **No more false update alerts:** the `latest` Docker image now changes only when a version is fully released, and never goes back to an older one. The image of a version number stays as released. The `main` image tag is no longer updated: use `latest` or a version number.
+- **Update banner:** a new version is announced only once its release is published, no longer as soon as its tag exists.
 
 ### Technical
 
 - CI: `docker-publish.yml` still builds on every pull request and merge to `main`, but signs in to GHCR and pushes only on a `v*` tag, under the version number. The build of a version already released is refused.
 - CI: new `docker-latest.yml` moves `latest` to the image of the highest stable version when a GitHub release is published.
 - CI: Snyk is removed (`snyk.yml`, `.snyk`, README badges), its free plan is too limited. CodeQL, SonarCloud, Dependabot security updates and `npm run security:cve` remain.
+- `GET /api/updates/check` reads the published GitHub releases only (`server/utils/latestRelease.ts`, with tests): the fallbacks on tags and on the image list are removed.
 
 ## [0.25.2] - 2026-12-21
 
