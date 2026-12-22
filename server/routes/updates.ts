@@ -15,7 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { logger } from '../utils/logger.js';
 import { summarizeReleaseNotes } from '../utils/releaseNotes.js';
-import { compareVersions, pickLatestRelease, type GitHubRelease } from '../utils/latestRelease.js';
+import { isLatestImage } from '../utils/latestImage.js';
+import { compareVersions, pickLatestRelease, updateCacheMaxAge, type GitHubRelease } from '../utils/latestRelease.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -81,50 +82,6 @@ function getReleaseNotesFromChangelog(version: string): string | undefined {
   } catch { return undefined; }
 }
 
-/**
- * Check if a specific Docker image tag exists on GHCR (public anonymous check).
- * GHCR requires an anonymous Bearer token even for public images.
- * Returns true if the image manifest is present (build completed), false otherwise.
- */
-async function checkDockerImageAvailable(version: string): Promise<boolean> {
-  try {
-    // Step 1: get anonymous pull token for the repository
-    const tokenUrl = 'https://ghcr.io/token?scope=repository:erreur32/logviewr:pull&service=ghcr.io';
-    const tokenRes = await fetch(tokenUrl, {
-      headers: { 'User-Agent': 'LogviewR-UpdateChecker/1.0' },
-    });
-    if (!tokenRes.ok) {
-      return false;
-    }
-    const tokenData = await tokenRes.json() as { token?: string };
-    const token = tokenData.token;
-    if (!token) return false;
-
-    // Step 2: HEAD the manifest for the exact version tag
-    const manifestUrl = `https://ghcr.io/v2/erreur32/logviewr/manifests/${version}`;
-    const manifestRes = await fetch(manifestUrl, {
-      method: 'HEAD',
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Accept': [
-          'application/vnd.oci.image.index.v1+json',
-          'application/vnd.oci.image.manifest.v1+json',
-          'application/vnd.docker.distribution.manifest.v2+json',
-          'application/vnd.docker.distribution.manifest.list.v2+json',
-        ].join(','),
-        'User-Agent': 'LogviewR-UpdateChecker/1.0',
-      },
-    });
-
-    const ok = manifestRes.status === 200;
-    logger.debug('Updates', `GHCR image ${version}: ${ok ? 'available' : `not ready (${manifestRes.status})`}`);
-    return ok;
-  } catch (err) {
-    logger.debug('Updates', `GHCR check error: ${err instanceof Error ? err.message : String(err)}`);
-    return false;
-  }
-}
-
 /** GitHub said the anonymous quota is spent: no call before this time (ms), even with force. */
 let rateLimitedUntil = 0;
 
@@ -188,9 +145,10 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
 
   // Return cached result if fresh enough (avoids GitHub API rate limiting)
   const cached = readCache();
-  if (!force && cached) {
+  // An answer made by another version (before an update) no longer holds
+  if (!force && cached?.result.currentVersion === getCurrentVersion()) {
     const ageMs = Date.now() - new Date(cached.cachedAt).getTime();
-    if (ageMs < frequencyHours * 3_600_000) {
+    if (ageMs < updateCacheMaxAge(cached.result, frequencyHours)) {
       logger.debug('Updates', `Returning cached result (age ${Math.round(ageMs / 60_000)}min, ttl ${frequencyHours}h)`);
       return res.json({ success: true, result: cached.result });
     }
@@ -241,7 +199,7 @@ router.get('/check', requireAuth, asyncHandler(async (req: AuthenticatedRequest,
     logger.debug('Updates', `Latest published release: ${latest.version}`);
 
     const updateAvailable = compareVersions(latest.version, currentVersion) > 0;
-    const dockerReady = updateAvailable ? await checkDockerImageAvailable(latest.version) : false;
+    const dockerReady = updateAvailable ? await isLatestImage(latest.version) : false;
     const fullNotes = latest.notes ?? getReleaseNotesFromChangelog(latest.version);
 
     return reply({
