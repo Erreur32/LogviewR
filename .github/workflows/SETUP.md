@@ -49,9 +49,9 @@ Si c'est la première fois que vous poussez vers GitHub Container Registry :
 
 ## 📦 Image publiée
 
-Une fois le workflow réussi, l'image sera disponible sur :
+Une fois le workflow réussi sur un tag `vX.Y.Z` (un merge sur `main` ne publie rien), l'image sera disponible sur :
 - `ghcr.io/erreur32/logviewr:latest`
-- `ghcr.io/erreur32/logviewr:v0.1.2` (si tag créé)
+- `ghcr.io/erreur32/logviewr:0.1.2` (pour le tag git `v0.1.2`)
 
 ## 🔍 Vérifier le workflow
 

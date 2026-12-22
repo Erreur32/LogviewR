@@ -2,10 +2,10 @@
 
 ## Docker Build & Push
 
-Le workflow `docker-publish.yml` construit et pousse automatiquement l'image Docker vers GitHub Container Registry (ghcr.io) lors de :
-- Push sur la branche `main`
-- Création d'un tag `v*.*.*`
-- Pull requests (build uniquement, pas de push)
+Le workflow `docker-publish.yml` construit l'image Docker et ne la publie sur GitHub Container Registry (ghcr.io) que sur un tag de version :
+- Création d'un tag `v*.*.*` : build et publication
+- Push sur la branche `main` (merge) : build uniquement, rien n'est publié
+- Pull requests : build uniquement, rien n'est publié
 
 ### Authentification
 
@@ -16,9 +16,10 @@ Le workflow utilise le `GITHUB_TOKEN` automatique fourni par GitHub Actions. Ce 
 L'image est publiée sur : `ghcr.io/erreur32/logviewr`
 
 Tags disponibles :
-- `latest` : Dernière version sur la branche main
-- `v0.1.2` : Tag de version spécifique
-- `main` : Build de la branche main
+- `latest` : dernière version publiée (dernier tag `vX.Y.Z`)
+- `0.1.2` : version précise, sans le `v` du tag git
+
+Le tag `main` n'est plus mis à jour : ne pas l'utiliser.
 
 ### Utilisation
 
@@ -29,7 +30,7 @@ services:
   logviewr:
     image: ghcr.io/erreur32/logviewr:latest
     # ou
-    image: ghcr.io/erreur32/logviewr:v0.1.2
+    image: ghcr.io/erreur32/logviewr:0.1.2
 ```
 
 ### Authentification pour pull (si privé)
