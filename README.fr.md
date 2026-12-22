@@ -13,7 +13,6 @@
 [![Build](https://img.shields.io/github/actions/workflow/status/Erreur32/LogviewR/docker-publish.yml?style=flat-square&logo=github&label=Build)](https://github.com/Erreur32/LogviewR/actions/workflows/docker-publish.yml)
 [![CodeQL](https://img.shields.io/badge/CodeQL-active-brightgreen?style=flat-square&logo=github)](https://github.com/Erreur32/LogviewR/security/code-scanning)
 [![SonarCloud](https://img.shields.io/sonar/quality_gate/Erreur32_LogviewR?server=https%3A%2F%2Fsonarcloud.io&style=flat-square&logo=sonarcloud&label=Sonar)](https://sonarcloud.io/summary/overall?id=Erreur32_LogviewR)
-[![Snyk](https://img.shields.io/github/actions/workflow/status/Erreur32/LogviewR/snyk.yml?style=flat-square&logo=snyk&label=Snyk)](https://github.com/Erreur32/LogviewR/actions/workflows/snyk.yml)
 
 [English](README.md) · [Démarrage rapide](#démarrage-rapide) · [Plugins](#plugins) · [Configuration](#configuration) · [Reverse proxy](#reverse-proxy) · [Accès aux logs](#accès-aux-logs-de-lhôte) · [Docs](#documentation)
 
