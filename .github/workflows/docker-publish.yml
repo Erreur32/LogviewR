@@ -1,6 +1,7 @@
 name: Build & Push Docker Image
 
-# Pull requests and merges to main only build the image; it is published on a vX.Y.Z tag only.
+# Pull requests and merges to main only build the image. A vX.Y.Z tag publishes it under its
+# version only: docker-latest.yml moves `latest` once the release is published.
 on:
   push:
     branches:
@@ -30,6 +31,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
+      # The image of a released version never changes: running the build of its tag again stops here
+      - name: Refuse a version already released
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -qFx -- "$GITHUB_REF_NAME" <<< "$tags"; then
+            echo "::error::$GITHUB_REF_NAME is already released, its image is frozen: publish a new version instead"
+            exit 1
+          fi
+
       - name: Log in to Docker Hub (avoids anonymous pull rate limits for buildx/QEMU images)
         if: github.event_name != 'pull_request'
         uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
@@ -58,8 +71,10 @@ jobs:
         uses: docker/metadata-action@030e881283bb7a6894de51c315a6bfe6a94e05cf # v6.0.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # Otherwise the semver line below adds `latest` by itself
+          flavor: |
+            latest=false
           tags: |
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=ref,event=branch
             type=ref,event=pr
             type=semver,pattern={{version}}

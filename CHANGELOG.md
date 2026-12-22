@@ -9,11 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### For users
 
-- **No more false update alerts:** the Docker image is published only when a version is released. `latest` no longer changes between two versions, and the image of a version number stays as released. The `main` image tag is no longer updated: use `latest` or a version number.
+- **No more false update alerts:** the `latest` Docker image now changes only when a version is fully released, and never goes back to an older one. The image of a version number stays as released. The `main` image tag is no longer updated: use `latest` or a version number.
 
 ### Technical
 
-- CI: `docker-publish.yml` still builds on every pull request and merge to `main`, but signs in to GHCR and pushes only on a `v*` tag.
+- CI: `docker-publish.yml` still builds on every pull request and merge to `main`, but signs in to GHCR and pushes only on a `v*` tag, under the version number. The build of a version already released is refused.
+- CI: new `docker-latest.yml` moves `latest` to the image of the highest stable version when a GitHub release is published.
 
 ## [0.25.2] - 2026-12-21
 

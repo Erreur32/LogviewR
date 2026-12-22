@@ -1,0 +1,53 @@
+name: Move latest to the release
+
+# `latest` moves only once the release is published (agent signed, notes written), to the very
+# image of that version. Watchtower follows this tag: a merge, a pre-release, or a release that
+# stops halfway never announces an update. `released` does not fire for drafts and pre-releases.
+on:
+  release:
+    types: [released]
+
+permissions:
+  contents: read
+
+# One at a time, so a slower run cannot put an older version back
+concurrency:
+  group: docker-latest
+
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # Not simply the release that started this run: an older one must never take `latest` back
+      - name: Find the highest stable release
+        id: highest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')
+          tag=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$tags" | sort -V | tail -n 1)
+          test -n "$tag"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Move latest
+        env:
+          VERSION: ${{ steps.highest.outputs.version }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          image="ghcr.io/${OWNER,,}/logviewr"
+          digest() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest; }
+          docker buildx imagetools create -t "$image:latest" "$image:$VERSION"
+          released=$(digest "$image:$VERSION")
+          test -n "$released" && test "$(digest "$image:latest")" = "$released"
