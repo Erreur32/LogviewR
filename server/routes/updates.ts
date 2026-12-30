@@ -47,7 +47,9 @@ function getCurrentVersion(): string {
 /** First 400 characters, cut between two words */
 function shortenNotes(notes: string): string {
   const trimmed = notes.slice(0, 400);
-  return trimmed.length < notes.length ? trimmed.replace(/\s+\S*$/, '') + '…' : trimmed;
+  if (trimmed.length === notes.length) return notes;
+  const lastSpace = Math.max(trimmed.lastIndexOf(' '), trimmed.lastIndexOf('\n'));
+  return (lastSpace > 0 ? trimmed.slice(0, lastSpace).trimEnd() : trimmed) + '…';
 }
 
 /**
