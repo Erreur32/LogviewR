@@ -2127,7 +2127,7 @@
       "updateHelp": "To run as root on the machine, without a new code. Its settings stay.",
       "enrolled": "Done: this machine is allowed, its logs are coming.",
       "folders": "Log folders (optional)",
-      "foldersHelp": "Empty: the usual folders (Nginx, Apache) and the system logs. Otherwise these only, one per line: nginx, apache, npm or host-system, then a colon and the path. The system journal is always sent.",
+      "foldersHelp": "Empty: the usual web folders (Nginx, Apache). Otherwise these only, one per line: nginx, apache, npm or host-system, then a colon and the path. The system logs and journal are always sent.",
       "foldersWrong": "Line not understood, the folders are left out of the command: {{line}}",
       "code": "2. The code, to paste when the installer asks for it",
       "command": "1. The command, to run on the machine as root"

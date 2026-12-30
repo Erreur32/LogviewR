@@ -37,7 +37,9 @@ Les domaines des logs Nginx Proxy Manager d'une autre machine sont lus dans ces 
 
 ## Choisir les logs
 
-Sans choix, l'agent envoie le journal systemd et les fichiers habituels qu'il trouve : `syslog`, `auth.log`, `kern.log`, et tous les logs d'accès et d'erreurs de `/var/log/nginx`, `/var/log/apache2` et `/var/log/httpd`. Pour choisir, ajoutez à la commande un dossier ou un fichier, autant que vous voulez :
+L'agent envoie toujours le journal systemd et les logs système habituels qu'il trouve dans `/var/log` : `syslog`, `messages`, `user.log`, `cron.log`, `auth.log`, `secure`, `kern.log`, `daemon.log`, `mail.log`, `maillog`, `fail2ban.log` et `dpkg.log`. Pour ne plus envoyer ces fichiers, mettez `"systemLogs": false` dans `/etc/logviewr-agent/agent.json`.
+
+Sans choix, il envoie aussi tous les logs d'accès et d'erreurs de `/var/log/nginx`, `/var/log/apache2` et `/var/log/httpd`. Pour en choisir d'autres, ajoutez à la commande un dossier ou un fichier, autant que vous voulez :
 
 ```bash
 sh install-agent.sh ... --folder npm:/opt/npm/data/logs --log host-system:custom:/var/log/backup.log

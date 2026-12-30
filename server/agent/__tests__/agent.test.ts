@@ -158,9 +158,10 @@ describe('following a log file', () => {
 describe('following a folder', () => {
     const MINUTE = 60_000;
     const create = (...names: string[]): void => { for (const name of names) fs.writeFileSync(path.join(dir, name), `from ${name}\n`); };
-    const watch = (over: { fixed?: string; warnings?: string[]; plugin?: 'apache' | 'host-system' } = {}): InstanceType<typeof FolderWatcher> => new FolderWatcher(
+    const watch = (over: { fixed?: string; warnings?: string[]; plugin?: 'apache' | 'host-system'; system?: boolean } = {}): InstanceType<typeof FolderWatcher> => new FolderWatcher(
         [{ plugin: over.plugin ?? 'apache', path: dir }],
         over.fixed ? [{ plugin: 'apache', type: 'access', path: path.join(dir, over.fixed) }] : [],
+        over.system ? dir : null,
         (message) => over.warnings?.push(message)
     );
     const names = (watcher: InstanceType<typeof FolderWatcher>, now?: number): string[] => watcher.refresh(now).map((source) => `${source.logType} ${path.basename(source.originPath)}`);
@@ -171,6 +172,24 @@ describe('following a folder', () => {
         fs.symlinkSync('/etc/passwd', path.join(dir, 'link_access.log'));
         assert.deepEqual(names(watch()), ['access access.log', 'error error.site.example.log', 'access nextcloud_access.log']);
         assert.deepEqual(names(watch({ fixed: 'access.log' })), ['error error.site.example.log', 'access nextcloud_access.log']);
+    });
+
+    it('adds the usual system logs to the folders chosen, once each', () => {
+        create('access.log', 'syslog', 'auth.log', 'dpkg.log', 'kern.log', 'backup.log');
+        fs.utimesSync(path.join(dir, 'kern.log'), 0, 0);
+        assert.deepEqual(names(watch({ system: true })), ['syslog syslog', 'auth auth.log', 'packages dpkg.log', 'access access.log']);
+        assert.deepEqual(names(watch({ system: true, plugin: 'host-system' })), ['syslog syslog', 'auth auth.log', 'packages dpkg.log', 'custom access.log', 'custom backup.log']);
+        assert.deepEqual(names(watch()), ['access access.log']);
+    });
+
+    it('drops a system log deleted for good', () => {
+        create('auth.log');
+        const watcher = watch({ system: true });
+        const now = Date.now();
+        assert.equal(watcher.refresh(now).length, 1);
+        fs.rmSync(path.join(dir, 'auth.log'));
+        assert.equal(watcher.refresh(now).length, 1);
+        assert.equal(watcher.refresh(now + 3 * MINUTE).length, 0);
     });
 
     it('leaves out a log nobody writes to any more', () => {
@@ -420,6 +439,8 @@ describe('settings of the agent', () => {
 
     it('accepts an https server and text logs only', () => {
         assert.equal(parseConfig(settings({})).certificate.fingerprint256, certificate.fingerprint256);
+        assert.equal(parseConfig(settings({})).systemLogs, true); // settings of an older agent
+        assert.equal(parseConfig(settings({ systemLogs: false })).systemLogs, false);
         const log = (file: string): object => ({ logs: [{ plugin: 'nginx', type: 'access', path: file }] });
         for (const over of [
             { server: 'http://192.0.2.1:7501' }, { certificate: 'YWJj' }, { certificate: '' }, { insecure: true },

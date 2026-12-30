@@ -26,6 +26,8 @@ const configSchema = z.strictObject({
         }
     }),
     journald: z.boolean().default(false),
+    /** The usual logs of /var/log, see folders.ts. On when absent: settings made before 0.25.3 had none with a chosen folder */
+    systemLogs: z.boolean().default(true),
     logs: z.array(z.strictObject({
         plugin: pluginSchema,
         type: z.string().regex(/^[a-z0-9_-]{1,32}$/),

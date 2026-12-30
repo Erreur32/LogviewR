@@ -21,6 +21,13 @@ const DELETED_MS = 2 * 60_000;
 /** The receiver takes 200 logs per machine, the journal is one */
 export const MAX_LOGS = 199;
 
+/** System logs sent without being listed, when the machine has them: name, line format */
+const SYSTEM_LOGS: [string, string][] = [
+    ['syslog', 'syslog'], ['messages', 'syslog'], ['user.log', 'syslog'], ['cron.log', 'syslog'],
+    ['auth.log', 'auth'], ['secure', 'auth'], ['kern.log', 'kern'], ['daemon.log', 'daemon'],
+    ['mail.log', 'mail'], ['maillog', 'mail'], ['fail2ban.log', 'fail2ban'], ['dpkg.log', 'packages']
+];
+
 const SYSTEM_TYPES: [RegExp, string][] = [[/auth|secure/, 'auth'], [/kern/, 'kern'], [/daemon/, 'daemon'], [/mail/, 'mail'], [/syslog|messages/, 'syslog']];
 
 /**
@@ -41,30 +48,42 @@ export class FolderWatcher {
     private readonly found = new Map<string, { source: FileSource; missingSince: number | null }>();
     private readonly told = new Set<string>();
 
-    /** `fixed`: logs already listed one by one, left as they are */
+    /**
+     * `fixed`: logs already listed one by one, left as they are.
+     * `systemFolder`: where the usual system logs are, null not to send them.
+     */
     constructor(
         private readonly folders: AgentConfig['folders'],
         private readonly fixed: AgentConfig['logs'],
+        private readonly systemFolder: string | null,
         private readonly warn: (message: string) => void = console.error
     ) {}
 
     /** Logs to follow now */
     refresh(now = Date.now()): FileSource[] {
         const present = new Set<string>();
+        // First, so that a machine with many sites still has room for them
+        if (this.systemFolder !== null) {
+            for (const [name, type] of SYSTEM_LOGS) this.follow('host-system', type, path.join(this.systemFolder, name), present, now);
+        }
         for (const { plugin, path: folder } of this.folders) {
             for (const name of this.namesIn(folder)) {
-                const file = path.join(folder, name);
-                const key = keyOf(plugin, file);
                 const type = typeOfLog(plugin, name);
-                if (type === null || this.fixed.some((log) => keyOf(log.plugin, log.path) === key)) continue;
-                const known = this.found.has(key);
-                if (!known && !this.isWanted(file, now)) continue;
-                present.add(key);
-                if (!known) this.add(key, new FileSource(plugin, type, file));
+                if (type !== null) this.follow(plugin, type, path.join(folder, name), present, now);
             }
         }
         this.forget(present, now);
         return [...this.found.values()].map(({ source }) => source);
+    }
+
+    private follow(plugin: PluginId, type: string, file: string, present: Set<string>, now: number): void {
+        const key = keyOf(plugin, file);
+        if (this.fixed.some((log) => keyOf(log.plugin, log.path) === key)) return;
+        const known = this.found.has(key);
+        // A log followed and now gone: `forget` waits for the end of its rotation
+        if (known ? !fs.existsSync(file) : !this.isWanted(file, now)) return;
+        present.add(key);
+        if (!known) this.add(key, new FileSource(plugin, type, file));
     }
 
     private add(key: string, source: FileSource): void {

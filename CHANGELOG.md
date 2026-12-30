@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **No more false update alerts:** the `latest` Docker image now changes only when a version is fully released, and never goes back to an older one. The image of a version number stays as released. The `main` image tag is no longer updated: use `latest` or a version number.
 - **Update banner:** a new version is announced only once its release is published and `docker compose pull` really brings it, no longer as soon as its tag exists.
 - **Logs:** every active service stays in the menu at the top and at the bottom of the page, System included, whatever the machine chosen. Opening one that this machine does not have goes to a machine that has it.
+- **Agent, system logs:** `syslog`, `auth.log`, `kern.log`, `mail.log`, `fail2ban.log`, `dpkg.log` and the other usual ones are now always sent. Before, choosing a folder (Nginx Proxy Manager for example) left them out without notice. Update the agents to get them, nothing else to change: **Administration > Machines**, **Change**, **Update the agent**. To keep them on the machine, put `"systemLogs": false` in `/etc/logviewr-agent/agent.json`.
 
 ### Technical
 
