@@ -12,7 +12,7 @@ export interface UpdateInfo {
   currentVersion: string;
   latestVersion: string | null;
   updateAvailable: boolean;
-  dockerReady?: boolean;   // Docker image available on GHCR for that version
+  dockerReady?: boolean;   // The `latest` image on GHCR is that version
   releaseNotes?: string;   // Short release notes from GitHub Releases
   releaseSummary?: { headline: string; more: number };  // One-line banner summary
   error?: string;

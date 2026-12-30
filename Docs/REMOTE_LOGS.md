@@ -37,7 +37,9 @@ The domains of the Nginx Proxy Manager logs of another machine are read from the
 
 ## Choosing the logs
 
-Without any choice, the agent sends the systemd journal and the usual files it finds: `syslog`, `auth.log`, `kern.log`, and every access and error log of `/var/log/nginx`, `/var/log/apache2` and `/var/log/httpd`. To choose, add a folder or a file to the command, as many as you want:
+The agent always sends the systemd journal and the usual system logs of `/var/log` that it finds: `syslog`, `messages`, `user.log`, `cron.log`, `auth.log`, `secure`, `kern.log`, `daemon.log`, `mail.log`, `maillog`, `fail2ban.log` and `dpkg.log`. To stop these files, put `"systemLogs": false` in `/etc/logviewr-agent/agent.json`.
+
+Without any choice, it also sends every access and error log of `/var/log/nginx`, `/var/log/apache2` and `/var/log/httpd`. To choose others, add a folder or a file to the command, as many as you want:
 
 ```bash
 sh install-agent.sh ... --folder npm:/opt/npm/data/logs --log host-system:custom:/var/log/backup.log

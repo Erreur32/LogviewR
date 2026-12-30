@@ -10,7 +10,9 @@
 #   --log plugin:type:/path   a log to send (repeat it); plugin: host-system, nginx, apache or npm.
 #   --folder plugin:/path     every log of a folder, those created later too (repeat it). In a web
 #                      folder: access and error logs only
-#                      Without --log nor --folder, the usual logs found here are sent
+#                      Without --log nor --folder, the usual web folders found here are sent
+#   The usual system logs (syslog, auth.log...) are always sent: "systemLogs": false in the settings
+#   of the agent stops them
 #   --from <folder>    takes the files of the release from this folder instead of downloading them
 #
 # The binary is checked against SHA256SUMS, itself signed with the key below. The private key never
@@ -137,14 +139,6 @@ for group in adm systemd-journal; do
 done
 as_agent() { setpriv --reuid="$NAME" --regid="$NAME" --init-groups --no-new-privs "$@"; }
 
-# Prints the logs to send, plugin:type:path
-usual_logs() {
-  for log in host-system:syslog:/var/log/syslog host-system:auth:/var/log/auth.log \
-    host-system:kern:/var/log/kern.log; do
-    if [ -f "${log##*:}" ]; then echo "$log"; fi
-  done
-}
-
 # Prints the folders to send, plugin:path
 usual_folders() {
   for folder in nginx:/var/log/nginx apache:/var/log/apache2 apache:/var/log/httpd; do
@@ -154,7 +148,6 @@ usual_folders() {
 
 write_config() {
   if [ -z "$LOGS$FOLDERS" ]; then
-    LOGS=$(usual_logs)
     FOLDERS=$(usual_folders)
   fi
   journald=false

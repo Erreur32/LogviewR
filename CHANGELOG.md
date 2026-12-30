@@ -5,17 +5,23 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.25.3] - 2026-12-31
 
 ### For users
 
 - **No more false update alerts:** the `latest` Docker image now changes only when a version is fully released, and never goes back to an older one. The image of a version number stays as released. The `main` image tag is no longer updated: use `latest` or a version number.
+- **Update banner:** a new version is announced only once its release is published and `docker compose pull` really brings it, no longer as soon as its tag exists.
+- **Logs:** every active service stays in the menu at the top and at the bottom of the page, System included, whatever the machine chosen. Opening one that this machine does not have goes to a machine that has it.
+- **Agent, system logs:** `syslog`, `auth.log`, `kern.log`, `mail.log`, `fail2ban.log`, `dpkg.log` and the other usual ones are now always sent. Before, choosing a folder (Nginx Proxy Manager for example) left them out without notice. Update the agents to get them, nothing else to change: **Administration > Machines**, **Change**, **Update the agent**. To keep them on the machine, put `"systemLogs": false` in `/etc/logviewr-agent/agent.json`.
 
 ### Technical
 
+- Screenshots in the README, with example names and addresses.
 - CI: `docker-publish.yml` still builds on every pull request and merge to `main`, but signs in to GHCR and pushes only on a `v*` tag, under the version number. The build of a version already released is refused.
 - CI: new `docker-latest.yml` moves `latest` to the image of the highest stable version when a GitHub release is published.
 - CI: Snyk is removed (`snyk.yml`, `.snyk`, README badges), its free plan is too limited. CodeQL, SonarCloud, Dependabot security updates and `npm run security:cve` remain.
+- `GET /api/updates/check` reads the published GitHub releases only (`server/utils/latestRelease.ts`, with tests): the fallbacks on tags and on the image list are removed.
+- `dockerReady` is true once `latest` on GHCR has the digest of the new version (`server/utils/latestImage.ts`, with tests). The banner waits for it. Until then the answer is cached for 10 minutes only, and an answer cached by another version is ignored.
 
 ## [0.25.2] - 2026-12-21
 

@@ -2126,7 +2126,7 @@
       "updateHelp": "À lancer en root sur la machine, sans nouveau code. Ses réglages restent.",
       "enrolled": "C'est bon : cette machine est autorisée, ses logs arrivent.",
       "folders": "Dossiers de logs (facultatif)",
-      "foldersHelp": "Vide : les dossiers habituels (Nginx, Apache) et les logs système. Sinon, ceux-ci seulement, un par ligne : nginx, apache, npm ou host-system, puis deux-points et le chemin. Le journal système est toujours envoyé.",
+      "foldersHelp": "Vide : les dossiers web habituels (Nginx, Apache). Sinon, ceux-ci seulement, un par ligne : nginx, apache, npm ou host-system, puis deux-points et le chemin. Les logs et le journal système sont toujours envoyés.",
       "foldersWrong": "Ligne non comprise, les dossiers sont laissés de côté dans la commande : {{line}}",
       "code": "2. Le code, à coller quand l'installeur le demande",
       "command": "1. La commande, à lancer sur la machine en root"

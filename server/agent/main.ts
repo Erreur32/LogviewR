@@ -57,7 +57,7 @@ async function run(config: AgentConfig): Promise<void> {
     const sender = new Sender(new ReceiverClient(config.server, config.certificate), loadCredentials(config), path.join(STATE_DIR, 'state.json'));
     const listed: Source[] = config.logs.map((log) => new FileSource(log.plugin, log.type, log.path));
     if (config.journald) listed.push(new JournalSource());
-    const watcher = new FolderWatcher(config.folders, config.logs);
+    const watcher = new FolderWatcher(config.folders, config.logs, config.systemLogs ? '/var/log' : null);
     let sources: Source[] = [...listed, ...watcher.refresh()];
     let foldersReadAt = Date.now();
     const pausedUntil = new WeakMap<Source, number>();
@@ -65,7 +65,7 @@ async function run(config: AgentConfig): Promise<void> {
 
     let retryMs = FIRST_RETRY_MS;
     for (;;) {
-        if (config.folders.length > 0 && Date.now() - foldersReadAt > FOLDERS_POLL_MS) {
+        if (Date.now() - foldersReadAt > FOLDERS_POLL_MS) {
             sources = [...listed, ...watcher.refresh()];
             foldersReadAt = Date.now();
         }

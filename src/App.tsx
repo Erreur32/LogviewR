@@ -271,6 +271,7 @@ const App: React.FC = () => {
   const showUpdateBanner =
     isUserAuthenticated &&
     updateInfo?.updateAvailable === true &&
+    updateInfo.dockerReady === true &&
     updateInfo?.latestVersion !== bannerDismissed;
 
   const dismissBanner = () => {

@@ -4,7 +4,7 @@
 
 **Visualiseur de logs en temps réel et analyse de logs pour Apache, Nginx, Nginx Proxy Manager et les logs système,<br>avec une vue fail2ban en lecture seule via BanviewR.**
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.25.2-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.25.3-111827?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-111827?style=for-the-badge&logo=typescript&logoColor=60a5fa)
@@ -34,6 +34,20 @@
 | **Sécurité** | Rôles, session dans un cookie HttpOnly (jeton Bearer pour les scripts), double authentification, blocage des connexions, journal d'audit, hôte monté en lecture seule, ni root ni sudo dans le conteneur |
 
 ---
+
+## Captures d'écran
+
+**Log d'erreurs Apache**
+
+![Log d'erreurs Apache](Docs/images/log-apache.png)
+
+**Log d'accès Nginx Proxy Manager**
+
+![Log d'accès Nginx Proxy Manager](Docs/images/log-npm.png)
+
+**Log système (dpkg)**
+
+![Log système (dpkg)](Docs/images/log-system.png)
 
 ## Démarrage rapide
 
