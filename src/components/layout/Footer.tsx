@@ -13,7 +13,6 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { usePluginStore } from '../../stores/pluginStore';
-import { hasService, useMachinesStore } from '../../stores/machinesStore';
 import { useBanviewrStore } from '../../stores/banviewrStore';
 import { useAnalysisStore } from '../../stores/analysisStore';
 import { getPluginIcon } from '../../utils/pluginIcons';
@@ -74,7 +73,6 @@ export const Footer: React.FC<FooterProps> = ({
 }) => {
   const { t } = useTranslation();
   const { plugins } = usePluginStore();
-  const services = useMachinesStore((s) => s.services);
   const banviewrReady = useBanviewrStore((s) => s.status?.configured ?? false);
   const fetchBanviewrStatus = useBanviewrStore((s) => s.fetchStatus);
   useEffect(() => { fetchBanviewrStatus(); }, [fetchBanviewrStatus]);
@@ -365,7 +363,7 @@ export const Footer: React.FC<FooterProps> = ({
         {/* Plugin buttons (droite) - affichés si plugins de logs activés ou BanviewR prêt */}
         {(enabledLogPlugins.length > 0 || banviewrReady) && (
           <div className="flex items-center gap-2 pl-2 flex-1 min-w-0 justify-end">
-            {enabledLogPlugins.filter(({ id }) => id === selectedPluginId || hasService(services, machineId, id)).map((plugin) => {
+            {enabledLogPlugins.map((plugin) => {
               const pluginName = getPluginName(plugin.id);
               const isActive = currentPage === 'log-viewer' && selectedPluginId === plugin.id;
               const pluginIconSrc = getPluginIcon(plugin.id, plugin.id === 'host-system' ? osType : undefined);

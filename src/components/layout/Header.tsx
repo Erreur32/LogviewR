@@ -15,7 +15,6 @@ import type { PageType } from './Footer';
 import type { LogFileInfo } from '../../types/logViewer';
 import { fetchOsType } from '../../utils/osType';
 import { MachineSelect } from '../ui/MachineSelect';
-import { hasService, useMachinesStore } from '../../stores/machinesStore';
 import { logFileName, lastingPath } from '../../utils/logPath';
 
 export type LiveMode = 'off' | 'live' | 'auto';
@@ -215,12 +214,11 @@ export const Header: React.FC<HeaderProps> = ({
   }, [pageType]);
   
   const { plugins } = usePluginStore();
-  const services = useMachinesStore((s) => s.services);
 
-  // Get active plugins for log-viewer page (for plugin switcher menu)
+  // Active plugins of the switcher menu: the same on every log page, whatever the machine chosen.
+  // Opening one the machine does not have goes to a machine that has it (viewToOpen).
   const availablePlugins = useMemo(() => {
-    return plugins.filter(p => p.enabled && (p.id === 'host-system' || p.id === 'nginx' || p.id === 'apache' || p.id === 'npm')
-      && (p.id === pluginId || hasService(services, machineId, p.id)))
+    return plugins.filter(p => p.enabled && (p.id === 'host-system' || p.id === 'nginx' || p.id === 'apache' || p.id === 'npm'))
       .sort((a, b) => {
         const order = ['host-system', 'apache', 'npm', 'nginx'];
         const aIndex = order.indexOf(a.id);
@@ -230,7 +228,7 @@ export const Header: React.FC<HeaderProps> = ({
         if (bIndex !== -1) return 1;
         return 0;
       });
-  }, [plugins, services, machineId, pluginId]);
+  }, [plugins]);
 
   // Calculate plugin menu position when opened
   useEffect(() => {
