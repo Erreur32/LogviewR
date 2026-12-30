@@ -2,7 +2,7 @@
 
 <img src="LogviewR_banner.svg" alt="LogviewR" width="512" height="256" />
 
-**Visualiseur de logs en temps réel et analyse de logs pour Apache, Nginx, Nginx Proxy Manager et les logs système,<br>avec une vue fail2ban en lecture seule via BanviewR.**
+**Visualiseur de logs en temps réel et analyse de logs pour Apache, Nginx, Nginx Proxy Manager et les logs système,<br>avec une vue fail2ban en lecture seule via [BanviewR](https://github.com/Erreur32/BanviewR).**
 
 ![LogviewR](https://img.shields.io/badge/LogviewR-0.25.3-111827?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
