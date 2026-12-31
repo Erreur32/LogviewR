@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `servers` and `serverName` plugin settings (`server/services/localServers.ts`), checked when saved and imported. Each folder is watched like the main one: replaced by a link, it is left out.
 - `GET /api/log-viewer/machines/services` also returns `servers`, `files-direct` the server of each file when there are several, and `GET /api/plugins/npm/domain-map` takes `?dir=`.
 - Agents send `x-agent-version`, and `/v1/append` may answer `update: true` once: the agent leaves a file that systemd watches, root then installs the latest signed release. New route `POST /api/machines/:id/update`, units `logviewr-agent-update.{service,timer,path}`, installer options `--auto-update` and `--no-auto-update`.
+- Dependencies: `ws` 8.23.4 (two denial of service flaws of WebSocket connections), `hono` 4.13.28, `postcss-selector-parser` 7.2.1.
 
 ## [0.25.3] - 2026-12-31
 
