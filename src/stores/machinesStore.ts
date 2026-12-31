@@ -33,6 +33,10 @@ export function hasService(services: MachineServices, machineId: string | undefi
     return here.length === 0 || here.includes(pluginId);
 }
 
+/** Machines known to have this service, in the order given */
+export const machinesWith = (services: MachineServices, machines: Machine[], pluginId: string): Machine[] =>
+    machines.filter(({ id }) => services && Object.hasOwn(services, id) && services[id].includes(pluginId));
+
 /**
  * What to open when the machine does not have the service: the machine is kept when it was just
  * chosen, otherwise the service is, on a machine that has it.

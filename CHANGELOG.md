@@ -5,6 +5,12 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### For users
+
+- **Footer:** when several machines have a service (Apache, Nginx, Nginx Proxy Manager, System), a click on its icon opens a menu to choose the machine. With a single one, its logs open at once.
+
 ## [0.25.3] - 2026-12-31
 
 ### For users

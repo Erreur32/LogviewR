@@ -1363,6 +1363,7 @@
     "loadTimeOk": "Correct, charge modérée",
     "loadTimeSlow": "Lent, vérifier la charge serveur",
     "viewPluginLogs": "Voir les logs {{name}}",
+    "chooseMachine": "Logs {{name}} : choisir la machine",
     "banviewrTitle": "BanviewR, fail2ban en lecture seule",
     "analysisTooltip": "Analyse des journaux (erreurs et entrées suspectes)",
     "tabStats": "Stats Logs",

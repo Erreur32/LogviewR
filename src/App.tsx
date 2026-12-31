@@ -652,6 +652,7 @@ const App: React.FC = () => {
           userRole={user?.role}
           selectedPluginId={selectedPluginId}
           machineId={pluginHeaderData?.machineId}
+          onMachineChange={pluginHeaderData?.onMachineChange}
         />
       </div>
     );

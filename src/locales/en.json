@@ -1364,6 +1364,7 @@
     "loadTimeOk": "OK, moderate load",
     "loadTimeSlow": "Slow, check server load",
     "viewPluginLogs": "View {{name}} logs",
+    "chooseMachine": "{{name}} logs: choose the machine",
     "banviewrTitle": "BanviewR, read-only fail2ban",
     "analysisTooltip": "Log analysis (errors and suspicious entries)",
     "tabStats": "Log stats",

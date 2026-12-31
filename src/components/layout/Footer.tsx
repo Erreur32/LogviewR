@@ -13,6 +13,8 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { usePluginStore } from '../../stores/pluginStore';
+import { keepMachineChoice, LOCAL_MACHINE_ID, machinesWith, useMachinesStore } from '../../stores/machinesStore';
+import { ServiceButton } from './ServiceButton';
 import { useBanviewrStore } from '../../stores/banviewrStore';
 import { useAnalysisStore } from '../../stores/analysisStore';
 import { getPluginIcon } from '../../utils/pluginIcons';
@@ -45,8 +47,10 @@ interface FooterProps {
   onLogout?: () => void;
   userRole?: 'admin' | 'user' | 'viewer';
   selectedPluginId?: string | null;
-  /** Log viewer: only the services of this machine are offered, and its files are counted */
+  /** Log viewer: machine whose logs are shown, its files are counted */
   machineId?: string;
+  /** Log viewer: shows the logs of another machine */
+  onMachineChange?: (machineId: string) => void;
 }
 
 // Internal pages (handled within the dashboard)
@@ -69,10 +73,22 @@ export const Footer: React.FC<FooterProps> = ({
   onLogout,
   userRole,
   selectedPluginId,
-  machineId
+  machineId,
+  onMachineChange
 }) => {
   const { t } = useTranslation();
   const { plugins } = usePluginStore();
+  const { machines, localName, services, load: loadMachines, loadServices } = useMachinesStore();
+  const allMachines = useMemo(
+    () => [{ id: LOCAL_MACHINE_ID, name: localName || t('machines.local') }, ...machines],
+    [machines, localName, t]
+  );
+  // Read once for the whole session here: the log viewer refreshes the services
+  useEffect(() => {
+    if (!localName) void loadMachines();
+    if (!services) void loadServices();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const banviewrReady = useBanviewrStore((s) => s.status?.configured ?? false);
   const fetchBanviewrStatus = useBanviewrStore((s) => s.fetchStatus);
   useEffect(() => { fetchBanviewrStatus(); }, [fetchBanviewrStatus]);
@@ -209,7 +225,11 @@ export const Footer: React.FC<FooterProps> = ({
     onPageChange?.(tabId);
   };
 
-  const handlePluginClick = (pluginId: string) => {
+  const openService = (pluginId: string, chosenMachineId?: string) => {
+    if (chosenMachineId) {
+      keepMachineChoice(chosenMachineId);
+      if (chosenMachineId !== machineId) onMachineChange?.(chosenMachineId);
+    }
     // Store selected plugin in sessionStorage BEFORE changing page
     // This ensures it's available when handlePageChange reads it
     sessionStorage.setItem('selectedPluginId', pluginId);
@@ -369,23 +389,15 @@ export const Footer: React.FC<FooterProps> = ({
               const pluginIconSrc = getPluginIcon(plugin.id, plugin.id === 'host-system' ? osType : undefined);
 
               return (
-                <button
+                <ServiceButton
                   key={plugin.id}
-                  onClick={() => handlePluginClick(plugin.id)}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition-all duration-150 active:brightness-90 ${
-                    isActive
-                      ? 'bg-blue-500/15 border-blue-500/40 text-blue-400'
-                      : 'bg-transparent border-transparent text-theme-secondary hover:bg-theme-tertiary hover:text-theme-primary'
-                  }`}
-                  title={t('footer.viewPluginLogs', { name: pluginName })}
-                >
-                  <img
-                    src={pluginIconSrc}
-                    alt={pluginName}
-                    className="w-5 h-5 object-contain flex-shrink-0"
-                  />
-                  <span className="hidden sm:inline text-sm font-medium whitespace-nowrap">{pluginName}</span>
-                </button>
+                  name={pluginName}
+                  icon={pluginIconSrc}
+                  isActive={isActive}
+                  machines={machinesWith(services, allMachines, plugin.id)}
+                  currentMachineId={machineId}
+                  onOpen={(id) => openService(plugin.id, id)}
+                />
               );
             })}
 
