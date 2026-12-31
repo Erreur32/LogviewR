@@ -589,7 +589,7 @@ export const Header: React.FC<HeaderProps> = ({
       <style>{`@keyframes logo-blink { 0%,100% { opacity:1; } 50% { opacity:.35; } } .logo-update-blink { animation: logo-blink 2.8s ease-in-out infinite; }`}</style>
     </header>
     {updateBanner?.show && (
-      <div style={{
+      <div data-under-header style={{
         background: 'linear-gradient(90deg, rgba(245,158,11,.15) 0%, rgba(245,158,11,.08) 100%)',
         borderBottom: '1px solid rgba(245,158,11,.35)',
         padding: '.4rem 1rem', fontSize: '.82rem',

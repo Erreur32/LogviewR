@@ -2108,9 +2108,11 @@
     "unknown": "Unknown machine",
     "badgeHelp": "Machine of this log",
     "update": {
-      "title_one": "One agent must be updated",
-      "title_other": "{{count}} agents must be updated",
+      "title_one": "Agent out of date",
+      "title_other": "{{count}} agents out of date",
       "help": "As long as an agent is behind, logs may be missing. It updates by itself at night; click to do it now. Only a signed version is installed.",
+      "inProgress": "in progress, 1 to 2 min",
+      "retry": "Try again",
       "button": "Update",
       "asked": "Asked: ready in 1 to 2 minutes.",
       "failed": "The last request changed nothing. On the machine: journalctl -u logviewr-agent-update",

@@ -1,9 +1,9 @@
 /**
- * Messages of the app (notificationStore), top right. Mounted once, in main.tsx: some pages,
+ * Messages of the app (notificationStore), top right, just under the header. Mounted once, in main.tsx: some pages,
  * such as the administration, have a header of their own.
  */
 
-import React from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle, X as XIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNotificationStore, type AppNotification } from '../../stores/notificationStore';
@@ -53,13 +53,36 @@ const NotifCard: React.FC<{ n: AppNotification; onDismiss: () => void }> = ({ n,
   );
 };
 
+const GAP = 8;
+
+/** Under the header of the page and its warning strips (data-under-header), or at the top once they are scrolled away */
+function useTopUnderHeader(isShown: boolean): number {
+  const [top, setTop] = useState(60);
+  useLayoutEffect(() => {
+    if (!isShown) return;
+    const measure = () => {
+      const bars = [document.querySelector('header'), ...document.querySelectorAll('[data-under-header]')];
+      setTop(Math.max(0, ...bars.map((bar) => bar?.getBoundingClientRect().bottom ?? 0)) + GAP);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure);
+    };
+  }, [isShown]);
+  return top;
+}
+
 export const NotificationZone: React.FC = () => {
   const { t } = useTranslation();
   const { notifications, dismiss, dismissAll } = useNotificationStore();
+  const top = useTopUnderHeader(notifications.length > 0);
   if (notifications.length === 0) return null;
   return (
     <div style={{
-      position: 'fixed', top: 60, right: 16,
+      position: 'fixed', top, right: 16,
       display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6,
       maxWidth: 'min(92vw, 520px)',
       zIndex: 60,

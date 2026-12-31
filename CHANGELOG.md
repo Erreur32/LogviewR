@@ -11,10 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Several web servers:** Apache, Nginx and Nginx Proxy Manager can each read the logs of several servers of the LogviewR machine. Add them in **Administration > Plugins**, block **Servers**: a name and a logs folder. The current folder becomes the first server, nothing to redo. The machines with an agent are listed there too.
 - **Footer:** when several servers or machines have a service, a click on its icon opens a menu to choose which one. With a single one, its logs open at once. A selector at the top of the logs page changes the server too.
-- **Agents update by themselves:** every night, signed releases only, and back to the previous version if the new one does not stay up. A large warning on the dashboard and in **Administration > Machines** also has an **Update** button. Agents older than 0.25.4 need one last command, shown there.
+- **Agents update by themselves:** every night, signed releases only, and back to the previous version if the new one does not stay up. A one-line warning on the dashboard and in **Administration > Machines** also has an **Update** button. Agents older than 0.25.4 need one last command, shown there.
 - **Administration > Machines:** version of each agent, and whether it is online or silent.
 - **Search, statistics and analysis** cover every server. Each Nginx Proxy Manager keeps its own domains.
 - **Nginx in Docker:** a logs folder outside `/var/log` is now read, as for Apache.
+- **Messages** of the app now appear right under the header, whatever its height.
 - **Configuration file:** the export now keeps the lists of the settings (servers, log files), which were lost before.
 
 ### Technical

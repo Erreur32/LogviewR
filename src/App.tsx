@@ -709,6 +709,7 @@ const App: React.FC = () => {
           onPluginClick={openPluginPage}
           updateBanner={{ show: showUpdateBanner, currentVersion: updateInfo?.currentVersion, latestVersion: updateInfo?.latestVersion, releaseSummary: updateInfo?.releaseSummary, onDismiss: dismissBanner }}
         />
+        {user?.role === 'admin' && <DashboardAgentUpdateBanner />}
         <main className="p-4 md:p-6 max-w-[1920px] mx-auto">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -717,8 +718,6 @@ const App: React.FC = () => {
             </div>
             <MachineSelect allowAll value={dashboardMachineId} onChange={setDashboardMachineId} className="px-3 py-2 lv-inset border lv-border rounded-lg text-sm text-gray-200" />
           </div>
-
-          {user?.role === 'admin' && <DashboardAgentUpdateBanner />}
 
           {/* Plugin Stats Cards */}
           {plugins.length === 0 ? (

@@ -1,6 +1,6 @@
 /**
- * Big warning (administrators): agents older than this LogviewR, with a button to update each one.
- * The agent then installs the latest signed release by itself. One older than 0.25.4 cannot: its
+ * One-line warning (administrators): agents older than this LogviewR, with a button to update each
+ * one. The agent then installs the latest signed release by itself. One older than 0.25.4 cannot: its
  * window gives the command to run a last time.
  */
 
@@ -15,7 +15,7 @@ import { agentUpdate } from '../utils/agentState';
 import type { MachineDetails, Overview } from './MachineDialog';
 
 const REFRESH_MS = 15_000;
-const BUTTON = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-sm font-semibold text-black disabled:opacity-50';
+const BUTTON = 'inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-500/50 text-xs font-medium text-amber-300 hover:bg-amber-500/20 disabled:opacity-50';
 
 interface AgentUpdateBannerProps {
     machines: MachineDetails[];
@@ -23,9 +23,11 @@ interface AgentUpdateBannerProps {
     onAsked: () => Promise<void>;
     /** Shows the command of a machine whose agent cannot update by itself */
     onOpen: (machineId: string) => void;
+    /** Full width, right under the header */
+    isStrip?: boolean;
 }
 
-export const AgentUpdateBanner: React.FC<AgentUpdateBannerProps> = ({ machines, onAsked, onOpen }) => {
+export const AgentUpdateBanner: React.FC<AgentUpdateBannerProps> = ({ machines, onAsked, onOpen, isStrip = false }) => {
     const { t } = useTranslation();
     const addAction = useNotificationStore((s) => s.addAction);
     const [busyId, setBusyId] = useState<string | null>(null);
@@ -43,23 +45,24 @@ export const AgentUpdateBanner: React.FC<AgentUpdateBannerProps> = ({ machines, 
     };
 
     return (
-        <div role="alert" className="mb-5 rounded-xl border-2 border-amber-500/60 bg-amber-500/10 p-5">
-            <p className="flex items-center gap-2 text-lg font-bold text-amber-300"><TriangleAlert size={22} aria-hidden />{t('machines.update.title', { count: outdated.length })}</p>
-            <p className="mt-1 text-sm text-gray-300">{t('machines.update.help')}</p>
-            <ul className="mt-3 space-y-2">
-                {outdated.map(({ machine, update }) => (
-                    <li key={machine.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border lv-border lv-inset px-3 py-2">
-                        <span className="font-semibold text-gray-100">{machine.name}</span>
-                        <span className="text-sm text-gray-400 tabular-nums">{machine.agentVersion ? `v${machine.agentVersion}` : t('machines.admin.versionOld')} → v{APP_VERSION}</span>
-                        <span className="flex-1 min-w-[12rem] text-sm text-gray-400">{update !== 'ready' && t(`machines.update.${update}`)}</span>
-                        {update === 'asked' && <Loader2 size={18} className="animate-spin text-amber-300" aria-hidden />}
-                        {update === 'byHand' && <button type="button" onClick={() => onOpen(machine.id)} className={BUTTON}>{t('machines.update.showCommand')}</button>}
-                        {(update === 'ready' || update === 'failed') && (
-                            <button type="button" onClick={() => void ask(machine.id)} disabled={busyId !== null} className={BUTTON}><ArrowUpCircle size={16} aria-hidden />{t('machines.update.button')}</button>
-                        )}
-                    </li>
-                ))}
-            </ul>
+        <div
+            role="status"
+            data-under-header={isStrip || undefined}
+            title={t('machines.update.help')}
+            className={`flex flex-wrap items-center gap-x-4 gap-y-1 border-amber-500/40 bg-amber-500/10 px-4 py-1.5 text-[.82rem] text-gray-300 ${isStrip ? 'border-b' : 'border rounded-lg'}`}
+        >
+            <span className="inline-flex items-center gap-1.5 font-semibold text-amber-400"><TriangleAlert size={14} aria-hidden />{t('machines.update.title', { count: outdated.length })}</span>
+            {outdated.map(({ machine, update }) => (
+                <span key={machine.id} title={update === 'ready' ? undefined : t(`machines.update.${update}`)} className="inline-flex items-center gap-2">
+                    <span className="text-gray-100">{machine.name}</span>
+                    <span className="font-mono text-xs text-gray-400">{machine.agentVersion ? `v${machine.agentVersion}` : t('machines.admin.versionOld')} → v{APP_VERSION}</span>
+                    {update === 'asked' && <span className="inline-flex items-center gap-1 text-xs text-amber-300"><Loader2 size={12} className="animate-spin" aria-hidden />{t('machines.update.inProgress')}</span>}
+                    {update === 'byHand' && <button type="button" onClick={() => onOpen(machine.id)} className={BUTTON}>{t('machines.update.showCommand')}</button>}
+                    {(update === 'ready' || update === 'failed') && (
+                        <button type="button" onClick={() => void ask(machine.id)} disabled={busyId !== null} className={BUTTON}><ArrowUpCircle size={12} aria-hidden />{t(update === 'failed' ? 'machines.update.retry' : 'machines.update.button')}</button>
+                    )}
+                </span>
+            ))}
         </div>
     );
 };
@@ -80,5 +83,5 @@ export const DashboardAgentUpdateBanner: React.FC = () => {
         const timer = setInterval(() => void load(), REFRESH_MS);
         return () => clearInterval(timer);
     }, [load, isAsked]);
-    return <AgentUpdateBanner machines={machines} onAsked={load} onOpen={() => navigate('/settings/machines')} />;
+    return <AgentUpdateBanner isStrip machines={machines} onAsked={load} onOpen={() => navigate('/settings/machines')} />;
 };

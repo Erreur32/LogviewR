@@ -2107,9 +2107,11 @@
     "unknown": "Machine inconnue",
     "badgeHelp": "Machine de ce log",
     "update": {
-      "title_one": "Un agent doit être mis à jour",
-      "title_other": "{{count}} agents doivent être mis à jour",
+      "title_one": "Agent en retard",
+      "title_other": "{{count}} agents en retard",
       "help": "Tant qu'un agent est en retard, des logs peuvent manquer. Il se met à jour tout seul la nuit ; cliquer pour le faire maintenant. Seule une version signée est installée.",
+      "inProgress": "en cours, 1 à 2 min",
+      "retry": "Réessayer",
       "button": "Mettre à jour",
       "asked": "Demandé : prêt dans 1 à 2 minutes.",
       "failed": "La dernière demande n'a rien changé. Sur la machine : journalctl -u logviewr-agent-update",
