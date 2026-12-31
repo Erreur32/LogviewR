@@ -30,12 +30,13 @@ const MachineRow: React.FC<{ machine: MachineDetails; onEdit: () => void }> = ({
     const { t, i18n } = useTranslation();
     const { name, lastSeenAt, logs, bytes, agentVersion } = machine;
     const state = agentState(machine);
+    const unknownVersion = t(lastSeenAt ? 'machines.admin.versionOld' : 'machines.admin.versionNone');
     return (
         <tr className="border-t lv-border">
             <td className="py-2 pr-4 text-gray-100">{name}</td>
             <td className="py-2 pr-4"><span className={`px-2 py-0.5 rounded text-xs ${STATUS_CLASS[state]}`} title={t(`machines.admin.states.${state}Help`)}>{t(`machines.admin.states.${state}`)}</span></td>
             <td className="py-2 pr-4 text-gray-400 whitespace-nowrap">
-                {agentVersion ? `v${agentVersion}` : t(lastSeenAt ? 'machines.admin.versionOld' : 'machines.admin.versionNone')}
+                {agentVersion ? `v${agentVersion}` : unknownVersion}
                 {machine.status === 'active' && isAgentOutdated(machine, APP_VERSION) && (
                     <button type="button" onClick={onEdit} title={t('machines.admin.outdatedHelp', { version: APP_VERSION })} className="ml-2 px-2 py-0.5 rounded text-xs bg-amber-500/15 text-amber-300 hover:bg-amber-500/25">{t('machines.admin.outdated')}</button>
                 )}

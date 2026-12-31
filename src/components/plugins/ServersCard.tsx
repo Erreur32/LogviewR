@@ -3,7 +3,7 @@
  * a folder); the machines with an agent are only listed, their folders are set on them.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Pencil, Plus, Server, Trash2 } from 'lucide-react';
@@ -42,6 +42,8 @@ const ServerForm: React.FC<ServerFormProps> = ({ initial, isMain, otherPaths, on
     const [name, setName] = useState(initial.name);
     const [folder, setFolder] = useState(initial.path);
     const [problem, setProblem] = useState<string | null>(null);
+    const nameRef = useRef<HTMLInputElement>(null);
+    useEffect(() => { nameRef.current?.focus(); }, []);
     const submit = () => {
         const server = { name: name.trim(), path: folder.trim() };
         const found = isMain ? null : serverProblem(server, otherPaths);
@@ -58,7 +60,7 @@ const ServerForm: React.FC<ServerFormProps> = ({ initial, isMain, otherPaths, on
     };
     return (
         <div className={ROW_CLASS}>
-            <input autoFocus className={`w-40 ${FIELD_CLASS}`} value={name} maxLength={MAX_NAME_LENGTH} onChange={(e) => setName(e.target.value)} onKeyDown={onKeyDown} placeholder={t('servers.namePlaceholder')} aria-label={t('servers.name')} />
+            <input ref={nameRef} className={`w-40 ${FIELD_CLASS}`} value={name} maxLength={MAX_NAME_LENGTH} onChange={(e) => setName(e.target.value)} onKeyDown={onKeyDown} placeholder={t('servers.namePlaceholder')} aria-label={t('servers.name')} />
             <input className={`flex-1 min-w-[12rem] font-mono ${FIELD_CLASS}`} value={folder} disabled={isMain} maxLength={1024} onChange={(e) => setFolder(e.target.value)} onKeyDown={onKeyDown} placeholder="/srv/shop/logs" aria-label={t('servers.folder')} />
             <button type="button" onClick={submit} className={`${SMALL_BUTTON} !border-emerald-500/40 !text-emerald-300`}>{t('servers.save')}</button>
             <button type="button" onClick={onCancel} className={SMALL_BUTTON}>{t('servers.cancel')}</button>

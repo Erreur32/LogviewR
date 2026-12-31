@@ -34,8 +34,8 @@ function formatPluginSection(pluginId: string, dbConfig: { enabled: boolean; set
         for (const [key, value] of Object.entries(settings)) {
             if (value !== null && value !== undefined) {
                 // Lists (servers, log files) as JSON: read back by importedValue
-                const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
-                const escapedValue = text.replaceAll(/[#;\\]/g, '\\$&');
+                const text = typeof value === 'string' ? value : JSON.stringify(value);
+                const escapedValue = text.replaceAll(/[#;\\]/g, String.raw`\$&`);
                 section += `${key}=${escapedValue}\n`;
             }
         }
