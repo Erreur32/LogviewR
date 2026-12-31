@@ -24,7 +24,7 @@ import { FavoriteStar } from './FavoriteStar.js';
 import { ColumnsMenu } from './ColumnsMenu.js';
 import { findEmptyColumns, getColumnAlign, getColumnLabelKey, resolveVisibleColumns, useColumnOverrides } from './logColumns.js';
 import { machineIdOf } from '../../stores/machinesStore';
-import { fetchNpmDomainMap } from '../../utils/npmDomainMap';
+import { fetchNpmDomainMap, npmLogDir } from '../../utils/npmDomainMap';
 import { displayPath, logFileName } from '../../utils/logPath';
 
 interface SortConfig {
@@ -142,15 +142,16 @@ const cellTitle = (value: unknown): string | undefined => {
 function useNpmDomainForFile(pluginId: string | undefined, selectedFilePath: string | undefined): string | null {
     const [map, setMap] = useState<Record<string, string>>({});
     const machineId = machineIdOf(selectedFilePath);
+    const logDir = npmLogDir(pluginId, selectedFilePath);
     useEffect(() => {
         setMap({});
         if (pluginId !== 'npm') return;
         let cancelled = false;
-        fetchNpmDomainMap(machineId)
+        fetchNpmDomainMap(machineId, logDir)
             .then((domains) => { if (!cancelled) setMap(domains.map); })
             .catch(() => { /* non-critical */ });
         return () => { cancelled = true; };
-    }, [pluginId, machineId]);
+    }, [pluginId, machineId, logDir]);
     return useMemo(() => {
         if (pluginId !== 'npm' || !selectedFilePath) return null;
         const filename = selectedFilePath.split('/').pop() || '';

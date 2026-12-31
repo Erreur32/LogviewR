@@ -4,6 +4,7 @@
  */
 
 import { getActiveLogSourcePluginIds, isLogSourcePlugin, listPluginLogFiles } from './logFileListService.js';
+import { localServers } from './localServers.js';
 import { pluginManager } from './pluginManager.js';
 import { LOCAL_MACHINE_ID, remoteLogStore } from './remoteLogStore.js';
 import { logger } from '../utils/logger.js';
@@ -18,6 +19,7 @@ export const hasRecentLog = (files: { size: number; modified: Date }[], now = Da
 
 async function isOnLocalMachine(pluginId: string): Promise<boolean> {
     if (pluginId === SYSTEM_PLUGIN_ID) return true;
+    if (localServers(pluginId).length > 1) return true; // set by hand: always offered
     const plugin = pluginManager.getPlugin(pluginId);
     if (!isLogSourcePlugin(plugin)) return false;
     try {
@@ -38,6 +40,11 @@ async function scan(): Promise<Record<string, string[]>> {
 }
 
 let cached: { at: number; services: Promise<Record<string, string[]>> } | null = null;
+
+/** The settings changed: the services are read again */
+export function clearMachineServices(): void {
+    cached = null;
+}
 
 /** Enabled plugins with recent logs, by machine id. Kept for a minute. */
 export function servicesByMachine(): Promise<Record<string, string[]>> {

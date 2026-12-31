@@ -4,7 +4,7 @@
 
 A small agent on each machine sends a copy of its logs to LogviewR. You read, search and count them like local logs, even while the machine is off.
 
-- The link goes one way: the agent sends, and LogviewR cannot ask it anything. Nothing listens on the machine.
+- The link goes one way: the agent sends, and LogviewR can only ask it to update (to a signed release, never an older one). Nothing listens on the machine.
 - The agent does not run as root, and only reads the logs listed in its settings.
 - The link is encrypted. The agent accepts one server only, known by its certificate, which is in the install command.
 - Each machine has its own secret, that you can refuse at any time.
@@ -76,7 +76,12 @@ Before sending, the agent hides the usual shapes: `token=`, `password=`, `api_ke
 
 ## Update, remove
 
-- **Update:** make no new code. In LogviewR, **Administration > Machines**, **Change**, copy the **Update the agent** command and run it as root: it checks the installer before running it. Agents never update by themselves, and an older version is refused.
+- **Update:** nothing to do. Every night (from 02:30), the agent installs the latest release by itself. To do it at once, click **Update** in the warning shown by LogviewR on the dashboard and in **Administration > Machines**.
+  - Only a release signed by the author is installed, never an older one. If the new version does not stay up, the previous one comes back.
+  - LogviewR can only say "look for an update": it chooses neither the version nor the files. The machine downloads them from GitHub, so it must be able to reach it.
+  - No update at night: `sh install-agent.sh --version X.Y.Z --upgrade --no-auto-update`. The next updates keep this choice, and the button still works.
+  - Messages: `journalctl -u logviewr-agent-update`.
+- **Agents older than 0.25.4** cannot update by themselves: run one last command on the machine, as root. LogviewR gives it in **Administration > Machines**, **Change**, **Update the agent**, no new code needed.
 - **Refuse a machine:** **Administration > Machines**, **Change**, then **Refuse**. Its logs stay.
 - **Remove the agent:** `sh install-agent.sh --uninstall`. Its settings are set aside, not deleted.
 

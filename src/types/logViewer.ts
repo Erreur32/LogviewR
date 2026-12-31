@@ -29,6 +29,8 @@ export interface LogFileInfo {
     path: string;
     /** Log sent by another machine: where it is there */
     originPath?: string;
+    /** Logs folder of its web server, when the plugin has several on this machine */
+    server?: string;
     type: 'access' | 'error' | 'syslog' | 'auth' | 'kern' | 'daemon' | 'mail' | 'custom';
     size: number;
     modified: Date | string;

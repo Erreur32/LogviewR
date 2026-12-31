@@ -2,6 +2,7 @@ import React, { useEffect, useState, Suspense, lazy, useMemo, useRef } from 'rea
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { MachineSelect } from './components/ui/MachineSelect';
+import { DashboardAgentUpdateBanner } from './components/AgentUpdateBanner';
 import { ALL_MACHINES } from './stores/machinesStore';
 import { Header, Footer, type PageType } from './components/layout';
 import {
@@ -716,6 +717,8 @@ const App: React.FC = () => {
             </div>
             <MachineSelect allowAll value={dashboardMachineId} onChange={setDashboardMachineId} className="px-3 py-2 lv-inset border lv-border rounded-lg text-sm text-gray-200" />
           </div>
+
+          {user?.role === 'admin' && <DashboardAgentUpdateBanner />}
 
           {/* Plugin Stats Cards */}
           {plugins.length === 0 ? (

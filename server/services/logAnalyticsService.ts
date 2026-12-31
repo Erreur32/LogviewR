@@ -13,10 +13,11 @@ import { fullRoom, SCAN_LIMITS, sharedScan, shareOf, takeRoom, type ScanRoom } f
 import { locateListedLog, LogPathDeniedError } from './logPathGuard.js';
 import { LOCAL_MACHINE_ID, remoteLogStore, senderOf } from './remoteLogStore.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
-import { getConfiguredBasePath } from './logFileListService.js';
+import { scanConfiguredLogs } from './logFileListService.js';
 import type { LogSourcePlugin, LogFileInfo } from '../plugins/base/LogSourcePluginInterface.js';
 import { logger } from '../utils/logger.js';
 import { apacheVhostsByLogFile } from './apacheVhosts.js';
+import { isMainServerLog } from './localServers.js';
 import { extractVhostFromLogPath, baseLogName } from './logFileDomain.js';
 
 /** Web access log plugins only (NPM, Apache). Nginx excluded for now - focus on NPM first. */
@@ -257,7 +258,7 @@ export async function planFilesToScan(
 
         try {
             const scannedFiles: LogFileInfo[] = machineId === LOCAL_MACHINE_ID
-                ? await plugin.scanLogFiles(getConfiguredBasePath(pluginId, plugin), plugin.getDefaultFilePatterns())
+                ? await scanConfiguredLogs(pluginId, plugin)
                 : remoteLogStore.listFiles(machineId, pluginId);
 
             const matchedFiles = scannedFiles.filter(
@@ -299,8 +300,8 @@ type NamedLog = Pick<LogFileInfo, 'path' | 'originPath'>;
 /** Vhost used for lines without a host field (Apache combined, Nginx default): Apache config, else the file name. */
 export async function fileHostFor(pluginId: string, file: NamedLog): Promise<string | undefined> {
     if (pluginId !== 'apache' && pluginId !== 'nginx') return undefined;
-    // The Apache config read here is the one of this machine
-    const vhost = pluginId === 'apache' && !file.originPath ? (await apacheVhostsByLogFile()).get(baseLogName(file.path)) : undefined;
+    // The Apache config read here is the one of the main server of this machine
+    const vhost = pluginId === 'apache' && !file.originPath && isMainServerLog(pluginId, file.path) ? (await apacheVhostsByLogFile()).get(baseLogName(file.path)) : undefined;
     return vhost?.serverName ?? extractVhostFromLogPath(file.originPath ?? file.path);
 }
 

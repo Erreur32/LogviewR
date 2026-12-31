@@ -368,6 +368,24 @@ describe('sending to the receiver', () => {
         }
     }
 
+    it('gives its version, and leaves a request for root when an update is asked', async () => {
+        const asked = path.join(dir, 'update-asked');
+        fs.writeFileSync(log, 'one\n');
+        const sender = newSender();
+        const source = new FileSource('nginx', 'access', log);
+        await sender.sendNext(source);
+        assert.ok(!fs.existsSync(asked));
+        assert.ok(remoteAgents.askUpdate(credentials.machineId)); // its version is known
+        fs.appendFileSync(log, 'two\n');
+        await sender.sendNext(source);
+        assert.ok(fs.existsSync(asked));
+        fs.unlinkSync(asked);
+        fs.appendFileSync(log, 'three\n');
+        await sender.sendNext(source);
+        assert.ok(!fs.existsSync(asked));
+        assert.equal(received(), 'one\ntwo\nthree\n');
+    });
+
     it('keeps no block of a log refused for good', async () => {
         let reads = 0;
         const source = { pluginId: 'nginx', logType: 'access', originPath: log, read: async () => { reads++; return { lines: Buffer.from('one\n'), cursor: 1 }; } } as unknown as Parameters<InstanceType<typeof Sender>['sendNext']>[0];

@@ -18,12 +18,22 @@ Le visualiseur lit les fichiers de logs directement sur le disque (fichiers de l
 
 `fail2ban.log` est un fichier ordinaire de `host-system` et reste consultable, avec son parser. Le plugin Fail2ban a été retiré en v0.18.17 : les bans et les jails viennent de l'intégration BanviewR en lecture seule ([BANVIEWR.fr.md](BANVIEWR.fr.md)).
 
+### Plusieurs serveurs web
+
+Apache, Nginx et Nginx Proxy Manager peuvent chacun lire plusieurs serveurs de la machine de LogviewR. Dans les réglages du plugin, bloc **Serveurs**, cliquez sur **Ajouter un serveur** : un nom et un dossier de logs (20 au plus en dehors du premier, qui est le **Chemin de base**). Sous Docker, le dossier doit être visible du conteneur, comme le chemin de base.
+
+- L'icône du service en bas de page ouvre alors un menu avec tous les serveurs, et les autres machines qui ont ce service. Un sélecteur en haut de la page de logs fait la même chose.
+- La page de logs montre un serveur à la fois. La recherche, les statistiques et l'analyse les couvrent tous.
+- Pour Nginx Proxy Manager, choisissez le dossier `logs` qui se trouve dans le dossier de données de chacun : ses domaines sont lus à côté.
+- Les serveurs d'une autre machine ne demandent rien ici : son agent envoie leurs logs ([REMOTE_LOGS.fr.md](REMOTE_LOGS.fr.md)).
+
 ### Quels fichiers peuvent être lus
 
 Depuis la v0.17.8, le serveur n'ouvre que les fichiers situés sous un répertoire de logs configuré pour le plugin (`server/services/logPathGuard.ts`). Cela vaut pour toute lecture par chemin : `read-direct`, `read-raw`, `error-summary/analyze-file`, `detect-format` et le `subscribe` du WebSocket `/ws/log-viewer`. Racines autorisées, par plugin :
 
 - le **Chemin de base** enregistré du plugin, et son chemin de base par défaut (tableau plus haut) ;
 - `/var/log` ;
+- le dossier de chaque serveur ajouté dans les réglages du plugin ;
 - le chemin de base de chaque source de logs de ce plugin ;
 - chaque fichier ou répertoire listé dans les réglages du plugin (pour `host-system` : les fichiers de logs configurés et les fichiers personnalisés).
 
@@ -31,7 +41,7 @@ Depuis la v0.18.22, un fichier listé garde la cible qu'il avait lors de son ajo
 
 Les chemins sont comparés en chemins de l'hôte : le préfixe du conteneur (`HOST_ROOT_PATH`, `/host` par défaut) est retiré d'abord, donc `/host/var/log/syslog` et `/var/log/syslog` désignent le même fichier. Tout autre chemin reçoit HTTP 403 « This file is outside the log directories configured for this plugin » (sur le WebSocket : un message `error` avec le même texte). Pour lire un fichier ailleurs, un admin l'ajoute (ou son dossier) dans les réglages du plugin.
 
-Un `basePath` envoyé avec une liste de fichiers ou un scan (`GET /plugins/:pluginId/files`, `files-direct`, `detected-files`, `POST /plugins/:pluginId/scan`) n'est pris en compte que pour un admin ; les autres utilisateurs obtiennent toujours le chemin de base enregistré.
+Un `basePath` envoyé avec une liste de fichiers ou un scan (`GET /plugins/:pluginId/files`, `files-direct`, `detected-files`, `POST /plugins/:pluginId/scan`) n'est pris en compte que pour un admin ; les autres utilisateurs obtiennent toujours les serveurs enregistrés.
 
 Si des fichiers n'apparaissent pas, voir [HOW_LOGS_ACCESS_WORKS.fr.md](HOW_LOGS_ACCESS_WORKS.fr.md), [HOST_ROOT_PATH.fr.md](HOST_ROOT_PATH.fr.md) et [FIX_LOG_PERMISSIONS.fr.md](FIX_LOG_PERMISSIONS.fr.md).
 

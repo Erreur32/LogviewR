@@ -37,7 +37,7 @@ export class NginxLogPlugin extends BasePlugin implements LogSourcePlugin {
         try {
             const config = this.config?.settings as unknown as NginxPluginConfig | undefined;
             const basePath = config?.basePath || this.getDefaultBasePath();
-            const actualBasePath = this.convertToDockerPath(basePath);
+            const actualBasePath = this.resolveDockerPathSync(basePath);
             await fs.access(actualBasePath);
             return true;
         } catch (err) {
@@ -56,8 +56,8 @@ export class NginxLogPlugin extends BasePlugin implements LogSourcePlugin {
         const results: LogFileInfo[] = [];
 
         try {
-            // Convert basePath to Docker path if needed (handles /var/log/nginx, etc.)
-            const actualBasePath = this.convertToDockerPath(basePath);
+            // Convert basePath to Docker path if needed (/var/log/nginx, or any other folder of the host)
+            const actualBasePath = this.resolveDockerPathSync(basePath);
 
             // Convert glob patterns to regex patterns
             const regexPatterns = patterns.map(p => globToLogRegex(p));

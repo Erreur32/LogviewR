@@ -13,7 +13,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { usePluginStore } from '../../stores/pluginStore';
-import { keepMachineChoice, LOCAL_MACHINE_ID, machinesWith, useMachinesStore } from '../../stores/machinesStore';
+import { currentServerPath, keepMachineChoice, LOCAL_MACHINE_ID, placesWith, useMachinesStore, type LogPlace } from '../../stores/machinesStore';
 import { ServiceButton } from './ServiceButton';
 import { useBanviewrStore } from '../../stores/banviewrStore';
 import { useAnalysisStore } from '../../stores/analysisStore';
@@ -78,7 +78,7 @@ export const Footer: React.FC<FooterProps> = ({
 }) => {
   const { t } = useTranslation();
   const { plugins } = usePluginStore();
-  const { machines, localName, services, load: loadMachines, loadServices } = useMachinesStore();
+  const { machines, localName, services, servers, chosenServers, chooseServer, load: loadMachines, loadServices } = useMachinesStore();
   const allMachines = useMemo(
     () => [{ id: LOCAL_MACHINE_ID, name: localName || t('machines.local') }, ...machines],
     [machines, localName, t]
@@ -225,10 +225,18 @@ export const Footer: React.FC<FooterProps> = ({
     onPageChange?.(tabId);
   };
 
-  const openService = (pluginId: string, chosenMachineId?: string) => {
-    if (chosenMachineId) {
-      keepMachineChoice(chosenMachineId);
-      if (chosenMachineId !== machineId) onMachineChange?.(chosenMachineId);
+  /** Id of the place shown now for this plugin (see placesWith) */
+  const currentPlaceId = (pluginId: string): string | undefined => {
+    const server = machineId === LOCAL_MACHINE_ID ? currentServerPath(servers, pluginId, chosenServers[pluginId]) : undefined;
+    return server ? `${machineId}:${server}` : machineId;
+  };
+
+  const openService = (pluginId: string, place?: LogPlace) => {
+    if (place) {
+      const isShown = place.id === currentPlaceId(pluginId);
+      keepMachineChoice(place.machineId);
+      if (place.serverPath) chooseServer(pluginId, place.serverPath);
+      if (!isShown) onMachineChange?.(place.machineId);
     }
     // Store selected plugin in sessionStorage BEFORE changing page
     // This ensures it's available when handlePageChange reads it
@@ -394,9 +402,9 @@ export const Footer: React.FC<FooterProps> = ({
                   name={pluginName}
                   icon={pluginIconSrc}
                   isActive={isActive}
-                  machines={machinesWith(services, allMachines, plugin.id)}
-                  currentMachineId={machineId}
-                  onOpen={(id) => openService(plugin.id, id)}
+                  places={placesWith(services, servers, allMachines, plugin.id)}
+                  currentPlaceId={currentPlaceId(plugin.id)}
+                  onOpen={(place) => openService(plugin.id, place)}
                 />
               );
             })}

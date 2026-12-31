@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rememberListedTargets } from './listedFileTargets.js';
+import { checkServers, mainServerPath } from './localServers.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
 import { pluginManager } from './pluginManager.js';
 import { logger } from '../utils/logger.js';
@@ -32,13 +33,25 @@ function formatPluginSection(pluginId: string, dbConfig: { enabled: boolean; set
     if (settings && Object.keys(settings).length > 0) {
         for (const [key, value] of Object.entries(settings)) {
             if (value !== null && value !== undefined) {
-                const escapedValue = String(value).replaceAll(/[#;\\]/g, '\\$&');
+                // Lists (servers, log files) as JSON: read back by importedValue
+                const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
+                const escapedValue = text.replaceAll(/[#;\\]/g, '\\$&');
                 section += `${key}=${escapedValue}\n`;
             }
         }
     }
     section += '\n';
     return section;
+}
+
+/** Value of the file: a list or an object written as JSON, else the text itself */
+function importedValue(text: string): unknown {
+    if (!/^[[{]/.test(text)) return text;
+    try {
+        return JSON.parse(text);
+    } catch {
+        return text;
+    }
 }
 
 /**
@@ -168,11 +181,19 @@ export async function importConfigFromFile(filePath?: string): Promise<{
             // Merge imported settings, but preserve password/apiKey if they're hidden in import
             for (const [key, value] of Object.entries(pluginConfig.settings)) {
                 // Skip if value is a comment (starts with #) or is <hidden>
-                if (typeof value === 'string' && (value.startsWith('#') || value === '<hidden>')) {
-                    // Keep existing value for sensitive fields
+                if (typeof value === 'string' && (value.startsWith('#') || value === '<hidden>' || value.includes('[object Object]'))) {
+                    // Keep existing value for sensitive fields, and for the lists older exports lost
                     continue;
                 }
-                mergedSettings[key] = value;
+                mergedSettings[key] = importedValue(value);
+            }
+            if (mergedSettings.servers !== undefined) {
+                const checked = checkServers(mergedSettings.servers, mainServerPath(pluginId, mergedSettings));
+                if ('servers' in checked) mergedSettings.servers = checked.servers;
+                else {
+                    mergedSettings.servers = currentConfig?.settings?.servers ?? [];
+                    errors.push(`Servers of plugin ${pluginId} not imported: ${checked.problem}`);
+                }
             }
             
             // Update or create configuration

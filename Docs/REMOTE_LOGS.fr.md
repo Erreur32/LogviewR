@@ -4,7 +4,7 @@
 
 Un petit agent sur chaque machine envoie une copie de ses logs à LogviewR. Vous les lisez, les cherchez et les comptez comme les logs locaux, même quand la machine est éteinte.
 
-- La liaison va dans un seul sens : l'agent envoie, LogviewR ne peut rien lui demander. Rien n'écoute sur la machine.
+- La liaison va dans un seul sens : l'agent envoie, LogviewR peut seulement lui demander de se mettre à jour (vers une version signée, jamais plus ancienne). Rien n'écoute sur la machine.
 - L'agent ne tourne pas en root et ne lit que les logs listés dans ses réglages.
 - La liaison est chiffrée. L'agent n'accepte qu'un serveur, reconnu à son certificat, qui est dans la commande d'installation.
 - Chaque machine a son propre secret, que vous pouvez refuser à tout moment.
@@ -76,7 +76,12 @@ Avant l'envoi, l'agent masque les formes habituelles : `token=`, `password=`, `a
 
 ## Mettre à jour, retirer
 
-- **Mettre à jour :** sans nouveau code. Dans LogviewR, **Administration > Machines**, **Modifier**, copiez la commande **Mettre à jour l'agent** et lancez-la en root : elle vérifie l'installeur avant de l'exécuter. Les agents ne se mettent jamais à jour seuls, et une version plus ancienne est refusée.
+- **Mettre à jour :** rien à faire. Chaque nuit (à partir de 02:30), l'agent installe tout seul la dernière version. Pour le faire tout de suite, cliquez sur **Mettre à jour** dans l'avertissement affiché par LogviewR sur le tableau de bord et dans **Administration > Machines**.
+  - Seule une version signée par l'auteur est installée, jamais une plus ancienne. Si la nouvelle ne tient pas, la précédente revient.
+  - LogviewR peut seulement dire « cherche une mise à jour » : il ne choisit ni la version ni les fichiers. La machine les télécharge depuis GitHub, qu'elle doit donc pouvoir joindre.
+  - Pas de mise à jour la nuit : `sh install-agent.sh --version X.Y.Z --upgrade --no-auto-update`. Les mises à jour suivantes gardent ce choix, et le bouton marche toujours.
+  - Messages : `journalctl -u logviewr-agent-update`.
+- **Les agents plus anciens que la 0.25.4** ne savent pas se mettre à jour seuls : une dernière commande à lancer sur la machine, en root. LogviewR la donne dans **Administration > Machines**, **Modifier**, **Mettre à jour l'agent**, sans nouveau code.
 - **Refuser une machine :** **Administration > Machines**, **Modifier**, puis **Refuser**. Ses logs restent.
 - **Retirer l'agent :** `sh install-agent.sh --uninstall`. Ses réglages sont mis de côté, pas effacés.
 

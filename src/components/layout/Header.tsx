@@ -15,6 +15,8 @@ import type { PageType } from './Footer';
 import type { LogFileInfo } from '../../types/logViewer';
 import { fetchOsType } from '../../utils/osType';
 import { MachineSelect } from '../ui/MachineSelect';
+import { ServerSelect } from '../ui/ServerSelect';
+import { LOCAL_MACHINE_ID } from '../../stores/machinesStore';
 import { logFileName, lastingPath } from '../../utils/logPath';
 
 export type LiveMode = 'off' | 'live' | 'auto';
@@ -277,6 +279,13 @@ export const Header: React.FC<HeaderProps> = ({
       {pageType === 'log-viewer' && machineId && onMachineChange && (
         <MachineSelect
           value={machineId}
+          onChange={onMachineChange}
+          className="px-3 py-2 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg text-theme-primary text-sm"
+        />
+      )}
+      {pageType === 'log-viewer' && pluginId && machineId === LOCAL_MACHINE_ID && onMachineChange && (
+        <ServerSelect
+          pluginId={pluginId}
           onChange={onMachineChange}
           className="px-3 py-2 bg-theme-secondary hover:bg-theme-primary border border-theme-border rounded-lg text-theme-primary text-sm"
         />

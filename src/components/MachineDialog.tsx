@@ -25,6 +25,9 @@ export interface MachineDetails {
     name: string;
     status: 'active' | 'waiting' | 'revoked';
     lastSeenAt: number | null;
+    /** Null: nothing sent yet, or an agent too old to tell */
+    agentVersion: string | null;
+    updateAskedAt: number | null;
     logs: number;
     bytes: number;
 }

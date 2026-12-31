@@ -1,28 +1,28 @@
 /**
- * Service of the footer (System, Apache...). When several machines have it, a click opens the list
- * of these machines; otherwise it opens the logs at once.
+ * Service of the footer (System, Apache...). When several machines or servers have it, a click opens
+ * the list of them; otherwise it opens the logs at once.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { Machine } from '../../stores/machinesStore';
+import type { LogPlace } from '../../stores/machinesStore';
 
 interface ServiceButtonProps {
   name: string;
   icon: string;
   isActive: boolean;
-  /** Machines that have this service */
-  machines: Machine[];
-  currentMachineId?: string;
-  /** Without a machine: the log viewer picks one that has the service */
-  onOpen: (machineId?: string) => void;
+  /** Machines and local servers that have this service */
+  places: LogPlace[];
+  currentPlaceId?: string;
+  /** Without a place: the log viewer picks a machine that has the service */
+  onOpen: (place?: LogPlace) => void;
 }
 
-export const ServiceButton: React.FC<ServiceButtonProps> = ({ name, icon, isActive, machines, currentMachineId, onOpen }) => {
+export const ServiceButton: React.FC<ServiceButtonProps> = ({ name, icon, isActive, places, currentPlaceId, onOpen }) => {
   const { t } = useTranslation();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const hasChoice = machines.length > 1;
+  const hasChoice = places.length > 1;
 
   useEffect(() => {
     if (!isMenuOpen) return;
@@ -56,16 +56,16 @@ export const ServiceButton: React.FC<ServiceButtonProps> = ({ name, icon, isActi
       </button>
       {hasChoice && isMenuOpen && (
         <div className="absolute bottom-full right-0 mb-2 min-w-[180px] max-h-[60vh] overflow-y-auto py-1 bg-theme-secondary border border-theme-border rounded-lg shadow-xl">
-          {machines.map((machine) => {
-            const isCurrent = isActive && machine.id === currentMachineId;
+          {places.map((place) => {
+            const isCurrent = isActive && place.id === currentPlaceId;
             return (
               <button
-                key={machine.id}
-                onClick={() => { setIsMenuOpen(false); onOpen(machine.id); }}
+                key={place.id}
+                onClick={() => { setIsMenuOpen(false); onOpen(place); }}
                 aria-current={isCurrent || undefined}
                 className={`w-full flex items-center gap-3 px-4 py-2 text-left text-sm whitespace-nowrap hover:bg-theme-tertiary ${isCurrent ? 'text-blue-400' : 'text-theme-primary'}`}
               >
-                <span className="flex-1">{machine.name}</span>
+                <span className="flex-1">{place.name}</span>
                 {isCurrent && <Check size={14} className="flex-shrink-0" aria-hidden />}
               </button>
             );

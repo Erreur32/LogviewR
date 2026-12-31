@@ -144,7 +144,7 @@ Limite de débit : 30/min sur les trois routes `npm/*` seulement.
 | POST | `/:id/test` | admin | Tester la connexion d'un plugin |
 | POST | `/npm/detect-db` | admin | Trouver la source des domaines NPM : `database.sqlite`, sinon `nginx/proxy_host/` (`source` : `sqlite`, `conf`, `none`) |
 | POST | `/npm/detect-layout` | admin | Détecter la disposition des logs NPM |
-| GET | `/npm/domain-map` | auth | Correspondance hôtes proxy NPM vers domaines |
+| GET | `/npm/domain-map` | auth | Correspondance hôtes proxy NPM vers domaines (`?dir=` : dossier d'un log, quand il y a plusieurs NPM) |
 
 Un plugin peut aussi monter son propre routeur sous `/api/plugins/<id>` (`getRoutes()`). Aucun ne le fait depuis la v0.18.17. À noter : ce routeur est enregistré **après** les routes génériques ci-dessus, donc une route de plugin `GET /stats`, `POST /config` ou `POST /test` serait masquée par `/:id/stats`, `/:id/config` et `/:id/test` (Express : la première route enregistrée gagne).
 

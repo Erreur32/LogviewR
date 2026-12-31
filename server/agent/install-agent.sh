@@ -1,11 +1,14 @@
 #!/bin/sh
 # LogviewR agent: one binary and a systemd service that send the logs of this machine to LogviewR.
-# Nothing listens here, and LogviewR cannot ask the agent anything.
+# Nothing listens here. LogviewR can only ask for an update: when, never what.
 #
 #   install-agent.sh --version X.Y.Z --server https://192.0.2.1:7501 --certificate MIIB...
 #                      first install, or new access: asks for the code made in LogviewR
 #                      (Administration > Machines)
 #   install-agent.sh --version X.Y.Z --upgrade      new binary, settings and secret kept
+#   install-agent.sh --auto-update                  latest signed release, if it is newer: run by systemd
+#                      every night, and when an administrator asks for it in LogviewR
+#   --no-auto-update   nothing at night, only when asked in LogviewR. Kept by the next updates
 #   install-agent.sh --uninstall                    service and binary removed, settings set aside
 #   --log plugin:type:/path   a log to send (repeat it); plugin: host-system, nginx, apache or npm.
 #   --folder plugin:/path     every log of a folder, those created later too (repeat it). In a web
@@ -30,8 +33,12 @@ ETC="/etc/$NAME"
 CONFIG="$ETC/agent.json"
 STATE="/var/lib/$NAME"
 UNIT="/etc/systemd/system/$NAME.service"
+# Updates: this script, kept here and run by root. The agent itself has no right to install anything
+UPDATER="/usr/local/lib/$NAME/install-agent.sh"
+UPDATE_UNIT="/etc/systemd/system/$NAME-update"
+UPDATE_ASKED="$STATE/update-asked"
 
-VERSION="" SERVER="" CERTIFICATE="" FROM="" LOGS="" FOLDERS="" ACTION="install"
+VERSION="" SERVER="" CERTIFICATE="" FROM="" LOGS="" FOLDERS="" ACTION="install" AT_NIGHT="yes"
 
 fail() {
   echo "Error: $*" >&2
@@ -54,6 +61,8 @@ while [ $# -gt 0 ]; do
       esac
       shift 2 ;;
     --upgrade) ACTION="upgrade"; shift ;;
+    --auto-update) ACTION="auto-update"; shift ;;
+    --no-auto-update) AT_NIGHT="no"; shift ;;
     --uninstall) ACTION="uninstall"; shift ;;
     *) fail "unknown option $1" ;;
   esac
@@ -66,8 +75,12 @@ stamp() { date +%Y%m%d_%H%M%S; }
 matches() { printf '%s\n' "$1" | grep -Eq "$2"; }
 
 if [ "$ACTION" = "uninstall" ]; then
-  systemctl disable --now "$NAME.service" >/dev/null 2>&1 || true
-  rm -f "$UNIT" "$BIN" "$BIN.bak"
+  # One by one: an agent installed before the updates has the first one only
+  for unit in "$NAME.service" "$NAME-update.timer" "$NAME-update.path"; do
+    systemctl disable --now "$unit" >/dev/null 2>&1 || true
+  done
+  rm -f "$UNIT" "$UPDATE_UNIT.service" "$UPDATE_UNIT.timer" "$UPDATE_UNIT.path" "$BIN" "$BIN.bak" "$UPDATER"
+  rmdir "${UPDATER%/*}" 2>/dev/null || true
   systemctl daemon-reload
   aside=$(stamp)
   for dir in "$ETC" "$STATE"; do
@@ -78,8 +91,19 @@ if [ "$ACTION" = "uninstall" ]; then
   exit 0
 fi
 
+if [ "$ACTION" = "auto-update" ]; then
+  rm -f "$UPDATE_ASKED" # first: systemd starts this again as long as it is there
+  latest=$(curl -fsS --proto '=https' --tlsv1.2 -o /dev/null -w '%{redirect_url}' "$REPO/releases/latest") || fail "the latest version could not be read"
+  VERSION=${latest##*/v}
+  matches "$VERSION" '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "the latest version could not be read"
+  if [ "$("$BIN" --version 2>/dev/null)" = "$VERSION" ]; then
+    echo "Up to date: $VERSION"
+    exit 0
+  fi
+fi
+
 matches "$VERSION" '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "--version X.Y.Z is required"
-if [ "$ACTION" = "upgrade" ]; then
+if [ "$ACTION" != "install" ]; then
   if [ ! -f "$CONFIG" ] || [ ! -f "$UNIT" ]; then fail "no agent installed here: nothing to upgrade"; fi
 else
   matches "$SERVER" '^https://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):[0-9]{1,5}$' || fail "--server https://address:port is required"
@@ -115,7 +139,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' INT TERM
 file="$NAME-linux-$ARCH"
-for item in "$file" SHA256SUMS SHA256SUMS.sig; do
+for item in "$file" install-agent.sh SHA256SUMS SHA256SUMS.sig; do
   if [ -n "$FROM" ]; then
     cp "$FROM/$item" "$tmp/$item" || fail "$item not found in $FROM"
   else
@@ -126,10 +150,18 @@ done
 printf '%s\n' "$RELEASE_KEY" >"$tmp/key.pem"
 openssl pkeyutl -verify -rawin -pubin -inkey "$tmp/key.pem" -in "$tmp/SHA256SUMS" -sigfile "$tmp/SHA256SUMS.sig" >/dev/null 2>&1 ||
   fail "wrong signature: these files do not come from the author of LogviewR"
-(cd "$tmp" && grep " $file\$" SHA256SUMS | sha256sum -c - >/dev/null 2>&1) || fail "$file was altered"
+for item in "$file" install-agent.sh; do
+  (cd "$tmp" && grep " $item\$" SHA256SUMS | sha256sum -c - >/dev/null 2>&1) || fail "$item was altered"
+done
 chmod 755 "$tmp/$file"
 got=$("$tmp/$file" --version 2>/dev/null) || fail "the agent does not run on this machine"
 [ "$got" = "$VERSION" ] || fail "this is version $got, $VERSION expected"
+
+if [ "$ACTION" = "auto-update" ]; then
+  # The script of the new version knows what this version needs
+  sh "$tmp/install-agent.sh" --version "$VERSION" --upgrade --from "$tmp"
+  exit
+fi
 
 if ! id "$NAME" >/dev/null 2>&1; then
   useradd --system --no-create-home --home-dir "$STATE" --shell /usr/sbin/nologin "$NAME"
@@ -260,14 +292,78 @@ SystemCallErrorNumber=EPERM
 WantedBy=multi-user.target
 EOF
 
+install -d -m 755 "${UPDATER%/*}"
+install -m 755 "$tmp/install-agent.sh" "$UPDATER.new"
+mv "$UPDATER.new" "$UPDATER"
+# Turned off earlier: an update does not turn it on again
+if [ "$ACTION" = "upgrade" ] && [ -f "$UPDATE_UNIT.timer" ] && ! systemctl is-enabled --quiet "$NAME-update.timer"; then
+  AT_NIGHT="no"
+fi
+
+cat >"$UPDATE_UNIT.service" <<EOF
+[Unit]
+Description=Update of the LogviewR agent (signed releases only)
+Documentation=$REPO
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh $UPDATER --auto-update
+TimeoutStartSec=15min
+PrivateTmp=yes
+EOF
+
+cat >"$UPDATE_UNIT.timer" <<EOF
+[Unit]
+Description=Update of the LogviewR agent, at night
+
+[Timer]
+OnCalendar=*-*-* 02:30
+RandomizedDelaySec=3h
+Persistent=yes
+
+[Install]
+WantedBy=timers.target
+EOF
+
+cat >"$UPDATE_UNIT.path" <<EOF
+[Unit]
+Description=Update of the LogviewR agent, when asked in LogviewR
+
+[Path]
+PathExists=$UPDATE_ASKED
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 systemctl daemon-reload
 systemctl enable "$NAME.service" >/dev/null 2>&1
+systemctl enable --now "$NAME-update.path" >/dev/null 2>&1
+if [ "$AT_NIGHT" = "yes" ]; then
+  systemctl enable --now "$NAME-update.timer" >/dev/null 2>&1
+else
+  systemctl disable --now "$NAME-update.timer" >/dev/null 2>&1 || true
+fi
 systemctl restart "$NAME.service"
 sleep 3
 if ! systemctl is-active --quiet "$NAME.service"; then
   journalctl -u "$NAME.service" -n 15 --no-pager >&2 || true
+  if [ "$ACTION" = "upgrade" ] && [ -f "$BIN.bak" ]; then
+    # Nobody is there at night: the logs go on with the previous version
+    cp -p "$BIN.bak" "$BIN.new"
+    mv "$BIN.new" "$BIN"
+    systemctl restart "$NAME.service"
+    fail "version $VERSION did not stay up: the previous one is back"
+  fi
   fail "the agent is installed but did not stay up"
 fi
 echo "LogviewR agent $VERSION is running."
 echo "  Settings: $CONFIG (then: systemctl restart $NAME)"
 echo "  Messages: journalctl -u $NAME -f"
+if [ "$AT_NIGHT" = "yes" ]; then
+  echo "  Updates: at night, by itself (--no-auto-update stops that)"
+else
+  echo "  Updates: only when asked in LogviewR (Administration > Machines)"
+fi

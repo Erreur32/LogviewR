@@ -38,7 +38,8 @@ import { getHybridAnalytics } from '../services/logAnalyticsHybridService.js';
 import { getErrorSummaryWithMeta, getErrorSummaryProgress, refreshErrorSummary, analyzeSingleFile } from '../services/errorSummaryService.js';
 import { getErrorAnalysisConfig } from '../config/errorAnalysisConfig.js';
 import { searchAllLogs } from '../services/logSearchService.js';
-import { getConfiguredBasePath, listPluginLogFiles } from '../services/logFileListService.js';
+import { getActiveLogSourcePluginIds, listPluginLogFiles, scanConfiguredLogs } from '../services/logFileListService.js';
+import { localServers, mainServerPath, serverFinder, severalServersByPlugin } from '../services/localServers.js';
 import { readHostHostname, runningInDocker } from '../utils/hostHostname.js';
 import { enrichFileDomains, enrichDomainsFromContent, enrichMachineName, enrichRemoteDomains } from '../services/logFileDomainEnrich.js';
 import { detectSampleSize } from '../utils/queryParams.js';
@@ -105,12 +106,6 @@ router.use(logViewerRateLimit);
 router.use(requireAuth);
 
 /**
- * Resolve the base path to use for scanning log files.
- * Priority: 1) value from request (query/body), 2) plugin saved config (DB), 3) plugin default.
- * This ensures that when the frontend does not send basePath (e.g. LogViewer page calling
- * files-direct), we use the path configured in Settings (e.g. /home/docker/nginx_proxy/data/logs for NPM).
- */
-/**
  * Reject paths containing traversal sequences.
  * Blocks '..', null bytes. When allowedBase is provided, verifies the
  * resolved path stays within the base directory.
@@ -127,21 +122,20 @@ function validatePathSafe(p: string, allowedBase?: string): void {
     }
 }
 
+/**
+ * Folder asked by the plugin editor, instead of the servers saved in the settings; undefined when
+ * there is none or when it is the logs folder already saved. It lists any directory: admins only.
+ */
+function getRequestedBasePath(pluginId: string, raw: unknown, req: AuthenticatedRequest): string | undefined {
+    if (req.user?.role !== 'admin' || typeof raw !== 'string' || !raw.trim()) return undefined;
+    const p = raw.trim();
+    validatePathSafe(p);
+    return p === mainServerPath(pluginId) ? undefined : p;
+}
 
-function getEffectiveBasePath(
-    pluginId: string,
-    plugin: LogSourcePlugin,
-    fromRequest: string | undefined,
-    req?: AuthenticatedRequest
-): string {
-    // A custom base path lists any directory: only admins (plugin editor) may send one
-    if (req && req.user?.role !== 'admin') fromRequest = undefined;
-    if (fromRequest && typeof fromRequest === 'string' && fromRequest.trim()) {
-        const p = fromRequest.trim();
-        validatePathSafe(p);
-        return p;
-    }
-    return getConfiguredBasePath(pluginId, plugin);
+/** Log files of the folder asked, else of every server of the plugin */
+async function scanLogs(pluginId: string, plugin: LogSourcePlugin, basePath: string | undefined, patterns: string[]) {
+    return basePath === undefined ? scanConfiguredLogs(pluginId, plugin, patterns) : plugin.scanLogFiles(basePath, patterns);
 }
 
 /**
@@ -175,12 +169,10 @@ router.get('/plugins/:pluginId/files', async (req, res) => {
             return res.status(400).json({ error: `Plugin ${pluginId} does not implement LogSourcePlugin` });
         }
 
-        // Use base path from query, then from saved plugin config, then plugin default
-        const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath as string, req);
         const requestedPatterns = getRequestedPatterns(patterns, req);
 
         const listing = await listPluginLogFiles(pluginId, plugin, {
-            basePath: actualBasePath,
+            basePath: getRequestedBasePath(pluginId, basePath, req),
             patterns: requestedPatterns,
             quick: quick === 'true'
         });
@@ -226,12 +218,11 @@ router.post('/plugins/:pluginId/scan', async (req, res) => {
             return res.status(400).json({ error: `Plugin ${pluginId} does not implement LogSourcePlugin` });
         }
 
-        // Use base path from body, then from saved plugin config, then plugin default
-        const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath, req);
+        const requestedBasePath = getRequestedBasePath(pluginId, basePath, req);
         const actualPatterns = getRequestedPatterns(patterns, req) ?? plugin.getDefaultFilePatterns();
 
         // Scan for log files
-        const files = await plugin.scanLogFiles(actualBasePath, actualPatterns);
+        const files = await scanLogs(pluginId, plugin, requestedBasePath, actualPatterns);
 
         // Save to database if requested
         if (saveToDb && sourceId) {
@@ -250,7 +241,7 @@ router.post('/plugins/:pluginId/scan', async (req, res) => {
 
             return res.json({
                 pluginId,
-                basePath: actualBasePath,
+                basePath: requestedBasePath ?? mainServerPath(pluginId),
                 patterns: actualPatterns,
                 files: files.map(file => ({
                     path: file.path,
@@ -264,7 +255,7 @@ router.post('/plugins/:pluginId/scan', async (req, res) => {
 
         res.json({
             pluginId,
-            basePath: actualBasePath,
+            basePath: requestedBasePath ?? mainServerPath(pluginId),
             patterns: actualPatterns,
             files: files.map(file => ({
                 path: file.path,
@@ -722,11 +713,12 @@ router.get('/machines', async (_req, res) => {
 
 /**
  * GET /api/log-viewer/machines/services
- * Log plugins each machine has recent logs for, by machine id
+ * Log plugins each machine has recent logs for, by machine id, and the servers of the plugins
+ * that have several on this machine
  */
 router.get('/machines/services', async (_req, res) => {
     try {
-        res.json({ success: true, result: { services: await servicesByMachine() } });
+        res.json({ success: true, result: { services: await servicesByMachine(), servers: severalServersByPlugin(getActiveLogSourcePluginIds()) } });
     } catch (error) {
         logger.error('LogViewer', 'Error listing the services of the machines:', error);
         res.json({ success: true, result: { ok: false, error: 'SERVICES_UNAVAILABLE' } });
@@ -767,12 +759,11 @@ router.get('/plugins/:pluginId/files-direct', async (req, res) => {
             return res.json({ success: true, result: { pluginId, machine: req.query.machine, files } });
         }
 
-        // Use base path from query, then from saved plugin config, then plugin default (fixes Docker: LogViewer page does not send basePath)
-        const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath as string, req);
+        const requestedBasePath = getRequestedBasePath(pluginId, basePath, req);
         const actualPatterns = getRequestedPatterns(patterns, req) ?? plugin.getDefaultFilePatterns();
 
         // Scan for log files
-        const allFiles = await plugin.scanLogFiles(actualBasePath, actualPatterns);
+        const allFiles = await scanLogs(pluginId, plugin, requestedBasePath, actualPatterns);
 
         // Helper function to check if a file is compressed
         const isCompressedFile = (path: string): boolean => {
@@ -793,6 +784,10 @@ router.get('/plugins/:pluginId/files-direct', async (req, res) => {
             files = allFiles;
         }
 
+        // Several servers: each file tells which one it comes from
+        const servers = localServers(pluginId);
+        const serverOf = requestedBasePath === undefined && servers.length > 1 ? serverFinder(servers) : undefined;
+
         // Check readability for each file; `access` says why a file cannot be opened
         const filesWithPermissions = await Promise.all(
             files.map(async (file) => {
@@ -803,7 +798,8 @@ router.get('/plugins/:pluginId/files-direct', async (req, res) => {
                     size: file.size,
                     modified: file.modified.toISOString(),
                     readable: access === 'ok',
-                    access
+                    access,
+                    server: serverOf?.(file.path)
                 };
             })
         );
@@ -812,7 +808,7 @@ router.get('/plugins/:pluginId/files-direct', async (req, res) => {
             success: true,
             result: {
                 pluginId,
-                basePath: actualBasePath,
+                basePath: requestedBasePath ?? mainServerPath(pluginId),
                 patterns: actualPatterns,
                 files: filesWithPermissions
             }
@@ -1325,11 +1321,8 @@ router.get('/plugins/:pluginId/stats', async (req, res) => {
         const pluginConfig = PluginConfigRepository.findByPluginId(pluginId);
         const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
 
-        // Use saved plugin config basePath (same as files-direct) so dashboard/footer stats match configured path
-        const patterns = plugin.getDefaultFilePatterns();
-
         // Scan for log files
-        const allFiles = counted.local ? await plugin.scanLogFiles(getEffectiveBasePath(pluginId, plugin, undefined), patterns) : [];
+        const allFiles = counted.local ? await scanConfiguredLogs(pluginId, plugin) : [];
         const receivedFiles = counted.machines.flatMap((machine) => remoteLogStore.listFiles(machine.id, pluginId));
 
         // Helper function to check if a file is compressed
@@ -1510,9 +1503,7 @@ router.get('/largest-files', async (req, res) => {
             const readCompressed = (pluginConfig.settings?.readCompressed as boolean) ?? false;
 
             try {
-                const basePath = getEffectiveBasePath(pluginId, plugin, undefined);
-                const patterns = plugin.getDefaultFilePatterns();
-                const scannedFiles = await plugin.scanLogFiles(basePath, patterns);
+                const scannedFiles = await scanConfiguredLogs(pluginId, plugin);
 
                 // Filter files based on quick mode and readCompressed setting
                 let filteredFiles: typeof scannedFiles;
@@ -2532,8 +2523,7 @@ router.get('/plugins/:pluginId/detected-files', async (req, res) => {
         const pluginConfig = PluginConfigRepository.findByPluginId(pluginId);
         const readCompressed = (pluginConfig?.settings?.readCompressed as boolean) ?? false;
 
-        // Use base path from query, then from saved plugin config, then plugin default
-        const actualBasePath = getEffectiveBasePath(pluginId, plugin, basePath as string, req);
+        const requestedBasePath = getRequestedBasePath(pluginId, basePath, req);
         const actualPatterns = plugin.getDefaultFilePatterns();
 
         // Get plugin config to check for manually added files
@@ -2552,7 +2542,7 @@ router.get('/plugins/:pluginId/detected-files', async (req, res) => {
         }
 
         // Scan for log files
-        const allFiles = await plugin.scanLogFiles(actualBasePath, actualPatterns);
+        const allFiles = await scanLogs(pluginId, plugin, requestedBasePath, actualPatterns);
 
         // Helper function to check if a file is compressed
         const isCompressedFile = (path: string): boolean => {
@@ -2737,7 +2727,7 @@ router.get('/plugins/:pluginId/detected-files', async (req, res) => {
                 success: true,
                 result: {
                     pluginId,
-                    basePath: actualBasePath,
+                    basePath: requestedBasePath ?? mainServerPath(pluginId),
                     patterns: actualPatterns,
                     files: result
                 }
@@ -2810,7 +2800,7 @@ router.get('/plugins/:pluginId/detected-files', async (req, res) => {
                 success: true,
                 result: {
                     pluginId,
-                    basePath: actualBasePath,
+                    basePath: requestedBasePath ?? mainServerPath(pluginId),
                     patterns: actualPatterns,
                     files: result
                 }
@@ -2875,7 +2865,7 @@ router.get('/plugins/:pluginId/detected-files', async (req, res) => {
                 success: true,
                 result: {
                     pluginId,
-                    basePath: actualBasePath,
+                    basePath: requestedBasePath ?? mainServerPath(pluginId),
                     patterns: actualPatterns,
                     files: result
                 }
@@ -2992,7 +2982,7 @@ router.get('/plugins/:pluginId/detected-files', async (req, res) => {
             success: true,
             result: {
                 pluginId,
-                basePath: actualBasePath,
+                basePath: requestedBasePath ?? mainServerPath(pluginId),
                 patterns: actualPatterns,
                 files: result
             }

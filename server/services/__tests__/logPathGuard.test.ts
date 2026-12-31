@@ -18,7 +18,7 @@ const { PluginConfigRepository } = await import('../../database/models/PluginCon
 const { pluginManager } = await import('../pluginManager.js');
 const { allowedLogRoots, isPathUnderRoots, rememberSourceTargets } = await import('../logPathGuard.js');
 const { isReplacedPath } = await import('../listedFileTargets.js');
-const { getConfiguredBasePath } = await import('../logFileListService.js');
+const { scanConfiguredLogs } = await import('../logFileListService.js');
 const { LogSourceRepository } = await import('../../database/models/LogSource.js');
 
 const nginx = pluginManager.getPlugin('nginx') as unknown as LogSourcePlugin;
@@ -154,13 +154,13 @@ describe('logs folders', () => {
     it('refuses the folder of the plugin once replaced by a link, read and listed', async () => {
         await saveFolder(logs);
         assert.ok(readable(path.join(logs, 'access.log')));
-        assert.equal(getConfiguredBasePath('nginx', nginx), logs);
+        assert.equal((await scanConfiguredLogs('nginx', nginx)).length, 1);
         replaceByLink();
         await saveFolder(logs);
         assert.ok(!readable(path.join(logs, 'access.log')));
         assert.ok(!readable(path.join(secrets, 'access.log')));
         assert.ok(isReplacedPath('nginx', logs));
-        assert.throws(() => getConfiguredBasePath('nginx', nginx), /replaced by a link/);
+        await assert.rejects(scanConfiguredLogs('nginx', nginx), /replaced by a link/);
         await saveFolder('/var/log/nginx');
         await saveFolder(logs);
         assert.ok(readable(path.join(logs, 'access.log')), 'chosen again by an admin');
@@ -172,7 +172,7 @@ describe('logs folders', () => {
         fs.symlinkSync(logs, link);
         await saveFolder(link);
         assert.ok(readable(path.join(link, 'access.log')));
-        assert.equal(getConfiguredBasePath('nginx', nginx), link);
+        assert.equal((await scanConfiguredLogs('nginx', nginx)).length, 1);
     });
 
     it('refuses the folder of a log source once replaced by a link', async () => {
