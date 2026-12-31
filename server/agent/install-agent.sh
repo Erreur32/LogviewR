@@ -338,6 +338,8 @@ PathExists=$UPDATE_ASKED
 WantedBy=multi-user.target
 EOF
 
+# No secret in them. With a strict umask they would be 600, and systemd warns about it at each reload
+chmod 644 "$UNIT" "$UPDATE_UNIT.service" "$UPDATE_UNIT.timer" "$UPDATE_UNIT.path"
 systemctl daemon-reload
 systemctl enable "$NAME.service" >/dev/null 2>&1
 systemctl enable --now "$NAME-update.path" >/dev/null 2>&1

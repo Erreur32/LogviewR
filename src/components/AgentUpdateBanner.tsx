@@ -45,8 +45,7 @@ export const AgentUpdateBanner: React.FC<AgentUpdateBannerProps> = ({ machines, 
     };
 
     return (
-        <div
-            role="status"
+        <output
             data-under-header={isStrip || undefined}
             title={t('machines.update.help')}
             className={`flex flex-wrap items-center gap-x-4 gap-y-1 border-amber-500/40 bg-amber-500/10 px-4 py-1.5 text-[.82rem] text-gray-300 ${isStrip ? 'border-b' : 'border rounded-lg'}`}
@@ -63,7 +62,7 @@ export const AgentUpdateBanner: React.FC<AgentUpdateBannerProps> = ({ machines, 
                     )}
                 </span>
             ))}
-        </div>
+        </output>
     );
 };
 
