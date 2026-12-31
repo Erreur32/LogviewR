@@ -15,7 +15,7 @@ import { usePluginStore } from '../../stores/pluginStore.js';
 import { DomainInitial } from '../ui/DomainInitial';
 import { api } from '../../api/client';
 import { machineIdOf } from '../../stores/machinesStore';
-import { fetchNpmDomainMap } from '../../utils/npmDomainMap';
+import { fetchNpmDomainMap, npmLogDir } from '../../utils/npmDomainMap';
 import { logFileName } from '../../utils/logPath';
 
 interface GroupedFile {
@@ -154,12 +154,13 @@ export function LogFileSelector({
     const [npmDomainNames, setNpmDomainNames] = useState<Record<string, string[]>>({});
     // Each machine has its own NPM: the ids of one mean nothing for the logs of another
     const machineId = machineIdOf(files[0]?.path);
+    const logDir = npmLogDir(pluginId, files[0]?.path);
     useEffect(() => {
         setNpmDomainMap({});
         setNpmDomainNames({});
         if (pluginId !== 'npm' && pluginId !== 'apache') return;
         let cancelled = false;
-        fetchNpmDomainMap(machineId)
+        fetchNpmDomainMap(machineId, logDir)
             .then(({ map, names }) => {
                 if (cancelled) return;
                 setNpmDomainMap(map);
@@ -167,7 +168,7 @@ export function LogFileSelector({
             })
             .catch(() => { /* non-critical: no domain badge */ });
         return () => { cancelled = true; };
-    }, [pluginId, machineId]);
+    }, [pluginId, machineId, logDir]);
 
     // Any domain → every domain of the NPM host that serves it
     const npmAliases = useMemo(() => {

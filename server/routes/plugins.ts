@@ -14,6 +14,8 @@ import * as path from 'node:path';
 import Database from 'better-sqlite3';
 import { pluginManager } from '../services/pluginManager.js';
 import { clearPluginStatsCache } from '../services/pluginStatsCache.js';
+import { clearMachineServices } from '../services/machineServices.js';
+import { checkServers, localServers, mainServerPath, serverFinder } from '../services/localServers.js';
 import { LOCAL_MACHINE_ID, remoteLogStore } from '../services/remoteLogStore.js';
 import { remoteNpmDomains } from '../services/remoteNpmDomains.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
@@ -305,6 +307,7 @@ router.get('/stats/all', requireAuth, asyncHandler(async (req: AuthenticatedRequ
 // POST /api/plugins/:id/config - Configure plugin (admin only)
 router.post('/:id/config', requireAuth, requireAdmin, asyncHandler(async (req: AuthenticatedRequest, res) => {
   clearPluginStatsCache(); // base path or .gz reading may change the file list
+  clearMachineServices();
     const pluginId = req.params.id;
     const plugin = pluginManager.getPlugin(pluginId);
     
@@ -344,6 +347,12 @@ router.post('/:id/config', requireAuth, requireAdmin, asyncHandler(async (req: A
         }
     }
     
+    if (settings?.servers !== undefined) {
+        const checked = checkServers(settings.servers, mainServerPath(pluginId, mergedSettings));
+        if ('problem' in checked) throw createError(`Servers not saved: ${checked.problem}`, 400, 'INVALID_SERVERS');
+        mergedSettings.servers = checked.servers;
+    }
+
     const newConfig: PluginConfig = {
         id: pluginId,
         enabled: enabled !== undefined ? enabled : (currentConfig?.enabled || false),
@@ -667,29 +676,36 @@ function npmBasePath(): string {
     return (cfg?.settings as { basePath?: string } | undefined)?.basePath ?? '';
 }
 
+/** Logs folder of the NPM a directory of logs belongs to: the ids of one NPM mean nothing for another */
+function npmPathFor(dir: unknown): string {
+    const servers = localServers('npm');
+    return typeof dir !== 'string' || servers.length === 1 ? npmBasePath() : serverFinder(servers)(path.join(dir, 'x'));
+}
+
 /**
- * Proxy hosts of the NPM plugin (read-only), from database.sqlite or the generated configs.
+ * Proxy hosts of an NPM of this machine (read-only), the main one by default, from database.sqlite
+ * or the generated configs.
  * Null when the NPM plugin has no base path or neither source can be read.
  */
-export function readNpmProxyHosts(): NpmProxyHost[] | null {
-    const basePath = npmBasePath();
+export function readNpmProxyHosts(basePath = npmBasePath()): NpmProxyHost[] | null {
     if (!basePath) return null;
     return loadNpmProxyHosts(basePath)?.hosts ?? null;
 }
 
+// ?dir=<directory of a log>: the NPM this log belongs to, when there are several.
 // ?machine=<id>: same for the NPM of another machine, from the logs it sent (source 'logs')
 // GET /api/plugins/npm/domain-map — proxy_host id → primary domain for NPM log viewer
 // Uses NPM plugin's basePath to locate database.sqlite (basePath = /data/logs → /data/database.sqlite),
 // or else the generated nginx/proxy_host/*.conf files (NPM on MySQL/MariaDB).
 // Returns: { map: { "1": "example.com", ... }, names: { "1": ["example.com", "alias.example.org"] }, source: 'sqlite' | 'conf' | 'none' }
 router.get('/npm/domain-map', npmRouteRateLimit, requireAuth, asyncHandler(async (req: AuthenticatedRequest, res) => {
-    const { machine } = req.query;
+    const { machine, dir } = req.query;
     if (typeof machine === 'string' && machine !== LOCAL_MACHINE_ID) {
         const names = remoteLogStore.findMachine(machine) ? await remoteNpmDomains(machine) : {};
         const map = Object.fromEntries(Object.entries(names).map(([id, domains]) => [id, domains[0]]));
         return res.json({ success: true, result: { map, names, source: 'logs' } });
     }
-    const basePath = pluginManager.getPlugin('npm') ? npmBasePath() : '';
+    const basePath = pluginManager.getPlugin('npm') ? npmPathFor(dir) : '';
     if (!basePath) {
         return res.json({ success: true, result: { map: {}, source: 'none', reason: 'NPM basePath is not configured' } });
     }

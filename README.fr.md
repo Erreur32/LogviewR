@@ -4,7 +4,7 @@
 
 **Visualiseur de logs en temps réel et analyse de logs pour Apache, Nginx, Nginx Proxy Manager et les logs système,<br>avec une vue fail2ban en lecture seule via [BanviewR](https://github.com/Erreur32/BanviewR).**
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.25.3-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.25.4-111827?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-111827?style=for-the-badge&logo=typescript&logoColor=60a5fa)
@@ -26,7 +26,8 @@
 |---|---|
 | **Logs en direct** | Suivi en temps réel par WebSocket, une même mise en page pour toutes les sources (en-têtes fixes, choix des colonnes, colonnes vides masquées), filtres par niveau, date, code HTTP, méthode, module Apache, action dpkg |
 | **Log Analytics** | Codes HTTP par domaine, top des URL avec le vhost et le fichier qui les a servies, 404, referers, hôtes virtuels, machine d'origine |
-| **Logs d'autres machines** | Un agent les envoie par une liaison chiffrée à sens unique, versions signées, un secret par machine ([guide](Docs/REMOTE_LOGS.fr.md)) |
+| **Logs d'autres machines** | Un agent les envoie par une liaison chiffrée à sens unique, versions signées qui s'installent seules, un secret par machine ([guide](Docs/REMOTE_LOGS.fr.md)) |
+| **Plusieurs serveurs web** | Plusieurs Apache, Nginx ou NPM sur la même machine, choisis en bas de page ([guide](Docs/LOG_VIEWER.fr.md#plusieurs-serveurs-web)) |
 | **Domaines** | Domaine de chaque fichier lu dans la config Apache / NPM ou le nom du fichier, favicons récupérés par le serveur (sites du LAN compris) |
 | **Tableau de bord** | Statistiques par plugin, plus gros fichiers de logs, favoris ouverts en un clic, recherche dans tous les logs |
 | **fail2ban** | Vue en lecture seule via [BanviewR](Docs/BANVIEWR.fr.md) : bans, historique, menaces, panneau IP avec whois et passages dans les logs web |

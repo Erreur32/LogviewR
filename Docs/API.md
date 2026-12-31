@@ -144,7 +144,7 @@ Rate limit: 30/min on the three `npm/*` routes only.
 | POST | `/:id/test` | admin | Test a plugin connection |
 | POST | `/npm/detect-db` | admin | Find where NPM domains come from: `database.sqlite`, else `nginx/proxy_host/` (`source`: `sqlite`, `conf`, `none`) |
 | POST | `/npm/detect-layout` | admin | Detect the NPM log layout |
-| GET | `/npm/domain-map` | auth | NPM proxy host to domain map |
+| GET | `/npm/domain-map` | auth | NPM proxy host to domain map (`?dir=`: directory of a log, when there are several NPM) |
 
 A plugin can also mount its own router under `/api/plugins/<id>` (`getRoutes()`). None does since v0.18.17. Note: this router is registered **after** the generic routes above, so a plugin route `GET /stats`, `POST /config` or `POST /test` would be shadowed by `/:id/stats`, `/:id/config` and `/:id/test` (Express: first registered wins).
 

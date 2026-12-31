@@ -5,6 +5,26 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.4] - 2026-12-31
+
+### For users
+
+- **Several web servers:** Apache, Nginx and Nginx Proxy Manager can each read the logs of several servers of the LogviewR machine. Add them in **Administration > Plugins**, block **Servers**: a name and a logs folder. The current folder becomes the first server, nothing to redo. The machines with an agent are listed there too.
+- **Footer:** when several servers or machines have a service, a click on its icon opens a menu to choose which one. With a single one, its logs open at once. A selector at the top of the logs page changes the server too.
+- **Agents update by themselves:** every night, signed releases only, and back to the previous version if the new one does not stay up. A one-line warning on the dashboard and in **Administration > Machines** also has an **Update** button. Agents older than 0.25.4 need one last command, shown there.
+- **Administration > Machines:** version of each agent, and whether it is online or silent.
+- **Search, statistics and analysis** cover every server. Each Nginx Proxy Manager keeps its own domains.
+- **Nginx in Docker:** a logs folder outside `/var/log` is now read, as for Apache.
+- **Messages** of the app now appear right under the header, whatever its height.
+- **Configuration file:** the export now keeps the lists of the settings (servers, log files), which were lost before.
+
+### Technical
+
+- `servers` and `serverName` plugin settings (`server/services/localServers.ts`), checked when saved and imported. Each folder is watched like the main one: replaced by a link, it is left out.
+- `GET /api/log-viewer/machines/services` also returns `servers`, `files-direct` the server of each file when there are several, and `GET /api/plugins/npm/domain-map` takes `?dir=`.
+- Agents send `x-agent-version`, and `/v1/append` may answer `update: true` once: the agent leaves a file that systemd watches, root then installs the latest signed release. New route `POST /api/machines/:id/update`, units `logviewr-agent-update.{service,timer,path}`, installer options `--auto-update` and `--no-auto-update`.
+- Dependencies: `ws` 8.23.4 (two denial of service flaws of WebSocket connections), `hono` 4.13.28, `postcss-selector-parser` 7.2.1.
+
 ## [0.25.3] - 2026-12-31
 
 ### For users

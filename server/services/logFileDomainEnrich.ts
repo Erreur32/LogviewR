@@ -19,6 +19,7 @@ import { openedPathCheck } from './logPathGuard.js';
 import { remoteLogStore } from './remoteLogStore.js';
 import { remoteNpmDomains } from './remoteNpmDomains.js';
 import { apacheVhostsByLogFile } from './apacheVhosts.js';
+import { localServers, serverFinder } from './localServers.js';
 import { readHostHostname, runningInDocker } from '../utils/hostHostname.js';
 
 export interface DomainEnrichable {
@@ -68,29 +69,51 @@ async function npmDomainsFromSqlite(logsDir: string): Promise<Record<string, str
     return idToDomain;
 }
 
+/** NPM logs by server: each NPM numbers its own hosts. */
 async function enrichNpm(files: DomainEnrichable[]): Promise<void> {
     if (files.length === 0) return;
-    let idToDomain = await npmDomainsFromSqlite(path.dirname(files[0].path));
-    // No database.sqlite next to the logs (NPM on MySQL/MariaDB): use the NPM plugin's
-    // hosts, read from its database.sqlite or its generated nginx/proxy_host/*.conf files
-    if (Object.keys(idToDomain).length === 0) {
-        try {
-            idToDomain = {};
-            for (const host of readNpmProxyHosts() ?? []) {
-                if (host.domains[0]) idToDomain[String(host.id)] = host.domains[0];
-            }
-        } catch { /* unreadable: no domain for NPM */ }
+    const [main, ...others] = localServers('npm');
+    const serverOf = serverFinder([main, ...others]);
+    await enrichMainNpm(files.filter((file) => serverOf(file.path) === main.path));
+    for (const server of others) {
+        const own = files.filter((file) => serverOf(file.path) === server.path);
+        if (own.length > 0) setNpmDomains(own, npmHostDomains(server.path));
     }
+}
+
+/** NPM proxy host id -> first domain, from the hosts of an NPM of this machine; empty when unreadable. */
+function npmHostDomains(serverPath?: string): Record<string, string> {
+    try {
+        return Object.fromEntries((readNpmProxyHosts(serverPath) ?? [])
+            .filter((host) => host.domains[0])
+            .map((host) => [String(host.id), host.domains[0]]));
+    } catch {
+        return {};
+    }
+}
+
+function setNpmDomains(files: DomainEnrichable[], idToDomain: Record<string, string>): void {
     for (const file of files) {
-        const m = path.basename(file.path).match(/^proxy-host-(\d+)/i);
+        const m = /^proxy-host-(\d+)/i.exec(path.basename(file.path));
         if (m) file.domain = idToDomain[m[1]];
     }
 }
 
+async function enrichMainNpm(files: DomainEnrichable[]): Promise<void> {
+    if (files.length === 0) return;
+    const idToDomain = await npmDomainsFromSqlite(path.dirname(files[0].path));
+    // No database.sqlite next to the logs (NPM on MySQL/MariaDB): use the NPM plugin's
+    // hosts, read from its database.sqlite or its generated nginx/proxy_host/*.conf files
+    setNpmDomains(files, Object.keys(idToDomain).length === 0 ? npmHostDomains() : idToDomain);
+}
+
 async function enrichApacheNginx(files: DomainEnrichable[]): Promise<void> {
     const apacheVhosts = files.some(f => f.pluginId === 'apache') ? await apacheVhostsByLogFile() : new Map();
+    // This config is the one of the main server: the same log name means another site elsewhere
+    const servers = localServers('apache');
+    const serverOf = serverFinder(servers);
     for (const file of files) {
-        const vhost = file.pluginId === 'apache' ? apacheVhosts.get(baseLogName(file.path)) : undefined;
+        const vhost = file.pluginId === 'apache' && serverOf(file.path) === servers[0].path ? apacheVhosts.get(baseLogName(file.path)) : undefined;
         file.domain = vhost?.serverName ?? extractVhostFromLogPath(file.path);
         file.aliases = vhost?.aliases?.length ? vhost.aliases : undefined;
     }

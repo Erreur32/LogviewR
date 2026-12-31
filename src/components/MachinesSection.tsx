@@ -7,7 +7,10 @@ import { useTranslation } from 'react-i18next';
 import { Pencil, Plus, Server } from 'lucide-react';
 import { api } from '../api/client';
 import { useMachinesStore } from '../stores/machinesStore';
+import { AgentUpdateBanner } from './AgentUpdateBanner';
 import { MachineDialog, type MachineDetails, type Overview } from './MachineDialog';
+import { APP_VERSION } from '../constants/version';
+import { agentState, isAgentOutdated, type AgentState } from '../utils/agentState';
 import { SettingBlock, SettingsCard } from './settings/SettingsUi';
 import { CopyBlock } from './ui/CopyBlock';
 
@@ -15,19 +18,29 @@ const START_RECEIVER = 'docker compose --profile agents up -d';
 const REFRESH_MS = 15_000;
 const REFRESH_OPEN_MS = 4_000;
 
-const STATUS_CLASS: Record<MachineDetails['status'], string> = {
-    active: 'bg-emerald-500/15 text-emerald-300',
+const STATUS_CLASS: Record<AgentState, string> = {
+    online: 'bg-emerald-500/15 text-emerald-300',
+    silent: 'bg-red-500/15 text-red-300',
+    neverSeen: 'bg-amber-500/15 text-amber-300',
     waiting: 'bg-amber-500/15 text-amber-300',
     revoked: 'bg-red-500/15 text-red-300'
 };
 
 const MachineRow: React.FC<{ machine: MachineDetails; onEdit: () => void }> = ({ machine, onEdit }) => {
     const { t, i18n } = useTranslation();
-    const { name, status, lastSeenAt, logs, bytes } = machine;
+    const { name, lastSeenAt, logs, bytes, agentVersion } = machine;
+    const state = agentState(machine);
+    const unknownVersion = t(lastSeenAt ? 'machines.admin.versionOld' : 'machines.admin.versionNone');
     return (
         <tr className="border-t lv-border">
             <td className="py-2 pr-4 text-gray-100">{name}</td>
-            <td className="py-2 pr-4"><span className={`px-2 py-0.5 rounded text-xs ${STATUS_CLASS[status]}`}>{t(`machines.admin.statuses.${status}`)}</span></td>
+            <td className="py-2 pr-4"><span className={`px-2 py-0.5 rounded text-xs ${STATUS_CLASS[state]}`} title={t(`machines.admin.states.${state}Help`)}>{t(`machines.admin.states.${state}`)}</span></td>
+            <td className="py-2 pr-4 text-gray-400 whitespace-nowrap">
+                {agentVersion ? `v${agentVersion}` : unknownVersion}
+                {machine.status === 'active' && isAgentOutdated(machine, APP_VERSION) && (
+                    <button type="button" onClick={onEdit} title={t('machines.admin.outdatedHelp', { version: APP_VERSION })} className="ml-2 px-2 py-0.5 rounded text-xs bg-amber-500/15 text-amber-300 hover:bg-amber-500/25">{t('machines.admin.outdated')}</button>
+                )}
+            </td>
             <td className="py-2 pr-4 text-gray-400">{lastSeenAt ? new Date(lastSeenAt * 1000).toLocaleString(i18n.language) : t('machines.admin.never')}</td>
             <td className="py-2 pr-4 text-gray-400 tabular-nums">{(bytes / 1024 / 1024).toLocaleString(i18n.language, { maximumFractionDigits: 1 })} MB, {t('machines.admin.logs', { count: logs })}</td>
             <td className="py-2">
@@ -73,6 +86,7 @@ export const MachinesSection: React.FC = () => {
     return (
         <div className="space-y-6">
             {failed && <p role="alert" className="text-sm text-red-400">{t('machines.admin.loadFailed')}</p>}
+            <AgentUpdateBanner machines={machines} onAsked={load} onOpen={setOpen} />
             <SettingsCard icon={Server} color="bg-cyan-500/15 text-cyan-400" title={t('machines.admin.title')} description={t('machines.admin.description')} actions={addButton}>
                 {overview && !started && (
                     <SettingBlock label={t('machines.admin.notStarted')} help={t('machines.admin.notStartedHelp')}><CopyBlock text={START_RECEIVER} /></SettingBlock>
@@ -83,7 +97,7 @@ export const MachinesSection: React.FC = () => {
                         <table className="w-full text-sm">
                             <thead>
                                 <tr className="text-left text-xs text-gray-500">
-                                    {['name', 'status', 'lastSeen', 'volume'].map((key) => <th key={key} className="pb-2 pr-4 font-medium">{t(`machines.admin.${key}`)}</th>)}
+                                    {['name', 'status', 'version', 'lastSeen', 'volume'].map((key) => <th key={key} className="pb-2 pr-4 font-medium">{t(`machines.admin.${key}`)}</th>)}
                                     <th aria-hidden />
                                 </tr>
                             </thead>

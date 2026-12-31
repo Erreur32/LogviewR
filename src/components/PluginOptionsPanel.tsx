@@ -15,6 +15,8 @@ import { PathAccessBadge } from './log-viewer/PathAccessBadge';
 import { useNotificationStore } from '../stores/notificationStore';
 import { Switch, NumberField, SettingRow, SettingBlock, SettingsCard, SaveStatus as SaveStatusBadge, MasterBar, FIELD_CLASS, type SaveState } from './settings/SettingsUi';
 import { FoldableCard, SubFold, SMALL_BUTTON } from './plugins/PluginPanelUi';
+import { sameFolder, ServersCard } from './plugins/ServersCard';
+import { useMachinesStore, type LocalServer } from '../stores/machinesStore';
 
 /** A log file found under the base path, with the regex used to parse it */
 interface DetectedFile {
@@ -53,6 +55,9 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         position?: { top: number; left: number };
     } | null>(null);
     
+    // Web servers of this machine, after the one of the logs folder
+    const [extraServers, setExtraServers] = useState<LocalServer[]>([]);
+
     // Host system log files management
     const [logFiles, setLogFiles] = useState<Array<{ path: string; type: string; enabled: boolean }>>([]);
     const [defaultLogFiles, setDefaultLogFiles] = useState<Array<{ path: string; type: string; enabled: boolean }>>([]);
@@ -155,6 +160,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
 
     // Determine if this is a log source plugin
     const isLogSourcePlugin = pluginId === 'host-system' || pluginId === 'nginx' || pluginId === 'apache' || pluginId === 'npm';
+    const isWebPlugin = pluginId === 'nginx' || pluginId === 'apache' || pluginId === 'npm';
 
     // Get default values for log source plugins
     const getDefaultValues = () => {
@@ -216,7 +222,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
     const pathAccess = usePathAccess(
         pluginId,
         isLogSourcePlugin ? [...new Set([...enabledLogFilePaths, ...defaultLogFiles.map(f => f.path)])] : [],
-        isLogSourcePlugin && formData.basePath ? [String(formData.basePath).trim()] : [],
+        isLogSourcePlugin && formData.basePath ? [String(formData.basePath).trim(), ...extraServers.map(server => server.path)] : [],
         isLogSourcePlugin
     );
 
@@ -227,6 +233,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         if (!plugin || initializedForRef.current === pluginId) return;
         initializedForRef.current = pluginId;
         savedBasePathRef.current = String(plugin.settings?.basePath ?? '');
+        setExtraServers(Array.isArray(plugin.settings?.servers) ? plugin.settings.servers as LocalServer[] : []);
         if (plugin.settings) {
             if (isLogSourcePlugin) {
                 const defaults = getDefaultValues();
@@ -240,7 +247,8 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                     errorLogPattern: (plugin.settings.errorLogPattern as string) || defaults.errorLogPattern || '',
                     maxLines: (plugin.settings.maxLines as number) ?? defaults.maxLines ?? 0,
                     readCompressed: (plugin.settings.readCompressed as boolean) ?? (defaults.readCompressed ?? false),
-                    excludedIps: excludedIpsStr
+                    excludedIps: excludedIpsStr,
+                    ...(isWebPlugin && { serverName: String(plugin.settings.serverName ?? '') })
                 });
                 
                 // Initialize exclude filters
@@ -634,11 +642,13 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
     const formDataRef = useRef(formData);
     const logFilesRef = useRef(logFiles);
     const excludeFiltersRef = useRef(excludeFilters);
+    const extraServersRef = useRef(extraServers);
     useEffect(() => {
         formDataRef.current = formData;
         logFilesRef.current = logFiles;
         excludeFiltersRef.current = excludeFilters;
-    }, [formData, logFiles, excludeFilters]);
+        extraServersRef.current = extraServers;
+    }, [formData, logFiles, excludeFilters, extraServers]);
 
     // Flush a pending save when the panel closes
     useEffect(() => () => {
@@ -824,6 +834,10 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                 return { valid: false, error: t('pluginConfig.basePathRequired') };
             }
 
+            if (isWebPlugin && extraServersRef.current.some(server => sameFolder(server.path, String(data.basePath)))) {
+                return { valid: false, error: t('servers.pathUsed') };
+            }
+
             if (pluginId === 'nginx' || pluginId === 'apache') {
                 if (!data.accessLogPattern || typeof data.accessLogPattern !== 'string' || !data.accessLogPattern.trim()) {
                     return { valid: false, error: t('pluginConfig.accessPatternRequired') };
@@ -849,6 +863,7 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         if (pluginId === 'nginx' || pluginId === 'apache' || pluginId === 'npm') {
             const raw = String(data.excludedIps ?? '').trim();
             settings.excludedIps = raw ? raw.split(/[\n,;]+/).map((s: string) => s.trim()).filter(Boolean) : [];
+            settings.servers = extraServersRef.current;
         }
         if (isLogSourcePlugin) {
             settings.logFiles = logFilesRef.current;
@@ -896,6 +911,26 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         return true;
     };
     saveNowRef.current = saveNow;
+
+    const changeServers = async ([main, ...others]: LocalServer[]) => {
+        const nameBefore = formDataRef.current.serverName ?? '';
+        const serversBefore = extraServersRef.current;
+        // The other fields may be typed in meanwhile: left as they are
+        const apply = (serverName: string | number | boolean, servers: LocalServer[]) => {
+            formDataRef.current = { ...formDataRef.current, serverName };
+            extraServersRef.current = servers;
+            setFormData(prev => ({ ...prev, serverName }));
+            setExtraServers(servers);
+        };
+        editVersionRef.current += 1;
+        apply(main.name, others);
+        if (!await saveNow()) {
+            apply(nameBefore, serversBefore); // never shown as saved
+            return;
+        }
+        void useMachinesStore.getState().loadServices(); // menu of the footer
+        if (isDetectedFilesExpanded) void loadDetectedFiles(true);
+    };
 
     const handleSave = async () => {
         if (await saveNow()) {
@@ -1214,7 +1249,6 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
         </SettingBlock>
     );
 
-    const isWebPlugin = pluginId === 'nginx' || pluginId === 'apache' || pluginId === 'npm';
     const maxLinesOn = Number(formData.maxLines ?? 0) > 0;
     const pathInputClass = `w-48 font-mono placeholder-gray-600 ${FIELD_CLASS}`;
     const saveLabels: Record<SaveState, string> = {
@@ -1472,6 +1506,16 @@ export const PluginOptionsPanel: React.FC<PluginOptionsPanelProps> = ({ pluginId
                                 )}
                             </SettingsCard>
                         </div>
+
+                        {isWebPlugin && (
+                            <ServersCard
+                                pluginId={pluginId}
+                                pluginName={plugin.name}
+                                servers={[{ name: String(formData.serverName ?? ''), path: String(formData.basePath || '').trim() }, ...extraServers]}
+                                access={pathAccess.dirs}
+                                onChange={(servers) => void changeServers(servers)}
+                            />
+                        )}
 
                         {/* Exclusion filters (folded on open) */}
                         <FoldableCard

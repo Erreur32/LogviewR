@@ -4,12 +4,16 @@
  */
 
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
+import { version } from '../../package.json';
 import { type Answer, type ReceiverClient, ReceiverUnavailableError } from './client.js';
 import type { Block, Source } from './source.js';
 
 const gzipAsync = promisify(gzip);
+/** Watched by logviewr-agent-update.path */
+const UPDATE_ASKED_FILE = 'update-asked';
 
 export interface Credentials {
     machineId: string;
@@ -60,11 +64,14 @@ export class Sender {
 
         const answer = await this.client.post('/v1/append', {
             authorization: `Bearer ${this.credentials.machineId}.${this.credentials.secret}`,
+            'x-agent-version': version,
             'x-log-plugin': source.pluginId,
             'x-log-type': source.logType,
             'x-log-path': source.originPath,
             'x-log-position': String(state.position)
         }, await gzipAsync(block.lines));
+        // Only a wish: root then looks for a newer signed release (install-agent.sh). Nothing else can be asked
+        if (answer.body.update === true) writeFileSafely(path.join(path.dirname(this.stateFile), UPDATE_ASKED_FILE), '');
         let place: Place;
         try {
             place = this.placeAfter(answer, state, block);

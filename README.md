@@ -4,7 +4,7 @@
 
 **Real-time log viewer and log analytics for Apache, Nginx, Nginx Proxy Manager and system logs,<br>with a read-only fail2ban view through [BanviewR](https://github.com/Erreur32/BanviewR).**
 
-![LogviewR](https://img.shields.io/badge/LogviewR-0.25.3-111827?style=for-the-badge)
+![LogviewR](https://img.shields.io/badge/LogviewR-0.25.4-111827?style=for-the-badge)
 ![Docker](https://img.shields.io/badge/Docker-Ready-1f2937?style=for-the-badge&logo=docker&logoColor=38bdf8)
 ![React](https://img.shields.io/badge/React-19-111827?style=for-the-badge&logo=react&logoColor=38bdf8)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-111827?style=for-the-badge&logo=typescript&logoColor=60a5fa)
@@ -26,7 +26,8 @@
 |---|---|
 | **Live logs** | Real-time tail over WebSocket, one table layout for every source (sticky headers, column picker, empty columns hidden), filters by level, date, HTTP code, method, Apache module, dpkg action |
 | **Log Analytics** | HTTP codes per domain, top URLs with the vhost and file that served them, 404s, referrers, virtual hosts, source machine |
-| **Logs of other machines** | An agent sends them over an encrypted one-way link, signed releases, one secret per machine ([guide](Docs/REMOTE_LOGS.md)) |
+| **Logs of other machines** | An agent sends them over an encrypted one-way link, signed releases that install by themselves, one secret per machine ([guide](Docs/REMOTE_LOGS.md)) |
+| **Several web servers** | Several Apache, Nginx or NPM on the same machine, chosen from the footer ([guide](Docs/LOG_VIEWER.md#several-web-servers)) |
 | **Domains** | Domain of each log file read from the Apache / NPM config or the file name, favicons fetched by the server (LAN sites included) |
 | **Dashboard** | Statistics per plugin, largest log files, favorites opened in one click, search across all logs |
 | **fail2ban** | Read-only view through [BanviewR](Docs/BANVIEWR.md): bans, history, threats, IP panel with whois and web log hits |

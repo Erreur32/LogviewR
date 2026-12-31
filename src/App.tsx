@@ -2,6 +2,7 @@ import React, { useEffect, useState, Suspense, lazy, useMemo, useRef } from 'rea
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { MachineSelect } from './components/ui/MachineSelect';
+import { DashboardAgentUpdateBanner } from './components/AgentUpdateBanner';
 import { ALL_MACHINES } from './stores/machinesStore';
 import { Header, Footer, type PageType } from './components/layout';
 import {
@@ -652,6 +653,7 @@ const App: React.FC = () => {
           userRole={user?.role}
           selectedPluginId={selectedPluginId}
           machineId={pluginHeaderData?.machineId}
+          onMachineChange={pluginHeaderData?.onMachineChange}
         />
       </div>
     );
@@ -707,6 +709,7 @@ const App: React.FC = () => {
           onPluginClick={openPluginPage}
           updateBanner={{ show: showUpdateBanner, currentVersion: updateInfo?.currentVersion, latestVersion: updateInfo?.latestVersion, releaseSummary: updateInfo?.releaseSummary, onDismiss: dismissBanner }}
         />
+        {user?.role === 'admin' && <DashboardAgentUpdateBanner />}
         <main className="p-4 md:p-6 max-w-[1920px] mx-auto">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <div>

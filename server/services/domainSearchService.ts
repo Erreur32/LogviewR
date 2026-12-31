@@ -17,6 +17,7 @@ import { readNpmProxyHosts } from '../routes/plugins.js';
 import type { NpmProxyHost } from '../plugins/npm/npmProxyHostConf.js';
 import { LOCAL_MACHINE_ID, remoteLogStore } from './remoteLogStore.js';
 import { remoteNpmDomains } from './remoteNpmDomains.js';
+import { localServers, serverFinder } from './localServers.js';
 import { logger } from '../utils/logger.js';
 
 export interface DomainLogFile {
@@ -97,26 +98,36 @@ function npmInfo(host: NpmProxyHost): NonNullable<DomainHit['npm']> {
 
 interface SiteLog {
     path: string;
+    /** Server it belongs to, when this machine has several */
+    server?: string;
     fileName: string;
 }
 
 /** What is known of the sites of one machine */
 interface Sites {
     /** `npm` is missing for another machine: only the names of its hosts are known */
-    hosts: { id: string; domains: string[]; npm?: DomainHit['npm'] }[];
+    hosts: { id: string; server?: string; domains: string[]; npm?: DomainHit['npm'] }[];
     npmFiles: SiteLog[];
     apacheFiles: SiteLog[];
 }
 
-async function localSites(): Promise<Sites> {
-    let hosts: NpmProxyHost[] = [];
+/** Proxy hosts of an NPM of this machine, the main one by default; none when unreadable */
+function npmHostsOf(serverPath?: string): NpmProxyHost[] {
     try {
-        hosts = readNpmProxyHosts() ?? [];
+        return readNpmProxyHosts(serverPath) ?? [];
     } catch (err) {
         logger.debug('DomainSearch', `NPM database read failed: ${err instanceof Error ? err.message : String(err)}`);
+        return [];
     }
+}
+
+async function localSites(): Promise<Sites> {
+    const servers = localServers('npm');
+    const serverOf = serverFinder(servers);
+    const hosts = servers.flatMap(({ path: server }, i) =>
+        npmHostsOf(i === 0 ? undefined : server).map((host) => ({ id: String(host.id), server, domains: host.domains, npm: npmInfo(host) })));
     const [npmFiles, apacheFiles] = await Promise.all([currentFiles('npm'), currentFiles('apache')]);
-    return { hosts: hosts.map((host) => ({ id: String(host.id), domains: host.domains, npm: npmInfo(host) })), npmFiles, apacheFiles };
+    return { hosts, npmFiles: npmFiles.map((file) => ({ ...file, server: serverOf(file.path) })), apacheFiles };
 }
 
 async function remoteSites(machineId: string): Promise<Sites> {
@@ -132,12 +143,15 @@ function matchingSites({ hosts, npmFiles, apacheFiles }: Sites, q: string): Doma
     const hostOfDomain = new Map(hosts.flatMap((host) => host.domains.map((domain) => [domain, host] as const)));
 
     // NPM proxy hosts: any of their names matches
-    for (const { id, domains, npm } of hosts) {
+    for (const { id, server, domains, npm } of hosts) {
         if (!domains.some((d) => d.includes(q))) continue;
         const files = npmFiles
-            .filter((f) => f.fileName.startsWith(`proxy-host-${id}_`))
-            .map((f) => ({ ...f, pluginId: 'npm' as const, logType: logTypeOf(f.fileName) }));
-        hits.set(domains[0], { domain: domains[0], aliases: domains.slice(1), ip: null, npm, files });
+            .filter((f) => f.server === server && f.fileName.startsWith(`proxy-host-${id}_`))
+            .map(({ path: file, fileName }) => ({ path: file, fileName, pluginId: 'npm' as const, logType: logTypeOf(fileName) }));
+        // The same site can be served by several NPM: one result with all its logs
+        const known = hits.get(domains[0]);
+        if (known) known.files.push(...files);
+        else hits.set(domains[0], { domain: domains[0], aliases: domains.slice(1), ip: null, npm, files });
     }
 
     // Apache vhosts: the vhost matches, or it is a name of a matching NPM host

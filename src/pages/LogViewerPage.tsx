@@ -25,7 +25,7 @@ import type { LogFileInfo, LogViewerResponse, LogEntry, LogFilters as LogFilters
 import { IpPanel } from './banviewr/IpPanel.js';
 import { useBanviewrStore } from '../stores/banviewrStore.js';
 import { findLog, logKey } from '../utils/logPath';
-import { chosenMachineId, LOCAL_MACHINE_ID, machineIdOf, useMachinesStore, viewToOpen } from '../stores/machinesStore';
+import { chosenMachineId, currentServerPath, LOCAL_MACHINE_ID, machineIdOf, useMachinesStore, viewToOpen } from '../stores/machinesStore';
 import { fetchOsType } from '../utils/osType';
 
 export type LiveMode = 'off' | 'live' | 'auto';
@@ -67,9 +67,14 @@ const PENDING_FILE_KEY = 'logviewer_pending_file';
 
 /** Machine of the log waiting to be opened for this plugin, null when there is none. */
 function pendingMachineId(pluginId: string): string | null {
+    const filePath = pendingFilePath(pluginId);
+    return filePath === null ? null : machineIdOf(filePath);
+}
+
+function pendingFilePath(pluginId: string): string | null {
     try {
         const pending = JSON.parse(sessionStorage.getItem(PENDING_FILE_KEY) ?? 'null') as { pluginId?: string; filePath?: string } | null;
-        return pending?.pluginId === pluginId && pending.filePath ? machineIdOf(pending.filePath) : null;
+        return pending?.pluginId === pluginId && pending.filePath ? pending.filePath : null;
     } catch {
         return null;
     }
@@ -143,6 +148,11 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
     const [availableFiles, setAvailableFiles] = useState<LogFileInfo[]>([]);
     // Machine whose logs are listed: the last one chosen; a link to a log opens the one it belongs to
     const [machineId, setMachineId] = useState(() => initialDefaultLogFile ? machineIdOf(initialDefaultLogFile) : chosenMachineId());
+    // Web server whose logs are listed, when the plugin has several on this machine
+    const chosenServer = useMachinesStore((s) => selectedPluginId ? s.chosenServers[selectedPluginId] : undefined);
+    const otherServersFilesRef = useRef<LogFileInfo[]>([]);
+    // The link that already chose its server: another choice made since stays
+    const servedLinkRef = useRef<string | null>(null);
     // True when the machine was just chosen: it stays, even if it does not have the service
     const keepMachineRef = useRef(false);
     const onPluginChangeRef = useRef(onPluginChange);
@@ -191,9 +201,12 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
     }, []);
 
     // Helper functions for remembering last file
-    const getLastFileKey = (pluginId: string) => machineId === LOCAL_MACHINE_ID
-        ? `logviewer_last_file_${pluginId}`
-        : `logviewer_last_file_${pluginId}_${machineId}`;
+    const getLastFileKey = (pluginId: string) => {
+        if (machineId !== LOCAL_MACHINE_ID) return `logviewer_last_file_${pluginId}_${machineId}`;
+        const { servers } = useMachinesStore.getState();
+        const server = currentServerPath(servers, pluginId, chosenServer);
+        return !server || server === servers[pluginId][0].path ? `logviewer_last_file_${pluginId}` : `logviewer_last_file_${pluginId}_${server}`;
+    };
     
     const saveLastFile = (pluginId: string, filePath: string, logType: string) => {
         if (!rememberLastFile) return;
@@ -324,6 +337,14 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
             sessionStorage.setItem(PENDING_FILE_KEY, JSON.stringify({ pluginId: selectedPluginId, filePath: asked, logType }));
             return;
         }
+        // Same for a log of another web server of this machine
+        const otherServer = otherServersFilesRef.current.find((file) => file.path === asked)?.server;
+        if (selectedPluginId && otherServer) {
+            useMachinesStore.getState().chooseServer(selectedPluginId, otherServer);
+            changeMachine(machineId);
+            sessionStorage.setItem(PENDING_FILE_KEY, JSON.stringify({ pluginId: selectedPluginId, filePath: asked, logType }));
+            return;
+        }
         const filePath = findLog(availableFiles, asked)?.path ?? asked;
         // Unsubscribe from previous file if following
         if (isFollowing && selectedFilePath && selectedPluginId) {
@@ -363,6 +384,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                 setError(null);
                 // Clear files immediately to show loading state
                 setAvailableFiles([]);
+                otherServersFilesRef.current = [];
 
                 const [response, services] = await Promise.all([
                     api.get<{ files: Array<{ path: string; type: string; size: number; modified: string }> }>(
@@ -373,6 +395,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
 
                 if (isCancelled) return;
 
+                const isServerKept = keepMachineRef.current;
                 const view = isLogAsked ? { machineId, pluginId: selectedPluginId } : viewToOpen(services, machineId, selectedPluginId, keepMachineRef.current);
                 keepMachineRef.current = false;
                 if (view.machineId !== machineId) {
@@ -389,7 +412,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                     // Handle both formats: { files: [...] } or direct array
                     const filesArray = data.files || (Array.isArray(data) ? data : []);
                     if (filesArray && filesArray.length > 0) {
-                        const mappedFiles: LogFileInfo[] = filesArray.map((file: any) => ({
+                        const allFiles: LogFileInfo[] = filesArray.map((file: any) => ({
                             path: file.path,
                             originPath: file.originPath,
                             type: file.type,
@@ -397,8 +420,24 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
                             modified: new Date(file.modified),
                             enabled: true,
                             readable: file.readable !== false, // Default to true if not specified
-                            access: file.access
+                            access: file.access,
+                            server: file.server
                         }));
+                        const { servers, chooseServer } = useMachinesStore.getState();
+                        const shownServer = currentServerPath(servers, selectedPluginId, chosenServer);
+                        // A log asked by name (search, history, link) opens the server it belongs to
+                        const link = !isServerKept && servedLinkRef.current !== initialDefaultLogFile ? initialDefaultLogFile : undefined;
+                        const askedPath = pendingFilePath(selectedPluginId) ?? link;
+                        servedLinkRef.current = initialDefaultLogFile ?? null;
+                        const askedServer = askedPath && allFiles.find((file) => file.path === askedPath)?.server;
+                        if (askedServer && shownServer && askedServer !== shownServer) {
+                            chooseServer(selectedPluginId, askedServer); // runs this effect again
+                            return;
+                        }
+                        // Servers not known (list not read, plugin turned off): every log is shown
+                        const isShown = (file: LogFileInfo) => !file.server || !shownServer || file.server === shownServer;
+                        const mappedFiles = allFiles.filter(isShown);
+                        otherServersFilesRef.current = allFiles.filter((file) => !isShown(file));
                         if (!isCancelled) {
                             setAvailableFiles(mappedFiles);
                             
@@ -485,7 +524,7 @@ export function LogViewerPage({ pluginId: initialPluginId, defaultLogFile: initi
         return () => {
             isCancelled = true;
         };
-    }, [selectedPluginId, pluginName, setLoading, setError, setSelectedFile, initialDefaultLogFile, getPluginDefaultAccessLog, machineId]);
+    }, [selectedPluginId, pluginName, setLoading, setError, setSelectedFile, initialDefaultLogFile, getPluginDefaultAccessLog, machineId, chosenServer]);
 
     /** False once another log (or another machine) was chosen: a late answer must not be shown under its name */
     const isStillOpen = useCallback((filePath: string): boolean => {

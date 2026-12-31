@@ -18,7 +18,7 @@ import { logReaderService } from './logReaderService.js';
 import { remoteLogStore } from './remoteLogStore.js';
 import { locateListedLog, LogPathDeniedError } from './logPathGuard.js';
 import { PluginConfigRepository } from '../database/models/PluginConfig.js';
-import { getConfiguredBasePath } from './logFileListService.js';
+import { scanConfiguredLogs } from './logFileListService.js';
 import { logger } from '../utils/logger.js';
 import { getErrorAnalysisConfig, DEPTH_TO_LINES, type ErrorAnalysisConfig } from '../config/errorAnalysisConfig.js';
 import { normalizeErrorMessage } from '../utils/errorMessageNormalizer.js';
@@ -422,7 +422,7 @@ interface ScannedFile {
 
 async function listLocalFiles(pluginId: string, plugin: LogSourcePlugin): Promise<ScannedFile[]> {
     try {
-        const files = await plugin.scanLogFiles(getConfiguredBasePath(pluginId, plugin), plugin.getDefaultFilePatterns());
+        const files = await scanConfiguredLogs(pluginId, plugin);
         return files.map(({ path, type, size }) => ({ path, type, size, originPath: path }));
     } catch (e) {
         logger.warn('ErrorSummaryService', `Plugin ${pluginId} scan failed: ${e}`);

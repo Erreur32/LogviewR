@@ -59,6 +59,16 @@ export function getRemoteDatabase(): Database.Database {
             UNIQUE(machine_id, plugin_id, origin_path)
         );
     `);
+    // Both processes open this database, at the same time after an update: the other one may have just added it
+    const columns = db.pragma('table_info(machines)') as { name: string }[];
+    for (const [column, type] of [['agent_version', 'TEXT'], ['update_asked_at', 'INTEGER'], ['update_sent_at', 'INTEGER']]) {
+        if (columns.some(({ name }) => name === column)) continue;
+        try {
+            db.exec(`ALTER TABLE machines ADD COLUMN ${column} ${type}`);
+        } catch (error) {
+            if (!/duplicate column/i.test(String(error))) throw error;
+        }
+    }
     return db;
 }
 

@@ -1,7 +1,9 @@
 /**
- * Receives the logs sent by the agents. Two routes, and nothing an agent could be asked to do:
+ * Receives the logs sent by the agents. Two routes:
  * - POST /v1/enroll  { code }      -> { machineId, secret }
- * - POST /v1/append  gzip lines    -> { position }, the one expected for the next block
+ * - POST /v1/append  gzip lines    -> { position }, the one expected for the next block, and once
+ *   `update: true` when an administrator wants this agent to look for a newer signed release.
+ *   Nothing else can be asked of an agent.
  *
  * Runs on its own, with access to the received logs only (see remoteDatabase.ts).
  */
@@ -33,6 +35,7 @@ export const RECEIVER_LIMITS = {
 const PLUGINS = new Set(['host-system', 'apache', 'npm', 'nginx']);
 const LOG_TYPE_RE = /^[a-z0-9_-]{1,32}$/;
 const POSITION_RE = /^\d{1,15}$/;
+const VERSION_RE = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
 const MAX_WATCHED_ADDRESSES = 10_000;
 
 const gunzipAsync = promisify(gunzip);
@@ -147,7 +150,9 @@ async function receiveBlock(req: IncomingMessage, machineId: string, secret: str
     });
     if (result.refused === 'POSITION') throw new Refused(409, 'POSITION', result.position);
     if (result.refused === 'DAY_LIMIT') throw new Refused(429, 'DAY_LIMIT', result.position);
-    return { position: result.position };
+    const version = String(req.headers['x-agent-version'] ?? '');
+    const update = remoteAgents.noteVersion(machineId, VERSION_RE.test(version) ? version : null);
+    return { position: result.position, ...(update && { update }) };
 }
 
 async function route(req: IncomingMessage, address: string, failures: Failures, connections: Connections): Promise<object> {

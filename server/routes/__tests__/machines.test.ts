@@ -35,7 +35,7 @@ interface Result {
     code?: string;
     machineId?: string;
     certificate?: string | null;
-    machines?: { id: string; name: string; status: string; bytes: number; logs: number; lastSeenAt: number | null }[];
+    machines?: { id: string; name: string; status: string; bytes: number; logs: number; lastSeenAt: number | null; agentVersion: string | null; updateAskedAt: number | null }[];
 }
 
 describe('administration of the machines', () => {
@@ -73,7 +73,7 @@ describe('administration of the machines', () => {
         (await call('GET')).result.machines?.find((machine) => machine.id === id);
 
     it('is for administrators only', async () => {
-        for (const [method, route] of [['GET', ''], ['POST', '/code'], ['POST', '/0000000000000000/revoke'], ['PUT', '/0000000000000000'], ['DELETE', '/0000000000000000']]) {
+        for (const [method, route] of [['GET', ''], ['POST', '/code'], ['POST', '/0000000000000000/revoke'], ['POST', '/0000000000000000/update'], ['PUT', '/0000000000000000'], ['DELETE', '/0000000000000000']]) {
             assert.equal((await call(method, route, method === 'GET' ? undefined : { name: 'x' }, 'bob')).status, 403, method + route);
         }
     });
@@ -113,6 +113,20 @@ describe('administration of the machines', () => {
         assert.equal((await call('PUT', `/${machineId}`, { name: '<b>' })).result.error, 'INVALID_NAME');
         assert.equal((await call('PUT', '/0000000000000000', { name: 'x' })).result.error, 'UNKNOWN_MACHINE');
         assert.equal((await listed(machineId))?.name, 'new name');
+    });
+
+    it('asks an agent for an update once, if it can do it', async () => {
+        const { machineId = '' } = (await call('POST', '/code', { name: 'updated' })).result;
+        assert.equal((await call('POST', `/${machineId}/update`)).result.error, 'AGENT_TOO_OLD');
+        assert.equal(remoteAgents.noteVersion(machineId, '0.25.4'), false);
+        assert.equal((await call('POST', `/${machineId}/update`)).result.ok, true);
+        const asked = await listed(machineId);
+        assert.equal(asked?.agentVersion, '0.25.4');
+        assert.ok(asked?.updateAskedAt);
+        assert.deepEqual([1, 2].map(() => remoteAgents.noteVersion(machineId, '0.25.4')), [true, false]);
+        remoteAgents.noteVersion(machineId, null);
+        assert.equal((await listed(machineId))?.agentVersion, null);
+        assert.equal((await call('POST', '/0000000000000000/update')).result.error, 'UNKNOWN_MACHINE');
     });
 
     it('refuses odd names and unknown machines', async () => {

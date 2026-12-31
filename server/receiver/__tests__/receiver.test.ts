@@ -28,7 +28,7 @@ const { closeRemoteDatabase, getRemoteDatabase } = await import('../../database/
 const { createReceiver, RECEIVER_LIMITS } = await import('../receiver.js');
 const { makeCertificate } = await import('../tls.js');
 
-type Answer = { status: number; body: { machineId?: string; secret?: string; position?: number; error?: string } };
+type Answer = { status: number; body: { machineId?: string; secret?: string; position?: number; error?: string; update?: boolean } };
 
 describe('reception of the logs of other machines', () => {
     let server: http.Server;
@@ -89,6 +89,17 @@ describe('reception of the logs of other machines', () => {
         const bytes = fs.readdirSync(dir).filter((name) => name.startsWith('remote.db')).map((name) => fs.readFileSync(path.join(dir, name), 'latin1')).join('');
         assert.ok(bytes.length > 0);
         assert.ok(!bytes.includes(code) && !bytes.includes(agent.secret));
+    });
+
+    it('keeps the version of the agent, and tells it once that an update is asked', async () => {
+        const version = (): string | null | undefined => remoteAgents.list().find(({ id }) => id === agent.machineId)?.agentVersion;
+        await append(0, 'a\n', { 'x-agent-version': '1.2.3' });
+        assert.equal(version(), '1.2.3');
+        remoteAgents.askUpdate(agent.machineId);
+        assert.deepEqual((await append(2, 'b\n', { 'x-agent-version': '1.2.3' })).body, { position: 4, update: true });
+        assert.deepEqual((await append(4, 'c\n', { 'x-agent-version': '1.2.3' })).body, { position: 6 });
+        await append(6, 'd\n', { 'x-agent-version': '<b>1.2.3</b>' });
+        assert.equal(version(), null);
     });
 
     it('appends blocks, and says the expected position for any other one', async () => {
