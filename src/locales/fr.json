@@ -2072,6 +2072,8 @@
       "addrSame": "BanviewR sur la même machine que LogviewR (installation par défaut, réseau « host ») :",
       "addrOther": "BanviewR sur une autre machine : l'adresse de son reverse proxy (https://banviewr.mondomaine.lan, par exemple).",
       "copy": "Copier",
+      "copied": "Copié !",
+      "copyFailed": "Copie impossible",
       "full": "Guide complet (migration, Home Assistant, FAQ)"
     }
   },

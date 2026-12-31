@@ -5,6 +5,13 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.5] - 2026-12-31
+
+### For users
+
+- **Commands to copy:** the copy button now has an icon and a label, and says "Copied!" or "Copy failed" (update and installation of an agent, BanviewR guide).
+- **Agent:** its systemd files are now readable by all (they hold no secret). On machines with a strict umask, systemd repeated "marked world-inaccessible" in the journal.
+
 ## [0.25.4] - 2026-12-31
 
 ### For users

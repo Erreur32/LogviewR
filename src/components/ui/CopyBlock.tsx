@@ -1,8 +1,8 @@
 /** Command or value to copy, with its button. */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, TriangleAlert } from 'lucide-react';
 
 /** navigator.clipboard only exists over HTTPS: LogviewR is often opened by its IP, over HTTP */
 async function copyText(text: string): Promise<void> {
@@ -18,20 +18,33 @@ async function copyText(text: string): Promise<void> {
   if (!done) throw new Error('Copy refused');
 }
 
+type CopyState = 'idle' | 'copied' | 'failed';
+
+const LOOKS: Record<CopyState, { Icon: typeof Copy; label: string; color: string }> = {
+  idle: { Icon: Copy, label: 'banviewr.guide.copy', color: 'border-theme text-theme-secondary hover:bg-theme-tertiary' },
+  copied: { Icon: Check, label: 'banviewr.guide.copied', color: 'border-emerald-500/50 bg-emerald-500/15 text-emerald-400' },
+  failed: { Icon: TriangleAlert, label: 'banviewr.guide.copyFailed', color: 'border-red-500/50 bg-red-500/15 text-red-400' },
+};
+const MESSAGE_MS = 2500;
+
 export const CopyBlock: React.FC<{ text: string }> = ({ text }) => {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const [state, setState] = useState<CopyState>('idle');
+  useEffect(() => {
+    if (state === 'idle') return;
+    const timer = setTimeout(() => setState('idle'), MESSAGE_MS);
+    return () => clearTimeout(timer);
+  }, [state]);
   const copy = () => {
-    copyText(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    }).catch(() => undefined);
+    copyText(text).then(() => setState('copied'), () => setState('failed'));
   };
+  const { Icon, label, color } = LOOKS[state];
   return (
-    <div className="relative mt-1.5">
-      <pre className="text-xs font-mono bg-theme-primary border border-theme rounded-lg px-3 py-2 pr-10 overflow-x-auto whitespace-pre">{text}</pre>
-      <button type="button" onClick={copy} title={t('banviewr.guide.copy')} className="absolute top-1.5 right-1.5 p-1 rounded hover:bg-theme-tertiary text-theme-secondary">
-        {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+    <div className="flex items-start gap-2 mt-1.5">
+      <pre className="flex-1 min-w-0 text-xs font-mono bg-theme-primary border border-theme rounded-lg px-3 py-2 overflow-x-auto whitespace-pre">{text}</pre>
+      <button type="button" onClick={copy} className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${color}`}>
+        <Icon size={14} aria-hidden />
+        <span aria-live="polite">{t(label)}</span>
       </button>
     </div>
   );
