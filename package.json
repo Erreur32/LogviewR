@@ -1,7 +1,7 @@
 {
   "name": "logviewr",
   "private": true,
-  "version": "0.25.5",
+  "version": "0.25.6",
   "type": "module",
   "scripts": {
     "predev": "lsof -ti:3005 2>/dev/null | xargs -r kill -9; lsof -ti:5175 2>/dev/null | xargs -r kill -9; true",
@@ -23,7 +23,7 @@
     "security:cve:strict": "cve-lite --no-open --fail-on high"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.1",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "bcrypt": "^6.0.0",
     "better-sqlite3": "^9.2.2",
     "compression": "^1.8.2",
