@@ -5,6 +5,17 @@ All notable changes to LogviewR will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### For users
+
+- **MCP, three read-only tools for dashboards such as MyServices:** `log_error_summary` (errors, warnings, 4xx and 5xx per log file on every machine, never their text), `log_machines` (last logs received, agent version, services) and `web_stats` (Nginx Proxy Manager and Apache traffic per machine, query strings removed).
+
+### Technical
+
+- `server/mcp/tools/monitoringTools.ts`, on top of the existing error summary, machines and daily statistics services.
+- Dependencies: `@modelcontextprotocol/sdk` 1.32.3.
+
 ## [0.25.5] - 2026-12-31
 
 ### For users

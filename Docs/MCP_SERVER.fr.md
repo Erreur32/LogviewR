@@ -186,7 +186,7 @@ Désactiver **« Serveur MCP activé »** dans **Paramètres → MCP → Vue d'e
 | Surface | Contrôlée ? |
 |---|---|
 | 6 outils BanviewR (`banviewr_list_jails`, `banviewr_get_stats`, `banviewr_get_active_bans`, `banviewr_get_ban_history`, `banviewr_get_threats`, `banviewr_ip_summary`) et `ip_lookup` | via `withMcpGuard` |
-| 3 outils de logs (`log_search`, `log_list_sources`, `log_list_files`) et `favicon_get` | via `withMcpGuard` |
+| 3 outils de logs (`log_search`, `log_list_sources`, `log_list_files`), 3 outils pour tableaux de bord (`log_error_summary`, `log_machines`, `web_stats`) et `favicon_get` | via `withMcpGuard` |
 | 1 ressource MCP (`logviewr://mcp/audit/recent`) | via `assertMcpEnabled()` |
 | Tout le point d'accès HTTP `/mcp` | via `requireMcpToken`, rejette avant l'exécution de tout outil |
 
@@ -212,9 +212,12 @@ Pour désactiver **uniquement** le transport HTTP en laissant intacts stdio et l
 | `log_list_sources` | Liste les sources de logs configurées (ID de plugins, chemins) : à utiliser pour découvrir les `pluginIds` valides avant `log_search`. | aucun |
 | `log_search` | Recherche dans les sources de logs configurées, comme la « recherche dans tous les logs » de l'interface web. | `query: string`, `pluginIds?`, `machineId?`, `caseSensitive?`, `useRegex?`, `maxResults?` (max 500) |
 | `log_list_files` | Liste les fichiers de logs avec leur taille, du plus gros au plus petit (même source que `GET /api/log-viewer/plugins/:pluginId/files`, le contenu des fichiers n'est pas lu). Sans `pluginId`, fusionne tous les plugins activés. Renvoie `{ pluginId, path, type, size (bytes), modified (ISO 8601) }[]`. Plugin inconnu : erreur. | `pluginId?`, `minSizeBytes?`, `limit?` (20 par défaut, max 100) |
+| `log_error_summary` | Erreurs, avertissements, 4xx et 5xx comptés par fichier de log sur chaque machine, les plus graves d'abord. Des chiffres seulement, jamais un message. Ils portent sur les `linesPerFile` dernières lignes de chaque fichier, **pas sur une période**. Gardé 5 minutes (`computedAt`). `enabled: false` si le résumé des erreurs est désactivé dans LogviewR. | `limit?` (50 par défaut, max 200) |
+| `log_machines` | La machine de LogviewR (`local`) et celles qui ont un agent : état, `lastSeenAt` (derniers logs reçus, ISO 8601), version de l'agent, services qui ont des logs récents. L'interface web dit un agent muet après une heure. | aucun |
+| `web_stats` | Trafic web d'une machine d'après ses logs Nginx Proxy Manager et Apache : totaux, par jour, pages (sans leurs paramètres) et IP les plus vues. Jours UTC, aujourd'hui compris ; sur plusieurs jours, `uniqueIps` additionne les chiffres quotidiens. Les jours pas encore enregistrés sont lus dans les logs, ce qui est plus long. | `pluginId?` (`npm`, `apache`, les deux par défaut), `machineId?` (`local` par défaut), `days?` (1 à 30, 1 par défaut), `topLimit?` (10 par défaut, max 20) |
 | `favicon_get` | Favicons sous forme de data URI (`data:image/...;base64,...`), récupérés par LogviewR directement sur chaque site, donc les domaines accessibles uniquement en LAN fonctionnent. Même cache que l'interface (7 jours, échecs retentés après 1 jour). Renvoie `{ favicons: { domain, dataUri | null, error? }[] }`. | `domains: string[]` (1 à 50) |
 
-`log_search`, `ip_lookup` et chaque outil `banviewr_*` renvoient leur JSON précédé d'un **avertissement de données non fiables** (un bloc de texte séparé), car les lignes de logs, User-Agents, URL, DNS inverses et champs whois sont écrits par des tiers.
+`log_search`, `log_list_files`, `log_error_summary`, `web_stats`, `ip_lookup` et chaque outil `banviewr_*` renvoient leur JSON précédé d'un **avertissement de données non fiables** (un bloc de texte séparé), car les lignes de logs, User-Agents, URL, DNS inverses et champs whois sont écrits par des tiers.
 
 <a id="prompt-injection"></a>
 ## Injection de prompt

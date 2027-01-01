@@ -11,6 +11,7 @@ import { registerBanviewrReadTools } from './tools/banviewrReadTools.js';
 import { registerFaviconTools } from './tools/faviconTools.js';
 import { registerLogFileTools } from './tools/logFileTools.js';
 import { registerLogSearchTools } from './tools/logSearchTools.js';
+import { registerMonitoringTools } from './tools/monitoringTools.js';
 import { registerMcpResources } from './resources.js';
 
 /** Sent to the client at initialize time, most clients surface it in the model's system context. */
@@ -37,6 +38,7 @@ export function buildLogviewrMcpServer(): McpServer {
     registerBanviewrReadTools(server);
     registerLogSearchTools(server);
     registerLogFileTools(server);
+    registerMonitoringTools(server);
     registerFaviconTools(server);
     registerMcpResources(server);
     return server;

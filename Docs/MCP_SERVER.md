@@ -183,7 +183,7 @@ Toggling **"Serveur MCP activé"** off in **Settings → MCP → Vue d'ensemble*
 | Surface | Gated? |
 |---|---|
 | 6 BanviewR tools (`banviewr_list_jails`, `banviewr_get_stats`, `banviewr_get_active_bans`, `banviewr_get_ban_history`, `banviewr_get_threats`, `banviewr_ip_summary`) and `ip_lookup` | via `withMcpGuard` |
-| 3 log tools (`log_search`, `log_list_sources`, `log_list_files`) and `favicon_get` | via `withMcpGuard` |
+| 3 log tools (`log_search`, `log_list_sources`, `log_list_files`), 3 tools for dashboards (`log_error_summary`, `log_machines`, `web_stats`) and `favicon_get` | via `withMcpGuard` |
 | 1 MCP resource (`logviewr://mcp/audit/recent`) | via `assertMcpEnabled()` |
 | Entire `/mcp` HTTP endpoint | via `requireMcpToken`, rejects before any tool runs |
 
@@ -209,9 +209,12 @@ To disable **only** the HTTP transport while leaving stdio and the local admin p
 | `log_list_sources` | List configured log sources (plugin IDs, paths); use it to discover valid `pluginIds` before `log_search`. | none |
 | `log_search` | Search across configured log sources, mirrors the web UI's "search all logs". | `query: string`, `pluginIds?`, `machineId?`, `caseSensitive?`, `useRegex?`, `maxResults?` (max 500) |
 | `log_list_files` | List log files with their size, largest first (same source as `GET /api/log-viewer/plugins/:pluginId/files`, file contents are not read). Without `pluginId`, merges all enabled plugins. Returns `{ pluginId, path, type, size (bytes), modified (ISO 8601) }[]`. Unknown plugin: error. | `pluginId?`, `minSizeBytes?`, `limit?` (default 20, max 100) |
+| `log_error_summary` | Errors, warnings, 4xx and 5xx counted per log file on every machine, the most serious first. Counts only, never a message. They cover the last `linesPerFile` lines of each file, **not a period**. Kept 5 minutes (`computedAt`). `enabled: false` when the error summary is off in LogviewR. | `limit?` (default 50, max 200) |
+| `log_machines` | The machine LogviewR runs on (`local`) and those with an agent: status, `lastSeenAt` (last logs received, ISO 8601), agent version, services with recent logs. The web UI calls an agent silent after one hour. | none |
+| `web_stats` | Web traffic of one machine from its Nginx Proxy Manager and Apache logs: totals, per day, top pages (query strings removed) and top IPs. UTC days, today included; over several days `uniqueIps` adds up the daily counts. Days not stored yet are read from the logs, which takes longer. | `pluginId?` (`npm`, `apache`, default both), `machineId?` (default `local`), `days?` (1 to 30, default 1), `topLimit?` (default 10, max 20) |
 | `favicon_get` | Favicons as data URIs (`data:image/...;base64,...`), fetched by LogviewR from each site itself, so LAN-only domains work. Same cache as the UI (7 days, misses retried after 1 day). Returns `{ favicons: { domain, dataUri | null, error? }[] }`. | `domains: string[]` (1 to 50) |
 
-`log_search`, `ip_lookup` and every `banviewr_*` tool return their JSON prefixed by an **untrusted data notice** (a separate text block), since log lines, User-Agents, URLs, reverse DNS and whois fields are written by third parties.
+`log_search`, `log_list_files`, `log_error_summary`, `web_stats`, `ip_lookup` and every `banviewr_*` tool return their JSON prefixed by an **untrusted data notice** (a separate text block), since log lines, User-Agents, URLs, reverse DNS and whois fields are written by third parties.
 
 ## Prompt injection
 
